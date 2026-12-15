@@ -38,7 +38,7 @@ Building
 
 Debugging (add --sim to talk to the game running on the laptop instead of the console)
   r36 shot [--sim] [file]     screenshot of the game screen (default ./r36-shot.png)
-  r36 press [--sim] <button> [seconds] ...   press buttons: a b x y up down left right l1 r1 l2 r2 l3 r3 start select
+  r36 press [--sim] <button> [seconds] ...   press buttons (waits until played; --nowait returns at once): a b x y up down left right l1 r1 l2 r2 l3 r3 start select
   r36 input [--sim] <line>... send input lines: "press a 0.2", "hold right 1.5", "press start+select 1.2", "wait 0.5",
                               "stick right 1 0 0.8" (stick left|right, x y from -1 to 1, seconds)
   r36 logs [--sim] [-f] [game]   show the log of the running (or named) game
@@ -124,19 +124,40 @@ cmd_shot() {
 }
 
 cmd_input() {
-    local sim=0
-    [[ "${1:-}" == "--sim" ]] && { sim=1; shift; }
-    [[ $# -gt 0 ]] || die "usage: r36 input [--sim] \"press a 0.2\" \"wait 0.5\" ..."
-    local lines
+    # Queues injected input and, unless --nowait, returns once the game has played all of it (so a screenshot
+    # taken right after shows the result, and nothing leaks into the next step).
+    local sim=0 wait=1
+    while [[ "${1:-}" == --* ]]; do
+        case $1 in --sim) sim=1 ;; --nowait) wait=0 ;; *) die "unknown option $1" ;; esac
+        shift
+    done
+    [[ $# -gt 0 ]] || die "usage: r36 input [--sim] [--nowait] \"press a 0.2\" \"wait 0.5\" ..."
+    local lines limit
     lines=$(printf '%s\n' "$@")
-    if [[ $sim == 1 ]]; then mkdir -p "$SIM_RUN"; printf '%s\n' "$lines" >> "$SIM_RUN/input"
-    else printf '%s\n' "$lines" | ssh_console "cat >> $CONSOLE_RUN/input"; fi
+    # how long the sequence takes, plus a margin for the game to pick it up
+    limit=$(awk '$1 == "wait" { t += $2 } $1 == "press" { t += ($3 == "" ? 0.15 : $3) + 0.06 }
+                 $1 == "hold" { t += ($3 == "" ? 0.15 : $3) } $1 == "stick" { t += ($5 == "" ? 0.5 : $5) }
+                 END { printf "%d", t + 6 }' <<<"$lines")
+    local waitloop='i=0; while [ ! -f input.done ] && [ $i -lt '$((limit * 10))' ]; do sleep 0.1; i=$((i+1)); done; sleep 0.1; [ -f input.done ]'
+    local ok=0
+    if [[ $sim == 1 ]]; then
+        mkdir -p "$SIM_RUN"; rm -f "$SIM_RUN/input.done"
+        printf '%s\n' "$lines" >> "$SIM_RUN/input"
+        [[ $wait == 0 ]] || (cd "$SIM_RUN" && sh -c "$waitloop") || ok=1
+    else
+        printf '%s\n' "$lines" | ssh_console "rm -f $CONSOLE_RUN/input.done; cat >> $CONSOLE_RUN/input" || die "cannot reach the console"
+        [[ $wait == 0 ]] || ssh_console "cd $CONSOLE_RUN && $waitloop" || ok=1
+    fi
+    if [[ $ok != 0 ]]; then   # drop what was not played, so it does not leak into the next game started
+        if [[ $sim == 1 ]]; then rm -f "$SIM_RUN/input"; die "the input did not finish playing within ${limit}s: is a game running? (r36 status --sim)"
+        else ssh_console "rm -f $CONSOLE_RUN/input"; die "the input did not finish playing within ${limit}s: is a game running? (r36 status)"; fi
+    fi
 }
 
 cmd_press() {
-    local sim=()
-    [[ "${1:-}" == "--sim" ]] && { sim=(--sim); shift; }
-    [[ $# -gt 0 ]] || die "usage: r36 press [--sim] <button> [seconds] [<button> [seconds]]..."
+    local opts=()
+    while [[ "${1:-}" == --* ]]; do opts+=("$1"); shift; done
+    [[ $# -gt 0 ]] || die "usage: r36 press [--sim] [--nowait] <button> [seconds] [<button> [seconds]]..."
     local lines=()
     while [[ $# -gt 0 ]]; do
         local b=$1 s=0.15
@@ -144,7 +165,7 @@ cmd_press() {
         if [[ $# -gt 0 && "$1" =~ ^[0-9.]+$ ]]; then s=$1; shift; fi
         lines+=("press $b $s")
     done
-    cmd_input "${sim[@]}" "${lines[@]}"
+    cmd_input "${opts[@]}" "${lines[@]}"
 }
 
 cmd_logs() {

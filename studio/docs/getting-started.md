@@ -129,6 +129,7 @@ r36 status [--sim]                 # what runs, frames per second
 r36 shot [--sim] shot.png          # screenshot
 r36 press [--sim] a 0.2 right 1    # press buttons
 r36 input [--sim] "hold right 1" "wait 0.5" "press start+select 1.2" "stick right 1 0 0.5"
+                                   # both return when the game has played the input (--nowait: at once)
 r36 logs [--sim]                   # output, R36Log lines and crash backtraces
 r36 stop [--sim]                   # stop the game (the console goes back to its menu)
 r36 list / r36 remove <id>         # games on the console

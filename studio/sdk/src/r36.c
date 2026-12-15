@@ -165,6 +165,10 @@ static Vector2 ClampLength(Vector2 v) {
     return l > 1.0f ? Vector2Scale(v, 1.0f / l) : v;
 }
 
+#if !defined(R36_TARGET_WEB)
+static void RunPath(char *out, size_t size, const char *name);
+#endif
+
 static void UpdateInjected(void) {
     memset(injected, 0, sizeof injected);
     memset(injectedStick, 0, sizeof injectedStick);
@@ -180,6 +184,14 @@ static void UpdateInjected(void) {
         cmdIndex++;
         cmdStart = -1;
     }
+#if !defined(R36_TARGET_WEB)
+    if (cmdCount > 0) {   // the injected input has all played: `r36 input`/`press` wait for this file
+        char path[320];
+        RunPath(path, sizeof path, "input.done");
+        FILE *f = fopen(path, "w");
+        if (f) fclose(f);
+    }
+#endif
     cmdIndex = cmdCount = 0;
 }
 

@@ -174,7 +174,7 @@ each step:
 r36 build desktop                                   # must finish without errors or warnings
 r36 run --bg                                        # play it on the laptop, in the background (waits until it runs)
 r36 shot --sim shot.png                             # look at the screenshot
-r36 input --sim "hold right 1" "press a" "wait 0.5" # play it: hold/press buttons, then screenshot again
+r36 input --sim "hold right 1" "press a" "wait 0.5" # play it (returns when played), then screenshot again
 r36 input --sim "stick right 0 -1 1"                # push a stick: left|right, x y from -1 to 1, seconds
 r36 logs --sim                                      # output, R36Log lines, crash backtraces
 r36 stop --sim

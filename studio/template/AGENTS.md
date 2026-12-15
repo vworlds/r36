@@ -68,7 +68,8 @@ The `r36` command builds and runs everything (in Docker; the first build takes a
    r36 press --sim a               # press buttons: r36 press --sim right 1.5 a 0.2
    r36 input --sim "hold right 1" "wait 0.5" "press start+select 1.2"
    r36 input --sim "stick right 1 0 0.8"   # push the right stick (x y from -1 to 1) for 0.8 s
-   r36 input --sim "stick right 1 0 0.8"   # push the right stick (x y from -1 to 1) for 0.8 s
+                                   # press/input return once the game has played it all, so a screenshot
+                                   # right after shows the result (--nowait returns at once)
    r36 logs --sim                  # the game's output and R36Log lines
    r36 stop --sim                  # close it
    ```
