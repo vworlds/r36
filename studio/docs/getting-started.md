@@ -114,7 +114,7 @@ int main(void) {
 - Read input only through r36 (no keyboard or mouse on the console). Buttons are the console's: `R36_UP DOWN LEFT RIGHT A B X Y L1 R1 L2 R2 SELECT START L3 R3`. Holding START +
   SELECT for a second always goes back to the console's menu.
 - Everything in raylib works for drawing, text, textures, sound and 3D. The r36 extras: `R36PlaySfx` (sounds
-  without files), `R36SaveNumber`/`R36LoadNumber` (high scores), `R36Batch` (fast 3D), a smaller canvas for heavy
+  without files), `R36Vibrate` (the console's vibration motor), `R36SaveNumber`/`R36LoadNumber` (high scores), `R36Batch` (fast 3D), a smaller canvas for heavy
   games (`.width = 640, .height = 480`), `.pixelArt = true`, and `drawHud` for sharp text on top.
 - See `r36 docs api` for everything, and the examples in the studio: `games/stars` (a complete 2D game),
   `examples/football` (3D with batches), `examples/buttons` (all the inputs).
@@ -132,7 +132,7 @@ r36 input [--sim] "hold right 1" "wait 0.5" "press start+select 1.2" "stick righ
 r36 logs [--sim]                   # output, R36Log lines and crash backtraces
 r36 stop [--sim]                   # stop the game (the console goes back to its menu)
 r36 list / r36 remove <id>         # games on the console
-r36 addr2line <desktop|r36> 0x...  # turn crash backtrace offsets into function names and lines
+r36 addr2line <desktop|r36>        # the last crash as function names and lines (same build that crashed)
 ```
 
 ## 4. Where to go next

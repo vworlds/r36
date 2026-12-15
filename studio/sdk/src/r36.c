@@ -44,6 +44,16 @@ static double comboStart = -1;
 // Debug hooks (native only)
 static char runDir[256] NATIVE_ONLY;
 static bool shotPending, windowShotPending NATIVE_ONLY;
+
+// The render batch. raylib's default (1 buffer of 8192 quads) is slow on the console's Mali GPU when a frame
+// flushes it more than ~5 times (Camera2D, blend modes, scissor, render textures, shaders and textures all
+// flush): each flush waits for the GPU to finish with the only buffer. 16 smaller buffers rotate instead.
+// Measured on the R36, 20 flushes per frame: 39 ms with the default, 16.4 ms (60 fps) with this.
+#define BATCH_BUFFERS 16
+#define BATCH_QUADS 512
+static rlRenderBatch batch;
+extern int rlR36FlushCount, rlR36DrawCallCount;   // counted in rlgl.h (R36 patch)
+static int flushesPerFrame NATIVE_ONLY, drawCallsPerFrame NATIVE_ONLY;   // averaged over the last second, for `r36 status`
 static char volumeText[32];          // shown for a moment when the volume keys are used (r36-volumed)
 static double volumeShownUntil;
 static long volumeStamp NATIVE_ONLY = -1;
@@ -316,8 +326,9 @@ static void PollHooks(void) {
         RunPath(path, sizeof path, "status");
         FILE *f = fopen(path, "w");
         if (f) {
-            fprintf(f, "title=%s\nframe=%ld\nfps=%d\ncanvas=%dx%d\npid=%d\n", G.title ? G.title : "", frames,
-                    GetFPS(), canvasW, canvasH, (int)getpid());
+            fprintf(f, "title=%s\nframe=%ld\nfps=%d\ncanvas=%dx%d\npid=%d\nvibrations=%ld\nflushes=%d\ndrawcalls=%d\n",
+                    G.title ? G.title : "", frames, GetFPS(), canvasW, canvasH, (int)getpid(),
+                    R36InternalVibrationCount(), flushesPerFrame, drawCallsPerFrame);
             fclose(f);
         }
     }
@@ -550,6 +561,7 @@ static void Frame(void) {
     }
 
     BeginDrawing();
+    if (skin) R36SkinFrame();
     Rectangle screen = skin ? R36SkinScreenRect() : LetterboxRect();
     if (skin) R36SkinDraw();
     else if (useCanvas) ClearBackground(BLACK);
@@ -585,6 +597,13 @@ static void Frame(void) {
 #endif
     EndDrawing();
     frames++;
+#if !defined(R36_TARGET_WEB)
+    if (frames % 60 == 0) {   // flushes and draw calls per frame, averaged over 60 frames (`r36 status`)
+        flushesPerFrame = (rlR36FlushCount + 30) / 60;
+        drawCallsPerFrame = (rlR36DrawCallCount + 30) / 60;
+        rlR36FlushCount = rlR36DrawCallCount = 0;
+    }
+#endif
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -610,6 +629,10 @@ static void ReadPadMap(void) {
 #if !defined(R36_TARGET_WEB)
 static void Shutdown(void) {
     if (G.close) G.close();
+    R36VibrateClose();
+    rlDrawRenderBatchActive();
+    rlSetRenderBatchActive(NULL);   // back to raylib's own batch, which CloseWindow() unloads
+    rlUnloadRenderBatch(batch);
     R36BatchSystemClose();
     R36SfxClose();
     if (canvas.id) UnloadRenderTexture(canvas);
@@ -658,6 +681,8 @@ int R36Run(R36Game game) {
     // raylib's default 3D range (0.05 to 4000) wastes depth precision: far surfaces flicker (z-fighting).
     // Games can change it with rlSetClipPlanes(near, far) from rlgl.h.
     rlSetClipPlanes(0.1, 1000.0);
+    batch = rlLoadRenderBatch(BATCH_BUFFERS, BATCH_QUADS);
+    rlSetRenderBatchActive(&batch);
     if (skin) R36SkinLayout(GetScreenWidth(), GetScreenHeight());
 
     InitAudioDevice();

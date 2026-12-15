@@ -42,7 +42,7 @@ Debugging (add --sim to talk to the game running on the laptop instead of the co
   r36 input [--sim] <line>... send input lines: "press a 0.2", "hold right 1.5", "press start+select 1.2", "wait 0.5",
                               "stick right 1 0 0.8" (stick left|right, x y from -1 to 1, seconds)
   r36 logs [--sim] [-f] [game]   show the log of the running (or named) game
-  r36 addr2line <desktop|r36> <offset>...   function and line for crash backtrace offsets (in the game folder)
+  r36 addr2line <desktop|r36> [offsets]    function and line of a crash (no offsets: the last crash.log; in the game folder)
   r36 status [--sim]          what is running, frame count and fps
   r36 stop [--sim]            stop the game (on the console: back to the launcher)
 
@@ -269,14 +269,34 @@ cmd_run() {
 }
 
 cmd_addr2line() {
-    [[ $# -ge 2 ]] || die "usage: r36 addr2line <desktop|r36> <offset>... (the +0x... numbers of a crash backtrace) [in a game folder]"
+    # r36 addr2line <desktop|r36> [offset...]: with no offsets, reads the last crash.log (the laptop's for desktop,
+    # the console's for r36) and resolves the game's own frames (lines like ./game(+0x24420)).
+    [[ $# -ge 1 && ( $1 == desktop || $1 == r36 ) ]] \
+        || die "usage: r36 addr2line <desktop|r36> [+0x... offsets] (in a game folder; no offsets: the last crash.log)"
     local target=$1; shift
     local dir; dir=$(game_dir .)
-    local exe="$dir/build/$target/dist/game" tool=addr2line
+    local exe="$dir/build/$target/dist/game" tool=addr2line log
     [[ -f "$exe" ]] || die "no $exe: build it first (r36 build $target)"
     [[ "$target" == r36 ]] && tool=aarch64-linux-gnu-addr2line
+    if [[ $# -eq 0 ]]; then
+        if [[ "$target" == r36 ]]; then
+            log=$(ssh_console "cat $CONSOLE_RUN/crash.log 2>/dev/null; echo; date -r $CONSOLE_RUN/crash.log +%s 2>/dev/null") || true
+        else
+            log=$(cat "$SIM_RUN/crash.log" 2>/dev/null; echo; stat -c %Y "$SIM_RUN/crash.log" 2>/dev/null) || true
+        fi
+        local when; when=$(tail -n1 <<<"$log")
+        [[ "$when" =~ ^[0-9]+$ ]] || die "no crash.log for $target: nothing has crashed since the last run"
+        grep -m1 '^CRASH' <<<"$log" >&2 || true
+        if (( $(stat -c %Y "$exe") > when )); then
+            echo "r36: warning: $exe was rebuilt after the crash, so these lines may be wrong: push the same build, crash it again, then run this" >&2
+        fi
+        # the game's own frames only (libraries' offsets mean nothing in the game), first backtrace only
+        mapfile -t offs < <(awk '/^CRASH/ { n++ } n == 1' <<<"$log" | sed -n 's/^\.\{0,1\}\/\{0,1\}game(+\(0x[0-9a-f]*\)).*/\1/p')
+        [[ ${#offs[@]} -gt 0 ]] || die "the crash.log has no frames in the game itself"
+        set -- "${offs[@]}"
+    fi
     ensure_image "$IMAGE" Dockerfile
-    docker run --rm -v "$dir:$dir:ro" "$IMAGE" "$tool" -f -C -p -e "$exe" "$@"
+    docker run --rm -v "$dir:$dir:ro" "$IMAGE" "$tool" -f -C -p -e "$exe" "${@#+}"
 }
 
 cmd_remove() {

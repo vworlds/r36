@@ -30,7 +30,8 @@ endif()
 include("${CMAKE_CURRENT_LIST_DIR}/raylib.cmake")
 
 add_library(r36 STATIC
-  "${R36_SDK_DIR}/src/r36.c" "${R36_SDK_DIR}/src/skin.c" "${R36_SDK_DIR}/src/batch.c" "${R36_SDK_DIR}/src/sfx.c")
+  "${R36_SDK_DIR}/src/r36.c" "${R36_SDK_DIR}/src/skin.c" "${R36_SDK_DIR}/src/batch.c" "${R36_SDK_DIR}/src/sfx.c"
+  "${R36_SDK_DIR}/src/vibrate.c")
 target_include_directories(r36 PUBLIC "${R36_SDK_DIR}/include")
 target_link_libraries(r36 PUBLIC raylib)
 set_target_properties(r36 PROPERTIES C_STANDARD 11 C_EXTENSIONS ON)

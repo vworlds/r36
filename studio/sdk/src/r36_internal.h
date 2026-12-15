@@ -17,6 +17,14 @@ void R36SkinDrawHelp(void);                      // keyboard help line
 // r36.c
 bool R36InternalSkinEnabled(void);
 
+// vibrate.c
+bool R36InternalVibrating(void);
+long R36InternalVibrationCount(void);
+void R36VibrateClose(void);
+
+// skin.c: called once a frame before drawing (the drawn console shakes while vibrating)
+void R36SkinFrame(void);
+
 // sfx.c
 void R36SfxInit(void);
 void R36SfxClose(void);

@@ -88,6 +88,7 @@ Read the whole original and write down (in the port's commit message or a short 
 | JSON level files | Convert to C++ data in a header (`levels.h`) with a small script, or load text with `LoadFileText("assets/level1.txt")` |
 | `localStorage` | `R36SaveNumber("best", score)` / `R36LoadNumber("best", 0)`: whole numbers, up to 64 names. Tables: `best1`..`best10`; floats: `value * 1000`; short names: letter codes in several numbers |
 | `console.log` | `R36Log("hp %d", hp)`: shows in `r36 logs` |
+| `navigator.vibrate(ms)`, gamepad haptics | `R36Vibrate(seconds)`: the console's motor (on/off), phones in browsers, a shake on the laptop |
 
 ### 4.2 Drawing (Canvas 2D → raylib)
 
@@ -182,7 +183,8 @@ git add -A && git commit -m "Player can jump"
 
 Compare with the original: same layout, speeds, rules and feel. If you can, run the original in a browser and
 screenshot the same scene. A crash prints a backtrace in `r36 logs --sim` (or `r36 logs` on the console); find
-the lines with `r36 addr2line desktop <offset>...` (or `r36 addr2line r36 ...`), using the `+0x...` numbers.
+the lines with `r36 addr2line desktop` (or `r36 addr2line r36`), which reads the last `crash.log`; run it before
+rebuilding, since it needs the build that crashed.
 
 ## 6. Check it on the console and send it there ("sideload")
 
@@ -198,9 +200,11 @@ The game stays on the console and appears in its menu (title and icon from `game
 SELECT goes back to the menu. `r36 push` again replaces it. `r36 list` shows the console's games and
 `r36 remove <id>` deletes one.
 
-If it is slow on the console (under 60 fps): draw fewer things, avoid drawing thousands of separate small textures
-(use one sprite sheet), avoid per-frame `LoadTexture`/`LoadRenderTexture`, lower the canvas size, and measure
-again with `r36 status`.
+If it is slow on the console (under 60 fps), check `flushes=` in `r36 status` first: on the R36 batch flushes
+(each camera, blend mode, scissor, render texture or shader block) cost far more than drawing; more than about 16
+per frame slows the game down. Group draws by camera and blend mode, put sprites in one sprite sheet, never load
+textures or render textures every frame, cache static parts in a `RenderTexture`, and measure again. The game
+guide (`r36 docs game`) has the measured costs.
 
 For browsers and phones: `r36 web` builds it and serves it on the local network (it prints the address; Ctrl+C
 stops it). The files in `build/web/dist` can be put on any static web host.

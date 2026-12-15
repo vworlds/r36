@@ -30,6 +30,8 @@ the code and change numbers themselves.
     second is reserved: it goes back to the console's menu.
   - Sounds without files: `R36PlaySfx(R36_SFX_COIN)` (COIN JUMP HIT EXPLOSION POWERUP BLIP LASER).
   - High scores: `R36SaveNumber("best", score)`, `R36LoadNumber("best", 0)`.
+  - Vibration: `R36Vibrate(0.3f)` (seconds) makes the console buzz: great for hits and explosions. Keep buzzes
+    short. On the laptop the drawn console shakes instead (`r36 status --sim` counts them: `vibrations=`).
   - Logs: `R36Log("score %d", score)`.
   - Canvas options in `R36Game`: `.width`/`.height` (draw at another size, scaled to the screen; other shapes get
     black bars; `R36CanvasWidth()`/`R36CanvasHeight()` give the size, not `GetScreenWidth()`), `.pixelArt = true`
@@ -81,7 +83,18 @@ The `r36` command builds and runs everything (in Docker; the first build takes a
 ## When something goes wrong
 
 - Build errors: read the first error, fix it, build again.
-- The game crashes: `r36 logs` (or `r36 logs --sim`) shows the output and `crash.log`, with a backtrace. Find the
-  line with `r36 addr2line <desktop|r36> <offset>...` (the `+0x...` numbers in the backtrace).
-- Too slow on the console: `r36 status` shows the frames per second (60 is the goal). Draw less, use batches,
-  or lower the 3D canvas size. On the laptop, `R36_SHOW_FPS=1 r36 run` shows it on screen.
+- The game crashes: `r36 logs` (or `r36 logs --sim`) shows the output and `crash.log`, with a backtrace.
+  `r36 addr2line r36` (or `desktop`) turns the last crash into functions and lines. Run it before rebuilding:
+  it needs the same build that crashed.
+- Too slow on the console (`r36 status` shows `fps`; 60 is the goal; on the laptop `R36_SHOW_FPS=1 r36 run`):
+  what costs time on the R36, measured:
+  - **Cheap:** filling the screen (a few full-screen textures), hundreds of sprites, ellipses and text.
+  - **Expensive:** batch flushes. raylib draws in batches, and every `BeginMode2D`/`EndMode2D`,
+    `BeginBlendMode`, `BeginScissorMode`, `BeginTextureMode`, `BeginShaderMode` flushes. The r36 library uses
+    16 rotating buffers, which makes about 16 flushes a frame free; 40 flushes drop a game to about 45 fps.
+    `r36 status` shows `flushes=` and `drawcalls=` per frame: keep flushes under 16 (group things that use the
+    same camera, blend mode or shader together).
+  - **Also expensive:** many texture changes (put sprites in one sprite sheet; 1500 sprites from 16 textures
+    take ~40 ms), loading textures or render textures every frame, and big 3D scenes (use an `R36Batch` and a
+    smaller canvas).
+  - Static parts (a map, a background) are best drawn once into a `RenderTexture` and then drawn as one texture.

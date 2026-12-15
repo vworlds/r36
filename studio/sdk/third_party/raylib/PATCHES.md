@@ -14,6 +14,11 @@ Upstream: https://github.com/raysan5/raylib tag 6.2 (commit in VERSION). Only `s
    `PollGamepadEvents()` reads it with). Upstream stored the wrong axis's range at another index, so the R36's right
    stick Y axis had range 0 and read +inf. An axis with range 0 is now ignored instead of dividing by zero.
 
+4. `src/rlgl.h`, `rlDrawRenderBatch()`: two counters, `rlR36FlushCount` and `rlR36DrawCallCount`, count the
+   batch flushes that draw something and their draw calls. The r36 library shows them per frame in its status
+   file (`r36 status`), because on the console flushes are the expensive part (see the r36 library's
+   performance notes).
+
 Build-time options (not patches), set by `sdk/cmake/raylib.cmake` for the R36:
 - `EGL_NO_GETPLATFORMDISPLAY_AVAILABLE`: the Mali r13p0 driver has no `eglGetPlatformDisplay`.
 - `SUPPORT_DRM_CACHE`: asynchronous page flips. The default path calls drmModeSetCrtc every frame and halves fps.

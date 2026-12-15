@@ -10,7 +10,9 @@
 #define BODY_H 630.0f
 #define CENTER_X 215.0f
 
-static Rectangle body;   // in window pixels
+static Rectangle body;   // in window pixels (moved by `shake` while the game vibrates)
+static Rectangle rest;   // where the body is when it is still
+static Vector2 shake;
 static float k;          // window pixels per body unit
 
 static float U(float units) { return units * k; }
@@ -55,7 +57,17 @@ void R36SkinLayout(int w, int h) {
     float helpH = 44, top = 34, pad = 12;
     float bw = fminf(w - 2 * pad, (h - helpH - top - pad) * BODY_W / BODY_H);
     k = bw / BODY_W;
-    body = (Rectangle){(w - bw) / 2, top + fmaxf(0, (h - helpH - top - pad - BODY_H * k) / 2), bw, BODY_H * k};
+    rest = (Rectangle){(w - bw) / 2, top + fmaxf(0, (h - helpH - top - pad - BODY_H * k) / 2), bw, BODY_H * k};
+    body = rest;
+}
+
+void R36SkinFrame(void) {
+    shake = (Vector2){0, 0};
+    if (R36InternalVibrating()) {   // a fast, small jiggle, like a buzzing console
+        double t = GetTime();
+        shake = (Vector2){(float)sin(t * 95.0) * U(2.2f), (float)cos(t * 71.0) * U(1.4f)};
+    }
+    body = (Rectangle){rest.x + shake.x, rest.y + shake.y, rest.width, rest.height};
 }
 
 Rectangle R36SkinScreenRect(void) {

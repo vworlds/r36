@@ -105,3 +105,22 @@ Native = `native3d/football3d.c` (C + SDL3 + GLES3), the same scene structure as
 - Laptop (Intel Arc, GLFW): ~2000 fps. Headless Chrome (WebGL 2): 60 fps (vsync), correct picture. The browser needs
   `?shot` (forces preserveDrawingBuffer) for DevTools screenshots of the canvas.
 - Not yet tested: a real phone browser, gamepad input on the R36 (raylib DRM reads evdev directly), audio.
+
+## S10 – 2D render-batch flushes on the console (from a game port, Dec 2026)
+
+A 2D strategy game ported to r36 ran at 39–48 fps on the R36 although its CPU work was 5–9 ms per frame. Cause:
+raylib's default render batch (one buffer of 8192 quads). Every flush (Camera2D, blend mode, scissor, render
+texture, shader) makes the Mali driver wait for the GPU to finish with that single buffer.
+
+Measured on the R36 at 1024x768 (16.44 ms is the 60 fps floor), one full-screen texture plus the test:
+
+| Batch | 20 flushes | 40 flushes | 3000 sprites, 1 texture | 1500 sprites, 16 textures | 4000 glyphs |
+|---|---|---|---|---|---|
+| raylib default, 1x8192 | 39.5 ms | 69.6 | 26.4 | 39.3 | 25.7 |
+| 16x512 (r36 default now) | 16.44 | 22.5 | 26.4 | 40.3 | 20.3 |
+| 16x1024 | 16.44 | 26.3 | 26.0 | 40.9 | 19.4 |
+| 32x512 | 16.44 | 16.7 | 26.7 | 42.4 | 25.7 |
+
+R36Run now loads a 16x512 batch on every target (free on the laptop and in browsers). `r36 status` reports flushes
+and draw calls per frame (counters patched into rlgl.h). Sprite-heavy frames are unaffected; texture switches
+(one draw call each) stay the main cost there.

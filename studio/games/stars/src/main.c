@@ -136,6 +136,7 @@ static void UpdateThings(float dt) {
             t->alive = false;
             if (t->kind == BOMB) {
                 R36PlaySfx(R36_SFX_EXPLOSION);
+                R36Vibrate(0.35f);   // a big buzz for a bomb
                 Burst(t->pos, ORANGE, 40);
                 LoseLife(t->pos);
             } else if (t->kind == BIG_STAR) {
@@ -152,6 +153,7 @@ static void UpdateThings(float dt) {
             t->alive = false;
             if (t->kind != BOMB) {
                 R36PlaySfx(R36_SFX_HIT);
+                R36Vibrate(0.12f);   // a short one for a missed star
                 LoseLife(t->pos);
             }
         }

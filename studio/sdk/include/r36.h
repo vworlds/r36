@@ -134,6 +134,13 @@ void R36SetLight(Vector3 sunDirection, Color sun, Color ambient);
 void R36SetFog(Color color, float start, float end);
 
 // ---------------------------------------------------------------------------------------------------------------
+// Vibration. The console has a vibration motor (on or off, no strength). In a browser, phones and gamepads with
+// rumble vibrate; on the laptop and in browsers the drawn console shakes. Use short buzzes (0.1 to 0.5 seconds)
+// for hits, crashes and big moments. A new call replaces the one still running; 0 stops it.
+
+void R36Vibrate(float seconds);
+
+// ---------------------------------------------------------------------------------------------------------------
 // Saving numbers (high scores, unlocked levels...). Kept in save.txt next to the game (on the laptop that is
 // build/desktop/dist, so `r36 clean` forgets it), or in the browser's storage. Whole numbers only (store a
 // float as value * 1000), up to 64 names; a name is letters, digits and '_'. Each save writes the file, so save

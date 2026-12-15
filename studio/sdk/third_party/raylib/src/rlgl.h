@@ -2953,6 +2953,9 @@ void rlUnloadRenderBatch(rlRenderBatch batch)
 #endif
 }
 
+// R36 PATCH: counters for the r36 library's status file (flushes and draw calls of batches with data)
+int rlR36FlushCount = 0, rlR36DrawCallCount = 0;
+
 // Draw render batch
 // NOTE: Batch is reseted and current buffer is updated (for multi-buffer config)
 void rlDrawRenderBatch(rlRenderBatch *batch)
@@ -2963,6 +2966,8 @@ void rlDrawRenderBatch(rlRenderBatch *batch)
     // NOTE: If there is not vertex data, buffers doesn't need to be updated (vertexCount > 0)
     if (RLGL.State.vertexCounter > 0)
     {
+        rlR36FlushCount++;                          // R36 PATCH
+        rlR36DrawCallCount += batch->drawCounter;   // R36 PATCH
         // Activate elements VAO
         if (RLGL.ExtSupported.vao) glBindVertexArray(batch->vertexBuffer[batch->currentBuffer].vaoId);
 
