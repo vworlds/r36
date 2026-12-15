@@ -684,11 +684,17 @@ int R36Run(R36Game game) {
 #else
     skin = EnvFlag("R36_SKIN", true);
     int winW = skin ? R36_SKIN_WINDOW_W : R36_SCREEN_WIDTH, winH = skin ? R36_SKIN_WINDOW_H : R36_SCREEN_HEIGHT;
-    SetConfigFlags(FLAG_WINDOW_RESIZABLE | FLAG_VSYNC_HINT);
+    // Agents drive the game from the command line while the window is minimized or covered, so it must keep
+    // running: raylib pauses minimized windows unless ALWAYS_RUN, and a vsynced swap can block on a covered
+    // window (no frame callbacks from the compositor). A 60 fps timer paces the laptop build instead.
+    SetConfigFlags(FLAG_WINDOW_RESIZABLE | FLAG_WINDOW_ALWAYS_RUN);
 #endif
 #endif
 
     InitWindow(winW, winH, title);
+#if !defined(R36_TARGET_CONSOLE) && !defined(R36_TARGET_WEB)
+    SetTargetFPS(60);
+#endif
     SetExitKey(KEY_NULL);
     // raylib's default 3D range (0.05 to 4000) wastes depth precision: far surfaces flicker (z-fighting).
     // Games can change it with rlSetClipPlanes(near, far) from rlgl.h.

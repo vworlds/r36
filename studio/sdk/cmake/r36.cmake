@@ -69,14 +69,37 @@ function(r36_game)
     if(R36_TARGET STREQUAL "r36")
       target_compile_options(game PRIVATE -mcpu=cortex-a35)
     endif()
-    if(EXISTS "${src}/assets")
-      add_custom_command(TARGET game POST_BUILD
-        COMMAND "${CMAKE_COMMAND}" -E copy_directory "${src}/assets" "${dist}/assets" VERBATIM)
-    endif()
+  endif()
+  # assets/, game.toml and icon.png go next to the game. Their own build step runs whenever one of them changes
+  # (not only when the game relinks), and assets/ is copied fresh, so deleted or renamed files do not linger.
+  # (Web builds pack assets/ into the page instead: LINK_DEPENDS above.)
+  set(_files "")
+  set(_copy "")
+  if(NOT R36_TARGET STREQUAL "web" AND EXISTS "${src}/assets")
+    file(GLOB_RECURSE _assets CONFIGURE_DEPENDS "${src}/assets/*")
+    list(APPEND _files ${_assets})
+    list(APPEND _copy COMMAND "${CMAKE_COMMAND}" -E remove_directory "${dist}/assets"
+                      COMMAND "${CMAKE_COMMAND}" -E copy_directory "${src}/assets" "${dist}/assets")
   endif()
   foreach(f game.toml icon.png)
     if(EXISTS "${src}/${f}")
-      add_custom_command(TARGET game POST_BUILD COMMAND "${CMAKE_COMMAND}" -E copy "${src}/${f}" "${dist}/${f}" VERBATIM)
+      list(APPEND _files "${src}/${f}")
+      list(APPEND _copy COMMAND "${CMAKE_COMMAND}" -E copy "${src}/${f}" "${dist}/${f}")
     endif()
   endforeach()
+  if(_copy)
+    set(_stamp "${CMAKE_CURRENT_BINARY_DIR}/game-files.stamp")
+    # The list of files, rewritten only when it changes: a deleted or renamed asset changes it, which reruns the
+    # copy (the remaining files alone are older than the stamp and would not).
+    string(JOIN "\n" _list ${_files})
+    set(_listFile "${CMAKE_CURRENT_BINARY_DIR}/game-files.list")
+    file(CONFIGURE OUTPUT "${_listFile}" CONTENT "${_list}")
+    add_custom_command(OUTPUT "${_stamp}"
+      COMMAND "${CMAKE_COMMAND}" -E make_directory "${dist}"
+      ${_copy}
+      COMMAND "${CMAKE_COMMAND}" -E touch "${_stamp}"
+      DEPENDS ${_files} "${_listFile}" VERBATIM)
+    add_custom_target(game_files ALL DEPENDS "${_stamp}")
+    add_dependencies(game game_files)
+  endif()
 endfunction()

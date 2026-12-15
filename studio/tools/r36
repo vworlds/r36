@@ -203,7 +203,8 @@ cmd_push() {
     id=$(game_id "$dir")
     build r36 "$dir"
     ssh_console "mkdir -p $CONSOLE_GAMES/$id" || die "cannot create $CONSOLE_GAMES/$id on $HOST"
-    tar -C "$dir/build/r36/dist" -cf - . | ssh_console "tar -xf - -C $CONSOLE_GAMES/$id"
+    # assets/ is replaced whole (deleted or renamed files must not linger); save.txt (high scores) stays
+    tar -C "$dir/build/r36/dist" -cf - . | ssh_console "rm -rf $CONSOLE_GAMES/$id/assets && tar -xf - -C $CONSOLE_GAMES/$id"
     say "copied to $HOST:$CONSOLE_GAMES/$id"
     ssh_console "$CONSOLE_HOME/bin/r36-run $id" || say "not started: run 'r36 console-start' first"
 }
