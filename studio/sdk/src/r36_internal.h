@@ -5,6 +5,9 @@
 #include "r36.h"
 
 // skin.c: the console drawn around the game screen (laptop and browser), also used as touch controls.
+// The window size with the skin: portrait, like the console (it can be resized).
+#define R36_SKIN_WINDOW_W 680
+#define R36_SKIN_WINDOW_H 1000
 void R36SkinLayout(int windowWidth, int windowHeight);
 Rectangle R36SkinScreenRect(void);               // where the 1024x768 screen goes in the window
 void R36SkinDraw(void);                          // draws everything but the screen contents

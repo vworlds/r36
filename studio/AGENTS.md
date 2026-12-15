@@ -35,7 +35,7 @@ the playable result is in `build/<target>/dist`.
 - Laptop: `tools/r36 run games/stars &`, then `tools/r36 shot --sim`, `press --sim`, `logs --sim`, `stop --sim`.
 - Launcher on the laptop: `tools/r36 launcher` (builds everything in `games/` and runs `r36-session` locally).
 - Browser: serve `build/web/dist`, start `google-chrome --headless=new --remote-debugging-port=9333
-  --window-size=1600,900 'http://127.0.0.1:PORT/?shot'`, then `tools/webdrive.py shot x.png tap 1468 382 log`.
+  --window-size=680,1000 'http://127.0.0.1:PORT/?shot'`, then `tools/webdrive.py shot x.png tap 596 638 log`.
 - Console (`dev@r36-dev.local`, override with `R36_HOST`): `tools/r36 console-install`, `console-start`,
   `push <game>`, `shot`, `press`, `logs`, `status`. Games live in `/storage/games/<id>`, the launcher and scripts
   in `/storage/r36`, runtime files in `/tmp/r36`. `/storage` is the only writable persistent partition (the

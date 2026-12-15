@@ -635,7 +635,7 @@ int R36Run(R36Game game) {
 #if defined(R36_TARGET_WEB)
     skin = !EM_ASM_INT({ return location.search.indexOf('noskin') >= 0 ? 1 : 0; });
     if (EM_ASM_INT({ return location.search.indexOf('fps') >= 0 ? 1 : 0; })) showFps = true;
-    int winW = skin ? 1600 : R36_SCREEN_WIDTH, winH = skin ? 900 : R36_SCREEN_HEIGHT;
+    int winW = skin ? R36_SKIN_WINDOW_W : R36_SCREEN_WIDTH, winH = skin ? R36_SKIN_WINDOW_H : R36_SCREEN_HEIGHT;
     snprintf(shotPath, sizeof shotPath, "shot.png");
 #else
     ChangeDirectory(GetApplicationDirectory());   // games load "assets/..." relative to their own folder
@@ -648,7 +648,7 @@ int R36Run(R36Game game) {
     int winW = R36_SCREEN_WIDTH, winH = R36_SCREEN_HEIGHT;
 #else
     skin = EnvFlag("R36_SKIN", true);
-    int winW = skin ? 1600 : R36_SCREEN_WIDTH, winH = skin ? 900 : R36_SCREEN_HEIGHT;
+    int winW = skin ? R36_SKIN_WINDOW_W : R36_SCREEN_WIDTH, winH = skin ? R36_SKIN_WINDOW_H : R36_SCREEN_HEIGHT;
     SetConfigFlags(FLAG_WINDOW_RESIZABLE | FLAG_VSYNC_HINT);
 #endif
 #endif

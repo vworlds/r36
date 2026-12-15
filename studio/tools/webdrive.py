@@ -8,7 +8,7 @@ Start Chrome with --remote-debugging-port=PORT and the game URL (add ?shot so th
 Actions run in order:
   shot FILE          screenshot of the page
   key NAME SECONDS   hold a keyboard key (z, x, a, s, ArrowLeft, Enter, ...)
-  tap X Y [SECONDS]  touch the canvas at canvas pixel X,Y (the skin is 1600x900; the A button is near 1468,382)
+  tap X Y [SECONDS]  touch the canvas at canvas pixel X,Y (the skin is 680x1000; the A button is near 596,638)
   wait SECONDS
   eval JS            run JavaScript in the page and print the result
   log                print the page's console messages collected so far

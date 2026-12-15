@@ -1,137 +1,262 @@
 // skin.c - the R36 drawn around the game screen on the laptop and in the browser.
-// The same layout is used for touch (phones) and mouse clicks: pressing a drawn button presses it in the game.
+// It looks like the real console (white, portrait: the screen on top, the controls below) and the same layout is
+// used for touch (phones) and mouse clicks: pressing a drawn button presses it in the game.
+//
+// Positions are in "body units": the console's front is 430 units wide and 630 tall (measured from a photo of the
+// R36), with (0,0) at its top left. U() and P() turn them into window pixels.
 #include "r36_internal.h"
 
-typedef struct { Rectangle body, screen; float r; Vector2 dpad, abxy, stick[2]; Rectangle pill[6]; } Layout;
-static Layout L;
+#define BODY_W 430.0f
+#define BODY_H 630.0f
+#define CENTER_X 215.0f
 
-enum { PILL_L1, PILL_L2, PILL_R1, PILL_R2, PILL_SELECT, PILL_START };
-static const R36Button PILL_BUTTON[6] = {R36_L1, R36_L2, R36_R1, R36_R2, R36_SELECT, R36_START};
-static const char *PILL_LABEL[6] = {"L1", "L2", "R1", "R2", "SELECT", "START"};
+static Rectangle body;   // in window pixels
+static float k;          // window pixels per body unit
 
-static const Color BODY = {38, 40, 52, 255};
-static const Color BODY_EDGE = {58, 61, 78, 255};
-static const Color KEY = {70, 74, 92, 255};
-static const Color KEY_TEXT = {215, 218, 230, 255};
-static const Color LIT = {255, 206, 64, 255};
+static float U(float units) { return units * k; }
+static Vector2 P(float x, float y) { return (Vector2){body.x + x * k, body.y + y * k}; }
+static Rectangle R(float x, float y, float w, float h) { return (Rectangle){body.x + x * k, body.y + y * k, w * k, h * k}; }
+
+// Where things are, in body units
+static const Rectangle SCREEN = {15, 13, 400, 300};          // the 4:3 display (1024x768)
+static const Rectangle BEZEL = {5, 3, 420, 320};
+static const float DPAD_X = 75, DPAD_Y = 418, DPAD_LEN = 108, DPAD_ARM = 36;
+static const float ABXY_X = 355, ABXY_Y = 418, ABXY_D = 37, ABXY_R = 17;
+static const float STICK_Y = 545, STICK_DX = 116, STICK_RING = 50, STICK_CAP = 30;
+static const float PILL_Y = 380, PILL_DX = 50, PILL_W = 36, PILL_H = 16;
+static const float FN_Y = 421, GRILLE_Y = 487, GRILLE_R = 22;
+// Shoulder buttons stick out of the top edge.
+static const Rectangle SHOULDER[4] = {{14, -18, 56, 26}, {78, -14, 56, 22}, {296, -14, 56, 22}, {360, -18, 56, 26}};
+static const R36Button SHOULDER_BUTTON[4] = {R36_L2, R36_L1, R36_R1, R36_R2};
+static const char *SHOULDER_LABEL[4] = {"L2", "L1", "R1", "R2"};
+
+static const Color BG = {27, 28, 36, 255};
+static const Color SHELL = {245, 245, 247, 255};
+static const Color SHELL_EDGE = {206, 208, 216, 255};
+static const Color PANEL_LINE = {222, 223, 229, 255};
+static const Color KEY = {252, 252, 253, 255};
+static const Color KEY_EDGE = {190, 192, 200, 255};
+static const Color KEY_MARK = {165, 168, 178, 255};
+static const Color LABEL = {150, 153, 163, 255};
+static const Color LIT = {255, 205, 70, 255};
+static const Color HELP = {130, 134, 152, 255};
+
+static Vector2 Stick(int s) { return P(CENTER_X + (s == 0 ? -STICK_DX : STICK_DX), STICK_Y); }
+static Vector2 FaceButton(int i) {   // A right, B bottom, X top, Y left
+    static const float off[4][2] = {{1, 0}, {0, 1}, {0, -1}, {-1, 0}};
+    return P(ABXY_X + off[i][0] * ABXY_D, ABXY_Y + off[i][1] * ABXY_D);
+}
+static const R36Button FACE_BUTTON[4] = {R36_A, R36_B, R36_X, R36_Y};
+static const char *FACE_LABEL[4] = {"A", "B", "X", "Y"};
+static const Color FACE_COLOR[4] = {{226, 38, 52, 255}, {240, 186, 20, 255}, {34, 80, 222, 255}, {40, 176, 72, 255}};
+static Rectangle Pill(int i) { return R(CENTER_X + (i == 0 ? -PILL_DX : PILL_DX) - PILL_W / 2, PILL_Y - PILL_H / 2, PILL_W, PILL_H); }
 
 void R36SkinLayout(int w, int h) {
-    float s = fminf(w * 0.6f / R36_SCREEN_WIDTH, h * 0.84f / R36_SCREEN_HEIGHT);
-    float sw = R36_SCREEN_WIDTH * s, sh = R36_SCREEN_HEIGHT * s;
-    L.screen = (Rectangle){(w - sw) / 2, (h - sh) / 2 - h * 0.01f, sw, sh};
-    float side = (w - sw) / 2 - w * 0.025f;
-    float vmargin = (h - sh) / 2 * 0.75f;
-    L.body = (Rectangle){L.screen.x - side, L.screen.y - vmargin, sw + 2 * side, sh + 2 * vmargin};
-    L.r = side * 0.12f;
-    float lx = L.screen.x - side / 2, rx = L.screen.x + sw + side / 2;
-    L.dpad = (Vector2){lx, L.screen.y + sh * 0.42f};
-    L.abxy = (Vector2){rx, L.screen.y + sh * 0.42f};
-    L.stick[0] = (Vector2){lx, L.screen.y + sh * 0.80f};
-    L.stick[1] = (Vector2){rx, L.screen.y + sh * 0.80f};
-    float pw = side * 0.36f, ph = L.r * 1.05f, py = L.screen.y + sh * 0.02f;
-    L.pill[PILL_L2] = (Rectangle){lx - pw - 6, py, pw, ph};
-    L.pill[PILL_L1] = (Rectangle){lx + 6, py, pw, ph};
-    L.pill[PILL_R1] = (Rectangle){rx - pw - 6, py, pw, ph};
-    L.pill[PILL_R2] = (Rectangle){rx + 6, py, pw, ph};
-    float by = L.screen.y + sh + vmargin * 0.25f, bw = side * 0.42f, bh = vmargin * 0.5f;
-    L.pill[PILL_SELECT] = (Rectangle){L.screen.x + sw / 2 - bw - 20, by, bw, bh};
-    L.pill[PILL_START] = (Rectangle){L.screen.x + sw / 2 + 20, by, bw, bh};
+    float helpH = 44, top = 34, pad = 12;
+    float bw = fminf(w - 2 * pad, (h - helpH - top - pad) * BODY_W / BODY_H);
+    k = bw / BODY_W;
+    body = (Rectangle){(w - bw) / 2, top + fmaxf(0, (h - helpH - top - pad - BODY_H * k) / 2), bw, BODY_H * k};
 }
 
-Rectangle R36SkinScreenRect(void) { return L.screen; }
-
-static int FontSize(float px) { return (int)fmaxf(10, px); }
-
-static void Label(const char *text, Vector2 center, float size, Color color) {
-    int fs = FontSize(size);
-    int tw = MeasureText(text, fs);
-    DrawText(text, (int)(center.x - tw / 2.0f), (int)(center.y - fs / 2.0f), fs, color);
+Rectangle R36SkinScreenRect(void) {
+    return R(SCREEN.x, SCREEN.y, SCREEN.width, SCREEN.height);
 }
 
-static void RoundButton(Vector2 c, float r, const char *label, bool lit) {
-    DrawCircleV((Vector2){c.x, c.y + 3}, r, Fade(BLACK, 0.35f));
-    DrawCircleV(c, r, lit ? LIT : KEY);
-    Label(label, c, r * 0.95f, lit ? BLACK : KEY_TEXT);
+static void Text(const char *text, Vector2 center, float size, Color color) {
+    // raylib's default font is 10 px: whole multiples stay crisp (other sizes blur, and its X looks like an H)
+    int fs = (int)fmaxf(10, floorf(size / 10.0f) * 10.0f);
+    Vector2 m = MeasureTextEx(GetFontDefault(), text, (float)fs, fs / 10.0f);
+    DrawTextEx(GetFontDefault(), text, (Vector2){center.x - m.x / 2, center.y - m.y / 2}, (float)fs, fs / 10.0f, color);
 }
 
-static void Pill(Rectangle rect, const char *label, bool lit) {
-    DrawRectangleRounded((Rectangle){rect.x, rect.y + 3, rect.width, rect.height}, 0.6f, 8, Fade(BLACK, 0.35f));
-    DrawRectangleRounded(rect, 0.6f, 8, lit ? LIT : KEY);
-    Label(label, (Vector2){rect.x + rect.width / 2, rect.y + rect.height / 2}, rect.height * 0.5f,
-          lit ? BLACK : KEY_TEXT);
+// The face-button letters, drawn as thick strokes (the default pixel font's X looks like an H at this size).
+static void Stroke(Vector2 c, float x0, float y0, float x1, float y1, float t, Color col) {
+    Vector2 a = {c.x + x0, c.y + y0}, b = {c.x + x1, c.y + y1};
+    DrawLineEx(a, b, t, col);
+    DrawCircleV(a, t / 2, col);
+    DrawCircleV(b, t / 2, col);
 }
 
-static void DPad(Vector2 c, float r) {
-    float arm = r * 1.05f, len = r * 3.1f;
-    Rectangle h = {c.x - len / 2, c.y - arm / 2, len, arm}, v = {c.x - arm / 2, c.y - len / 2, arm, len};
-    DrawRectangleRounded((Rectangle){h.x, h.y + 3, h.width, h.height}, 0.3f, 6, Fade(BLACK, 0.35f));
-    DrawRectangleRounded((Rectangle){v.x, v.y + 3, v.width, v.height}, 0.3f, 6, Fade(BLACK, 0.35f));
-    DrawRectangleRounded(h, 0.3f, 6, KEY);
-    DrawRectangleRounded(v, 0.3f, 6, KEY);
-    float d = len / 2 - arm / 2;
-    struct { R36Button b; Vector2 o; } dirs[4] = {
-        {R36_UP, {0, -d}}, {R36_DOWN, {0, d}}, {R36_LEFT, {-d, 0}}, {R36_RIGHT, {d, 0}}};
-    for (int i = 0; i < 4; i++) {
-        Vector2 p = Vector2Add(c, dirs[i].o);
-        if (R36ButtonDown(dirs[i].b)) DrawRectangleRounded((Rectangle){p.x - arm / 2, p.y - arm / 2, arm, arm}, 0.3f, 6, LIT);
-        DrawCircleV(p, arm * 0.12f, R36ButtonDown(dirs[i].b) ? BLACK : KEY_TEXT);
+static void Bowl(Vector2 c, float x0, float top, float bottom, float width, float t, Color col) {
+    float r = (bottom - top) / 2, cx = c.x + x0 + width - r, cy = c.y + top + r;
+    Stroke(c, x0, top, x0 + width - r, top, t, col);
+    Stroke(c, x0, bottom, x0 + width - r, bottom, t, col);
+    DrawRing((Vector2){cx, cy}, r - t / 2, r + t / 2, -90, 90, 24, col);
+}
+
+static void Letter(char ch, Vector2 c, float h, Color col) {
+    float w = h * 0.72f, t = h * 0.19f, x = w / 2, y = h / 2;
+    switch (ch) {
+    case 'X': Stroke(c, -x, -y, x, y, t, col); Stroke(c, x, -y, -x, y, t, col); break;
+    case 'Y': Stroke(c, -x, -y, 0, 0, t, col); Stroke(c, x, -y, 0, 0, t, col); Stroke(c, 0, 0, 0, y, t, col); break;
+    case 'A':
+        Stroke(c, 0, -y, -x, y, t, col); Stroke(c, 0, -y, x, y, t, col);
+        Stroke(c, -x * 0.5f, h * 0.18f, x * 0.5f, h * 0.18f, t * 0.9f, col);
+        break;
+    case 'B':
+        Stroke(c, -x * 0.8f, -y, -x * 0.8f, y, t, col);
+        Bowl(c, -x * 0.8f, -y, 0, w * 0.68f, t, col);
+        Bowl(c, -x * 0.8f, 0, y, w * 0.8f, t, col);
+        break;
     }
 }
 
-static void Stick(Vector2 c, float r, Vector2 v, bool pressed) {
-    DrawCircleV(c, r * 1.5f, Fade(BLACK, 0.45f));
-    DrawCircleLinesV(c, r * 1.5f, BODY_EDGE);
-    Vector2 k = Vector2Add(c, Vector2Scale(v, r * 0.6f));
-    DrawCircleV((Vector2){k.x, k.y + 3}, r, Fade(BLACK, 0.35f));
-    DrawCircleV(k, r, pressed || Vector2Length(v) > 0.05f ? LIT : KEY);
-    DrawCircleLinesV(k, r * 0.7f, Fade(BLACK, 0.25f));
+static void Shoulders(void) {
+    for (int i = 0; i < 4; i++) {
+        Rectangle r = R(SHOULDER[i].x, SHOULDER[i].y, SHOULDER[i].width, SHOULDER[i].height);
+        bool lit = R36ButtonDown(SHOULDER_BUTTON[i]);
+        DrawRectangleRounded(r, 0.5f, 8, lit ? LIT : (Color){228, 229, 234, 255});
+        DrawRectangleRoundedLinesEx(r, 0.5f, 8, fmaxf(1, U(1)), SHELL_EDGE);
+        Text(SHOULDER_LABEL[i], (Vector2){r.x + r.width / 2, r.y + U(9)}, U(10), lit ? BLACK : LABEL);
+    }
+}
+
+static void Shell(void) {
+    DrawRectangleRounded((Rectangle){body.x + U(2), body.y + U(6), body.width, body.height}, 0.07f, 12, Fade(BLACK, 0.45f));
+    DrawRectangleRounded(body, 0.07f, 12, SHELL);
+    DrawRectangleRoundedLinesEx(body, 0.07f, 12, fmaxf(1, U(1.5f)), SHELL_EDGE);
+    DrawRectangleRounded(R(BEZEL.x, BEZEL.y, BEZEL.width, BEZEL.height), 0.03f, 8, (Color){20, 20, 24, 255});
+    DrawRectangleRec(R36SkinScreenRect(), BLACK);
+
+    // The embossed panels of the front, as faint lines.
+    float t = fmaxf(1, U(1.2f));
+    Vector2 left[] = {P(6, 350), P(70, 350), P(82, 360), P(118, 360), P(132, 374), P(132, 462), P(116, 478),
+                      P(24, 478), P(6, 496)};
+    Vector2 right[] = {P(424, 350), P(360, 350), P(348, 360), P(312, 360), P(298, 374), P(298, 462), P(314, 478),
+                       P(406, 478), P(424, 496)};
+    for (int i = 0; i + 1 < (int)(sizeof left / sizeof left[0]); i++) {
+        DrawLineEx(left[i], left[i + 1], t, PANEL_LINE);
+        DrawLineEx(right[i], right[i + 1], t, PANEL_LINE);
+    }
+    Vector2 bottom[] = {P(150, 615), P(168, 596), P(262, 596), P(280, 615)};
+    for (int i = 0; i < 3; i++) DrawLineEx(bottom[i], bottom[i + 1], t, PANEL_LINE);
+}
+
+static void DPad(void) {
+    Vector2 c = P(DPAD_X, DPAD_Y);
+    float len = U(DPAD_LEN), arm = U(DPAD_ARM), sh = U(2.5f);
+    Rectangle hz = {c.x - len / 2, c.y - arm / 2, len, arm}, vt = {c.x - arm / 2, c.y - len / 2, arm, len};
+    DrawRectangleRounded((Rectangle){hz.x - U(3), hz.y - U(3), hz.width + U(6), hz.height + U(6)}, 0.3f, 8, (Color){232, 233, 238, 255});
+    DrawRectangleRounded((Rectangle){vt.x - U(3), vt.y - U(3), vt.width + U(6), vt.height + U(6)}, 0.3f, 8, (Color){232, 233, 238, 255});
+    DrawRectangleRounded((Rectangle){hz.x, hz.y + sh, hz.width, hz.height}, 0.25f, 8, KEY_EDGE);
+    DrawRectangleRounded((Rectangle){vt.x, vt.y + sh, vt.width, vt.height}, 0.25f, 8, KEY_EDGE);
+    DrawRectangleRounded(hz, 0.25f, 8, KEY);
+    DrawRectangleRounded(vt, 0.25f, 8, KEY);
+    float d = len / 2 - arm / 2;
+    struct { R36Button b; float dx, dy; } dirs[4] = {{R36_UP, 0, -1}, {R36_DOWN, 0, 1}, {R36_LEFT, -1, 0}, {R36_RIGHT, 1, 0}};
+    for (int i = 0; i < 4; i++) {
+        Vector2 p = {c.x + dirs[i].dx * d, c.y + dirs[i].dy * d};
+        bool lit = R36ButtonDown(dirs[i].b);
+        if (lit) DrawRectangleRounded((Rectangle){p.x - arm / 2, p.y - arm / 2, arm, arm}, 0.25f, 8, LIT);
+        // a small arrow pointing outwards
+        float a = arm * 0.2f;
+        Vector2 tip = {p.x + dirs[i].dx * a, p.y + dirs[i].dy * a};
+        Vector2 b1 = {p.x - dirs[i].dx * a * 0.6f - dirs[i].dy * a, p.y - dirs[i].dy * a * 0.6f + dirs[i].dx * a};
+        Vector2 b2 = {p.x - dirs[i].dx * a * 0.6f + dirs[i].dy * a, p.y - dirs[i].dy * a * 0.6f - dirs[i].dx * a};
+        Color mark = lit ? BLACK : KEY_MARK;
+        DrawTriangle(tip, b1, b2, mark);
+        DrawTriangle(tip, b2, b1, mark);
+    }
+    DrawCircleV(c, arm * 0.22f, (Color){238, 239, 243, 255});
+}
+
+static void SmallKey(Rectangle r, const char *label, float labelY, bool lit) {
+    DrawRectangleRounded((Rectangle){r.x, r.y + U(2), r.width, r.height}, 0.9f, 8, KEY_EDGE);
+    DrawRectangleRounded(r, 0.9f, 8, lit ? LIT : KEY);
+    DrawRectangleRoundedLinesEx(r, 0.9f, 8, fmaxf(1, U(0.8f)), KEY_EDGE);
+    Text(label, (Vector2){r.x + r.width / 2, labelY}, U(10), LABEL);
+}
+
+static void FaceButtons(void) {
+    DrawCircleV(P(ABXY_X, ABXY_Y), U(ABXY_D * 0.55f), (Color){236, 237, 241, 255});
+    for (int i = 0; i < 4; i++) {
+        Vector2 c = FaceButton(i);
+        bool lit = R36ButtonDown(FACE_BUTTON[i]);
+        DrawCircleV((Vector2){c.x, c.y + U(2.5f)}, U(ABXY_R), KEY_EDGE);
+        DrawCircleV(c, U(ABXY_R), lit ? LIT : KEY);
+        DrawCircleLinesV(c, U(ABXY_R), KEY_EDGE);
+        Letter(FACE_LABEL[i][0], c, U(ABXY_R * 1.05f), lit ? BLACK : FACE_COLOR[i]);
+    }
+}
+
+static void Grille(void) {
+    Vector2 c = P(CENTER_X, GRILLE_Y);
+    float r = U(GRILLE_R);
+    DrawCircleV(c, r, (Color){238, 239, 243, 255});
+    DrawCircleLinesV(c, r, KEY_EDGE);
+    // a football: a pentagon in the middle and lines to the edge
+    Vector2 pent[5];
+    for (int i = 0; i < 5; i++) {
+        float a = -PI / 2 + i * 2 * PI / 5;
+        pent[i] = (Vector2){c.x + cosf(a) * r * 0.33f, c.y + sinf(a) * r * 0.33f};
+    }
+    for (int i = 0; i < 5; i++) {
+        DrawLineEx(pent[i], pent[(i + 1) % 5], fmaxf(1, U(0.8f)), KEY_EDGE);
+        Vector2 out = {c.x + (pent[i].x - c.x) * 2.9f, c.y + (pent[i].y - c.y) * 2.9f};
+        DrawLineEx(pent[i], out, fmaxf(1, U(0.8f)), KEY_EDGE);
+    }
+    DrawCircleV(c, U(2.2f), (Color){60, 62, 70, 255});
+}
+
+static void Sticks(void) {
+    for (int s = 0; s < 2; s++) {
+        Vector2 c = Stick(s);
+        float ring = U(STICK_RING);
+        // the light ring: a full rainbow, brighter when the stick is pushed or pressed
+        Vector2 v = R36Stick(s);
+        bool active = Vector2Length(v) > 0.05f || R36ButtonDown(s == 0 ? R36_L3 : R36_R3);
+        int seg = 72;
+        for (int i = 0; i < seg; i++) {
+            float a0 = 360.0f * i / seg, a1 = 360.0f * (i + 1) / seg + 0.6f;
+            Color col = ColorFromHSV(360.0f - a0 + 90.0f, active ? 0.95f : 0.8f, 1.0f);
+            DrawRing(c, ring * 0.82f, ring, a0, a1, 2, col);
+        }
+        DrawCircleV(c, ring * 0.82f, (Color){226, 227, 233, 255});
+        DrawCircleLinesV(c, ring, KEY_EDGE);
+        // the cap moves with the stick
+        Vector2 capC = {c.x + v.x * ring * 0.28f, c.y + v.y * ring * 0.28f};
+        float cap = U(STICK_CAP);
+        bool pressed = R36ButtonDown(s == 0 ? R36_L3 : R36_R3);
+        DrawCircleV((Vector2){capC.x, capC.y + U(3)}, cap, Fade(BLACK, 0.18f));
+        DrawCircleV(capC, cap, pressed ? LIT : KEY);
+        DrawCircleV((Vector2){capC.x - cap * 0.15f, capC.y - cap * 0.15f}, cap * 0.75f, pressed ? LIT : WHITE);
+        DrawCircleLinesV(capC, cap, KEY_EDGE);
+    }
 }
 
 void R36SkinDraw(void) {
-    ClearBackground((Color){16, 16, 22, 255});
-    DrawRectangleRounded((Rectangle){L.body.x, L.body.y + 8, L.body.width, L.body.height}, 0.18f, 16, Fade(BLACK, 0.5f));
-    DrawRectangleRounded(L.body, 0.18f, 16, BODY);
-    DrawRectangleRoundedLinesEx(L.body, 0.18f, 16, 3, BODY_EDGE);
-    Rectangle bezel = {L.screen.x - 14, L.screen.y - 14, L.screen.width + 28, L.screen.height + 28};
-    DrawRectangleRounded(bezel, 0.03f, 8, BLACK);
-    DrawRectangleRec(L.screen, BLACK);
-
-    float r = L.r;
-    DPad(L.dpad, r);
-    float d = r * 1.15f;
-    RoundButton((Vector2){L.abxy.x + d * 1.25f, L.abxy.y}, r, "A", R36ButtonDown(R36_A));
-    RoundButton((Vector2){L.abxy.x, L.abxy.y + d * 1.25f}, r, "B", R36ButtonDown(R36_B));
-    RoundButton((Vector2){L.abxy.x, L.abxy.y - d * 1.25f}, r, "X", R36ButtonDown(R36_X));
-    RoundButton((Vector2){L.abxy.x - d * 1.25f, L.abxy.y}, r, "Y", R36ButtonDown(R36_Y));
-    Stick(L.stick[0], r, R36Stick(0), R36ButtonDown(R36_L3));
-    Stick(L.stick[1], r, R36Stick(1), R36ButtonDown(R36_R3));
-    for (int i = 0; i < 6; i++) Pill(L.pill[i], PILL_LABEL[i], R36ButtonDown(PILL_BUTTON[i]));
-
-    float by = L.screen.y + L.screen.height + 14 + (L.body.y + L.body.height - L.screen.y - L.screen.height - 14) / 2;
-    Label("R36", (Vector2){L.screen.x + 40, by}, r * 0.6f, BODY_EDGE);
+    ClearBackground(BG);
+    Shoulders();
+    Shell();
+    DPad();
+    SmallKey(Pill(0), "SELECT", PILL_Y * k + body.y + U(17), R36ButtonDown(R36_SELECT));
+    SmallKey(Pill(1), "START", PILL_Y * k + body.y + U(17), R36ButtonDown(R36_START));
+    SmallKey(R(CENTER_X - 15, FN_Y - 7, 30, 14), "FN", FN_Y * k + body.y + U(17), false);   // FN: not a game button
+    FaceButtons();
+    Grille();
+    Sticks();
     R36SkinDrawHelp();
 }
 
 void R36SkinDrawHelp(void) {
 #if defined(R36_TARGET_WEB)
-    const char *help = "Keys: arrows = d-pad   Z = A   X = B   A = X   S = Y   Q / W = L1 / R1   "
-                       "Enter = Start   Backspace = Select   (or tap / click the buttons)";
+    const char *line2 = "Enter: START   Backspace: SELECT   I J K L: right stick   (or tap the buttons)";
 #else
-    const char *help = "Keys: arrows = d-pad   Z = A   X = B   A = X   S = Y   Q / W = L1 / R1   "
-                       "Enter = Start   Backspace = Select   F12 = screenshot   (or click the buttons)";
+    const char *line2 = "Enter: START   Backspace: SELECT   I J K L: right stick   F12: screenshot";
 #endif
-    int fs = 16;
-    int y = (int)fminf(GetScreenHeight() - fs - 4, L.body.y + L.body.height + 4);
-    DrawText(help, (GetScreenWidth() - MeasureText(help, fs)) / 2, y, fs, (Color){120, 124, 145, 255});
+    const char *line1 = "Arrows: d-pad   Z: A   X: B   A: X   S: Y   Q / W: L1 / R1   1 / 2: L2 / R2";
+    float fs = GetScreenWidth() >= 1300 ? 20 : 10;
+    float y = fminf(GetScreenHeight() - 2 * fs - 12, body.y + body.height + 10);
+    Text(line1, (Vector2){GetScreenWidth() / 2.0f, y + fs / 2}, fs, HELP);
+    Text(line2, (Vector2){GetScreenWidth() / 2.0f, y + fs * 1.9f}, fs, HELP);
 }
 
 void R36SkinTouch(Vector2 p, bool *buttons, Vector2 *sticks) {
-    float r = L.r;
     // D-pad: 8-way, by direction from its centre.
-    Vector2 dv = Vector2Subtract(p, L.dpad);
-    if (Vector2Length(dv) < r * 2.4f) {
-        Vector2 n = Vector2Normalize(dv);
-        if (Vector2Length(dv) > r * 0.3f) {
+    Vector2 dv = Vector2Subtract(p, P(DPAD_X, DPAD_Y));
+    if (Vector2Length(dv) < U(DPAD_LEN * 0.62f)) {
+        if (Vector2Length(dv) > U(DPAD_ARM * 0.25f)) {
+            Vector2 n = Vector2Normalize(dv);
             if (n.x > 0.38f) buttons[R36_RIGHT] = true;
             if (n.x < -0.38f) buttons[R36_LEFT] = true;
             if (n.y > 0.38f) buttons[R36_DOWN] = true;
@@ -139,24 +264,25 @@ void R36SkinTouch(Vector2 p, bool *buttons, Vector2 *sticks) {
         }
         return;
     }
-    float d = r * 1.15f * 1.25f;
-    struct { R36Button b; Vector2 c; } face[4] = {
-        {R36_A, {L.abxy.x + d, L.abxy.y}}, {R36_B, {L.abxy.x, L.abxy.y + d}},
-        {R36_X, {L.abxy.x, L.abxy.y - d}}, {R36_Y, {L.abxy.x - d, L.abxy.y}}};
     for (int i = 0; i < 4; i++) {
-        if (Vector2Distance(p, face[i].c) < r * 1.25f) { buttons[face[i].b] = true; return; }
+        if (Vector2Distance(p, FaceButton(i)) < U(ABXY_R * 1.25f)) { buttons[FACE_BUTTON[i]] = true; return; }
     }
     for (int s = 0; s < 2; s++) {
-        Vector2 v = Vector2Subtract(p, L.stick[s]);
-        if (Vector2Length(v) < r * 2.2f) {
-            v = Vector2Scale(v, 1.0f / (r * 1.2f));
+        Vector2 v = Vector2Subtract(p, Stick(s));
+        if (Vector2Length(v) < U(STICK_RING * 1.15f)) {
+            v = Vector2Scale(v, 1.0f / U(STICK_RING * 0.8f));
             if (Vector2Length(v) > 1) v = Vector2Normalize(v);
             sticks[s] = v;
             return;
         }
     }
-    for (int i = 0; i < 6; i++) {
-        Rectangle h = {L.pill[i].x - 6, L.pill[i].y - 6, L.pill[i].width + 12, L.pill[i].height + 12};
-        if (CheckCollisionPointRec(p, h)) { buttons[PILL_BUTTON[i]] = true; return; }
+    for (int i = 0; i < 2; i++) {
+        Rectangle r = Pill(i);
+        Rectangle hit = {r.x - U(8), r.y - U(8), r.width + U(16), r.height + U(16)};
+        if (CheckCollisionPointRec(p, hit)) { buttons[i == 0 ? R36_SELECT : R36_START] = true; return; }
+    }
+    for (int i = 0; i < 4; i++) {
+        Rectangle r = R(SHOULDER[i].x, SHOULDER[i].y - 6, SHOULDER[i].width, SHOULDER[i].height + 6);
+        if (CheckCollisionPointRec(p, r)) { buttons[SHOULDER_BUTTON[i]] = true; return; }
     }
 }

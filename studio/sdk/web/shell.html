@@ -55,7 +55,7 @@ function resumeAudio() {
 document.getElementById('full').addEventListener('click', () => {
   const el = document.documentElement;
   (el.requestFullscreen || el.webkitRequestFullscreen || (() => {})).call(el);
-  if (screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(() => {});
+  if (screen.orientation && screen.orientation.lock) screen.orientation.lock(location.search.indexOf('noskin') >= 0 ? 'landscape' : 'portrait').catch(() => {});
   canvas.focus();
 });
 
