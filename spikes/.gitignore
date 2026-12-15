@@ -1,0 +1,26 @@
+# Keep the notes and the small sources of each spike; not downloads, clones or build trees.
+/*
+!/.gitignore
+!/SPIKES.md
+!/games/
+!/r36-runtime/
+!/tools/
+!/native3d/
+/native3d/*
+!/native3d/football3d.c
+!/native3d/Dockerfile
+!/raylib3d/
+/raylib3d/*
+!/raylib3d/football.c
+!/raylib3d/shell.html
+!/raylib3d/build.sh
+!/raylib3d/docker/
+!/love-build/
+/love-build/*
+!/love-build/Dockerfile
+!/love-build/build.sh
+!/love12-build/
+/love12-build/*
+!/love12-build/Dockerfile
+!/love12-build/build.sh
+!/love12-build/toolchain.cmake

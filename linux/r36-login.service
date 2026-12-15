@@ -1,0 +1,15 @@
+[Unit]
+Description=R36 on-screen login (DRM console)
+Requires=home.mount systemd-logind.service
+After=home.mount systemd-logind.service systemd-udev-trigger.service
+ConditionPathExists=/dev/tty1
+StartLimitIntervalSec=60
+StartLimitBurst=3
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/kmscon --vt=1 --seats=seat0 --no-hwaccel --font-engine=unifont --xkb-layout=es --verbose --login -- /usr/bin/login
+StandardOutput=journal
+StandardError=truncate:/storage/.cache/r36-console.log
+Restart=always
+RestartSec=3

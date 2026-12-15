@@ -1,0 +1,24 @@
+// Shared between the r36 library's source files. Not part of the public API.
+#ifndef R36_INTERNAL_H
+#define R36_INTERNAL_H
+
+#include "r36.h"
+
+// skin.c: the console drawn around the game screen (laptop and browser), also used as touch controls.
+void R36SkinLayout(int windowWidth, int windowHeight);
+Rectangle R36SkinScreenRect(void);               // where the 1024x768 screen goes in the window
+void R36SkinDraw(void);                          // draws everything but the screen contents
+void R36SkinTouch(Vector2 point, bool *buttons, Vector2 *sticks);  // touch/mouse point -> buttons and sticks
+void R36SkinDrawHelp(void);                      // keyboard help line
+
+// r36.c
+bool R36InternalSkinEnabled(void);
+
+// sfx.c
+void R36SfxInit(void);
+void R36SfxClose(void);
+
+// batch.c
+void R36BatchSystemClose(void);
+
+#endif

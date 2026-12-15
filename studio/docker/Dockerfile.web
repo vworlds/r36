@@ -1,0 +1,4 @@
+# r36-sdk-web: Emscripten (pinned) + Ninja, for browser builds.
+FROM emscripten/emsdk:7.0.5
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ninja-build \
+    && rm -rf /var/lib/apt/lists/*

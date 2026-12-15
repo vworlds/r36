@@ -1,0 +1,158 @@
+// r36.h - the R36 game library.
+//
+// One game, three places to play it: the R36 handheld, the laptop (in a window that looks like the console)
+// and a web browser (computer or phone). The library sits on top of raylib (https://www.raylib.com), so every
+// raylib function (DrawTexture, DrawText, LoadSound, DrawModel, ...) works as usual. What r36 adds:
+//
+//   * R36Run(): the game loop. You write init/update/draw functions; r36 calls them.
+//   * Buttons named like the console's buttons, which work with the console's gamepad, a keyboard,
+//     a USB/Bluetooth gamepad and the touch screen of a phone.
+//   * A "canvas": the game draws at a fixed size (1024x768 unless you ask for less) and r36 scales it to the screen.
+//   * Start+Select held for one second always goes back to the console's menu.
+//   * Sound effects without sound files, fast 3D batches, screenshots and remote control for debugging.
+//
+// Minimal game:
+//
+//   #include "r36.h"
+//   static Vector2 pos = {512, 384};
+//   static void Update(float dt) { pos = Vector2Add(pos, Vector2Scale(R36Stick(0), 300 * dt)); }
+//   static void Draw(void) { ClearBackground(DARKBLUE); DrawCircleV(pos, 40, YELLOW); }
+//   int main(void) { return R36Run((R36Game){ .title = "Hello", .update = Update, .draw = Draw }); }
+
+#ifndef R36_H
+#define R36_H
+
+#include "raylib.h"
+#include "raymath.h"
+
+#include <stdbool.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+// The console's screen size. The canvas is this size unless R36Game.width/height say otherwise.
+#define R36_SCREEN_WIDTH 1024
+#define R36_SCREEN_HEIGHT 768
+
+// ---------------------------------------------------------------------------------------------------------------
+// Game loop
+
+typedef struct R36Game {
+    const char *title;          // shown in the window title and the browser tab
+    int width, height;          // canvas size (0 = 1024x768). Use e.g. 640x480 for heavy 3D: it is scaled up.
+                                // Any shape works: a 16:9 canvas (e.g. 960x540) gets black bars on the 4:3 screen
+    bool pixelArt;              // scale the canvas with sharp square pixels instead of smoothing (pixel-art games)
+    void (*init)(void);         // called once, after the window and audio exist: load textures and sounds here
+    void (*update)(float dt);   // called every frame with the seconds since the last frame (capped at 0.1)
+    void (*draw)(void);         // draw the game into the canvas (call ClearBackground first)
+    void (*drawHud)(void);      // optional: drawn on top at the full 1024x768, sharp even if the canvas is smaller
+    void (*close)(void);        // optional: unload things, save progress
+} R36Game;
+
+// Runs the game until the player quits. Returns the exit code for main().
+int R36Run(R36Game game);
+
+// Ask the game to stop after this frame (goes back to the console's menu). Does nothing in a browser.
+void R36Quit(void);
+
+// Where the game is running.
+typedef enum R36Platform { R36_PLATFORM_CONSOLE, R36_PLATFORM_DESKTOP, R36_PLATFORM_WEB } R36Platform;
+R36Platform R36GetPlatform(void);
+
+// Size of the canvas (R36Game.width/height, or 1024x768): the coordinates `draw` uses. Use these, not raylib's
+// GetScreenWidth()/GetScreenHeight(), which give the window (bigger on the laptop and in browsers).
+int R36CanvasWidth(void);
+int R36CanvasHeight(void);
+
+// Frames since the game started (useful for animations and logs).
+long R36FrameCount(void);
+
+// ---------------------------------------------------------------------------------------------------------------
+// Buttons
+//
+// Named after the labels on the console. On the laptop keyboard:
+//   arrows = d-pad (and left stick), Z = A, X = B, A = X, S = Y, Q = L1, W = R1, 1 = L2, 2 = R2,
+//   Enter = Start, Backspace or Right Shift = Select, C = L3, V = R3, I J K L = right stick, F12 = screenshot.
+// A gamepad's buttons are matched by position (the button where A is on the R36 is R36_A).
+// The R36 has no keyboard, mouse or touch screen: read input only through these functions, not with raylib's
+// IsKeyDown/GetMousePosition (on the laptop and in browsers the mouse and touch press the drawn console buttons).
+
+typedef enum R36Button {
+    R36_UP, R36_DOWN, R36_LEFT, R36_RIGHT,
+    R36_A, R36_B, R36_X, R36_Y,
+    R36_L1, R36_R1, R36_L2, R36_R2,
+    R36_SELECT, R36_START,
+    R36_L3, R36_R3,               // pressing the sticks
+    R36_BUTTON_COUNT
+} R36Button;
+
+bool R36ButtonDown(R36Button button);       // held down now
+bool R36ButtonPressed(R36Button button);    // went down this frame
+bool R36ButtonReleased(R36Button button);   // went up this frame
+const char *R36ButtonName(R36Button button); // "A", "UP", "START", ...
+
+// Stick position, each axis from -1 to 1 (y is down). stick 0 = left, 1 = right.
+// The left stick also follows the d-pad, so games work without sticks.
+Vector2 R36Stick(int stick);
+
+// ---------------------------------------------------------------------------------------------------------------
+// Sound effects, made on the fly (no files needed). Each call plays the sound once.
+
+typedef enum R36Sfx {
+    R36_SFX_COIN, R36_SFX_JUMP, R36_SFX_HIT, R36_SFX_EXPLOSION, R36_SFX_POWERUP, R36_SFX_BLIP, R36_SFX_LASER,
+    R36_SFX_COUNT
+} R36Sfx;
+
+void R36PlaySfx(R36Sfx sfx);
+// Same, with a pitch multiplier (1 = normal, 2 = one octave up) for variety.
+void R36PlaySfxPitch(R36Sfx sfx, float pitch);
+
+// ---------------------------------------------------------------------------------------------------------------
+// Fast 3D: batches
+//
+// Drawing many copies of a mesh one by one (DrawMesh, DrawModel, DrawCube) is slow on the console.
+// A batch draws all copies of one mesh in a single GPU call, each with its own position and colour.
+//   R36Batch *trees = R36BatchCreate(GenMeshCone(1, 3, 8), true);   // true: static, filled once
+//   for (...) R36BatchAdd(trees, MatrixTranslate(x, 0, z), DARKGREEN);
+//   ... in draw(), between BeginMode3D and EndMode3D:  R36BatchDraw(trees);
+// For things that move, create the batch with isStatic = false, call R36BatchClear() every frame and add again.
+
+typedef struct R36Batch R36Batch;
+
+R36Batch *R36BatchCreate(Mesh mesh, bool isStatic);  // the mesh must be uploaded (GenMesh* functions do that)
+void R36BatchAdd(R36Batch *batch, Matrix transform, Color color);
+void R36BatchClear(R36Batch *batch);
+void R36BatchSetTexture(R36Batch *batch, Texture2D texture);  // optional; uses the mesh's texture coordinates
+void R36BatchDraw(R36Batch *batch);
+int R36BatchCount(const R36Batch *batch);
+void R36BatchFree(R36Batch *batch);   // also unloads the mesh
+
+// Lighting and fog used by batches: a sun direction (towards the light), its colour and the ambient light.
+void R36SetLight(Vector3 sunDirection, Color sun, Color ambient);
+// Fog fades to this colour between start and end distance from the camera (end <= 0 turns fog off).
+void R36SetFog(Color color, float start, float end);
+
+// ---------------------------------------------------------------------------------------------------------------
+// Saving numbers (high scores, unlocked levels...). Kept in save.txt next to the game (on the laptop that is
+// build/desktop/dist, so `r36 clean` forgets it), or in the browser's storage. Whole numbers only (store a
+// float as value * 1000), up to 64 names; a name is letters, digits and '_'. Each save writes the file, so save
+// when something changes (game over, level done), not every frame.
+
+void R36SaveNumber(const char *name, int value);
+int R36LoadNumber(const char *name, int fallback);   // fallback when nothing was saved yet
+
+// ---------------------------------------------------------------------------------------------------------------
+// Debugging
+
+// Print a line to the game's log (the console keeps it in /tmp/r36/<game>.log). printf-style.
+void R36Log(const char *format, ...);
+
+// Save a screenshot of the canvas (what the console screen shows) as a PNG file.
+void R36Screenshot(const char *path);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif // R36_H

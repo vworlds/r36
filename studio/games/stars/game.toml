@@ -1,0 +1,6 @@
+title = "Star Catcher"
+author = "R36 Studio"
+version = "1.0"
+description = "Catch the falling stars with your basket, but watch out for the bombs!"
+exec = "game"
+icon = "icon.png"

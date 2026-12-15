@@ -1,0 +1,5 @@
+title = "Button Test"
+author = "R36 Studio"
+version = "1.0"
+description = "Press every button: the matching name lights up. Shows the raw gamepad numbers too."
+exec = "game"

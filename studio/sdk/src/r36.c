@@ -1,0 +1,687 @@
+// r36.c - game loop, canvas, buttons, debug hooks.
+#include "r36_internal.h"
+#include "rlgl.h"
+
+#include <stdarg.h>
+#include <ctype.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <signal.h>
+
+#if defined(__EMSCRIPTEN__)
+#include <emscripten/emscripten.h>
+#else
+#include <execinfo.h>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
+
+#if !defined(R36_TARGET_CONSOLE) && !defined(R36_TARGET_DESKTOP) && !defined(R36_TARGET_WEB)
+#error "Build r36 through sdk/cmake/r36.cmake (it defines R36_TARGET_CONSOLE, _DESKTOP or _WEB)"
+#endif
+
+// ---------------------------------------------------------------------------------------------------------------
+// State
+
+#define NATIVE_ONLY __attribute__((unused))   // used by the debug hooks, which browsers do not have
+
+static R36Game G;
+static int canvasW = R36_SCREEN_WIDTH, canvasH = R36_SCREEN_HEIGHT;
+static bool useCanvas;            // draw into a render texture (false: straight to the screen, console at 1024x768)
+static RenderTexture2D canvas;
+static RenderTexture2D shotTarget;
+static bool skin;
+static bool showFps;
+static volatile sig_atomic_t quitRequested NATIVE_ONLY;
+static long frames;
+
+static bool down[R36_BUTTON_COUNT], prevDown[R36_BUTTON_COUNT];
+static Vector2 sticks[2];
+static double comboStart = -1;
+
+// Debug hooks (native only)
+static char runDir[256] NATIVE_ONLY;
+static bool shotPending, windowShotPending NATIVE_ONLY;
+static char volumeText[32];          // shown for a moment when the volume keys are used (r36-volumed)
+static double volumeShownUntil;
+static long volumeStamp NATIVE_ONLY = -1;
+static char shotPath[320];
+
+typedef struct { char op; unsigned buttons; float seconds; int stick; Vector2 pos; } InputCmd;   // op: 'p' press/hold, 'w' wait, 's' stick
+#define MAX_INPUT_CMDS 128
+static InputCmd cmds[MAX_INPUT_CMDS];
+static int cmdCount, cmdIndex;
+static double cmdStart = -1;
+static bool injected[R36_BUTTON_COUNT];
+static Vector2 injectedStick[2];
+
+static const char *BUTTON_NAMES[R36_BUTTON_COUNT] = {
+    "UP", "DOWN", "LEFT", "RIGHT", "A", "B", "X", "Y", "L1", "R1", "L2", "R2", "SELECT", "START", "L3", "R3",
+};
+
+// Keyboard: up to two keys per button.
+static const int KEYS[R36_BUTTON_COUNT][2] = {
+    [R36_UP] = {KEY_UP, 0},       [R36_DOWN] = {KEY_DOWN, 0},
+    [R36_LEFT] = {KEY_LEFT, 0},   [R36_RIGHT] = {KEY_RIGHT, 0},
+    [R36_A] = {KEY_Z, 0},         [R36_B] = {KEY_X, 0},
+    [R36_X] = {KEY_A, 0},         [R36_Y] = {KEY_S, 0},
+    [R36_L1] = {KEY_Q, 0},        [R36_R1] = {KEY_W, 0},
+    [R36_L2] = {KEY_ONE, 0},      [R36_R2] = {KEY_TWO, 0},
+    [R36_SELECT] = {KEY_BACKSPACE, KEY_RIGHT_SHIFT},
+    [R36_START] = {KEY_ENTER, KEY_KP_ENTER},
+    [R36_L3] = {KEY_C, 0},        [R36_R3] = {KEY_V, 0},
+};
+
+// Gamepads. The R36 has A on the right, B at the bottom, X at the top and Y on the left.
+// On the console, its gamepad driver reports the buttons by label (checked with examples/buttons), which raylib
+// turns into: A = RIGHT_FACE_DOWN, B = RIGHT_FACE_RIGHT, X = RIGHT_FACE_LEFT, Y = RIGHT_FACE_UP.
+// Other gamepads (laptop, browser) are matched by position, so the button where A is on the R36 is R36_A.
+// R36_PADMAP="a,b,..." (16 raylib GamepadButton numbers in R36Button order) overrides this table.
+static int PAD[R36_BUTTON_COUNT] = {
+    [R36_UP] = GAMEPAD_BUTTON_LEFT_FACE_UP,       [R36_DOWN] = GAMEPAD_BUTTON_LEFT_FACE_DOWN,
+    [R36_LEFT] = GAMEPAD_BUTTON_LEFT_FACE_LEFT,   [R36_RIGHT] = GAMEPAD_BUTTON_LEFT_FACE_RIGHT,
+#if defined(R36_TARGET_CONSOLE)
+    [R36_A] = GAMEPAD_BUTTON_RIGHT_FACE_DOWN,     [R36_B] = GAMEPAD_BUTTON_RIGHT_FACE_RIGHT,
+    [R36_X] = GAMEPAD_BUTTON_RIGHT_FACE_LEFT,     [R36_Y] = GAMEPAD_BUTTON_RIGHT_FACE_UP,
+#else
+    [R36_A] = GAMEPAD_BUTTON_RIGHT_FACE_RIGHT,    [R36_B] = GAMEPAD_BUTTON_RIGHT_FACE_DOWN,
+    [R36_X] = GAMEPAD_BUTTON_RIGHT_FACE_UP,       [R36_Y] = GAMEPAD_BUTTON_RIGHT_FACE_LEFT,
+#endif
+    [R36_L1] = GAMEPAD_BUTTON_LEFT_TRIGGER_1,     [R36_R1] = GAMEPAD_BUTTON_RIGHT_TRIGGER_1,
+    [R36_L2] = GAMEPAD_BUTTON_LEFT_TRIGGER_2,     [R36_R2] = GAMEPAD_BUTTON_RIGHT_TRIGGER_2,
+    [R36_SELECT] = GAMEPAD_BUTTON_MIDDLE_LEFT,    [R36_START] = GAMEPAD_BUTTON_MIDDLE_RIGHT,
+    [R36_L3] = GAMEPAD_BUTTON_LEFT_THUMB,         [R36_R3] = GAMEPAD_BUTTON_RIGHT_THUMB,
+};
+
+// ---------------------------------------------------------------------------------------------------------------
+// Small helpers
+
+R36Platform R36GetPlatform(void) {
+#if defined(R36_TARGET_CONSOLE)
+    return R36_PLATFORM_CONSOLE;
+#elif defined(R36_TARGET_WEB)
+    return R36_PLATFORM_WEB;
+#else
+    return R36_PLATFORM_DESKTOP;
+#endif
+}
+
+int R36CanvasWidth(void) { return canvasW; }
+int R36CanvasHeight(void) { return canvasH; }
+long R36FrameCount(void) { return frames; }
+bool R36InternalSkinEnabled(void) { return skin; }
+
+void R36Quit(void) {
+#if !defined(R36_TARGET_WEB)
+    quitRequested = 1;
+#endif
+}
+
+void R36Log(const char *format, ...) {
+    va_list args;
+    va_start(args, format);
+    printf("[r36 %7.2f] ", GetTime());
+    vprintf(format, args);
+    printf("\n");
+    fflush(stdout);
+    va_end(args);
+}
+
+const char *R36ButtonName(R36Button button) {
+    return (button >= 0 && button < R36_BUTTON_COUNT) ? BUTTON_NAMES[button] : "?";
+}
+
+NATIVE_ONLY static int ButtonFromName(const char *name) {
+    for (int i = 0; i < R36_BUTTON_COUNT; i++) {
+        if (TextIsEqual(TextToUpper(name), BUTTON_NAMES[i])) return i;
+    }
+    return -1;
+}
+
+bool R36ButtonDown(R36Button b) { return b >= 0 && b < R36_BUTTON_COUNT && down[b]; }
+bool R36ButtonPressed(R36Button b) { return b >= 0 && b < R36_BUTTON_COUNT && down[b] && !prevDown[b]; }
+bool R36ButtonReleased(R36Button b) { return b >= 0 && b < R36_BUTTON_COUNT && !down[b] && prevDown[b]; }
+Vector2 R36Stick(int stick) { return sticks[stick == 1 ? 1 : 0]; }
+
+// ---------------------------------------------------------------------------------------------------------------
+// Input
+
+static float DeadZone(float v) { return (v > -0.2f && v < 0.2f) ? 0.0f : v; }
+
+static Vector2 ClampLength(Vector2 v) {
+    float l = Vector2Length(v);
+    return l > 1.0f ? Vector2Scale(v, 1.0f / l) : v;
+}
+
+static void UpdateInjected(void) {
+    memset(injected, 0, sizeof injected);
+    memset(injectedStick, 0, sizeof injectedStick);
+    double now = GetTime();
+    while (cmdIndex < cmdCount) {
+        InputCmd *c = &cmds[cmdIndex];
+        if (cmdStart < 0) cmdStart = now;
+        if (now - cmdStart < c->seconds) {
+            for (int b = 0; c->op == 'p' && b < R36_BUTTON_COUNT; b++) injected[b] = (c->buttons >> b) & 1u;
+            if (c->op == 's') injectedStick[c->stick] = c->pos;
+            return;
+        }
+        cmdIndex++;
+        cmdStart = -1;
+    }
+    cmdIndex = cmdCount = 0;
+}
+
+static void UpdateInput(void) {
+    memcpy(prevDown, down, sizeof down);
+    memset(down, 0, sizeof down);
+    Vector2 st[2] = {0};
+
+    for (int b = 0; b < R36_BUTTON_COUNT; b++) {
+        for (int k = 0; k < 2; k++) {
+            if (KEYS[b][k] && IsKeyDown(KEYS[b][k])) down[b] = true;
+        }
+    }
+    // Keyboard right stick: I J K L
+    if (IsKeyDown(KEY_J)) st[1].x -= 1;
+    if (IsKeyDown(KEY_L)) st[1].x += 1;
+    if (IsKeyDown(KEY_I)) st[1].y -= 1;
+    if (IsKeyDown(KEY_K)) st[1].y += 1;
+
+    for (int g = 0; g < 4; g++) {
+        if (!IsGamepadAvailable(g)) continue;
+        for (int b = 0; b < R36_BUTTON_COUNT; b++) {
+            if (PAD[b] > 0 && IsGamepadButtonDown(g, PAD[b])) down[b] = true;
+        }
+        st[0].x += DeadZone(GetGamepadAxisMovement(g, GAMEPAD_AXIS_LEFT_X));
+        st[0].y += DeadZone(GetGamepadAxisMovement(g, GAMEPAD_AXIS_LEFT_Y));
+        st[1].x += DeadZone(GetGamepadAxisMovement(g, GAMEPAD_AXIS_RIGHT_X));
+        st[1].y += DeadZone(GetGamepadAxisMovement(g, GAMEPAD_AXIS_RIGHT_Y));
+    }
+
+    if (skin) {
+        for (int i = 0; i < GetTouchPointCount(); i++) R36SkinTouch(GetTouchPosition(i), down, st);
+        if (IsMouseButtonDown(MOUSE_BUTTON_LEFT)) R36SkinTouch(GetMousePosition(), down, st);
+    }
+
+    UpdateInjected();
+    for (int b = 0; b < R36_BUTTON_COUNT; b++) down[b] = down[b] || injected[b];
+    st[0] = Vector2Add(st[0], injectedStick[0]);
+    st[1] = Vector2Add(st[1], injectedStick[1]);
+
+    // The d-pad also moves the left stick, so stick-driven games work with arrows and d-pads.
+    if (Vector2Length(st[0]) < 0.01f) {
+        st[0].x = (down[R36_RIGHT] ? 1.0f : 0.0f) - (down[R36_LEFT] ? 1.0f : 0.0f);
+        st[0].y = (down[R36_DOWN] ? 1.0f : 0.0f) - (down[R36_UP] ? 1.0f : 0.0f);
+    }
+    sticks[0] = ClampLength(st[0]);
+    sticks[1] = ClampLength(st[1]);
+
+    // Start + Select held for a second: back to the console's menu.
+    if (down[R36_START] && down[R36_SELECT]) {
+        if (comboStart < 0) comboStart = GetTime();
+        if (GetTime() - comboStart > 1.0) R36Quit();
+    } else {
+        comboStart = -1;
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Debug hooks: files in $R36_RUN that agents write over SSH
+
+#if !defined(R36_TARGET_WEB)
+static void RunPath(char *out, size_t size, const char *name) { snprintf(out, size, "%s/%s", runDir, name); }
+
+static void ParseInputFile(char *text) {
+    char *lineSave = NULL;
+    for (char *line = strtok_r(text, "\n", &lineSave); line; line = strtok_r(NULL, "\n", &lineSave)) {
+        char op[16] = {0}, arg[64] = {0}, *save = NULL;
+        float secs = 0;
+        int n = sscanf(line, "%15s %63s %f", op, arg, &secs);
+        if (n < 1 || cmdCount >= MAX_INPUT_CMDS) continue;
+        if (strcmp(op, "wait") == 0) {
+            cmds[cmdCount++] = (InputCmd){'w', 0, (float)atof(arg)};
+        } else if (strcmp(op, "stick") == 0) {   // stick left|right <x> <y> [seconds]
+            float x = 0, y = 0, s = 0.5f;
+            int m = sscanf(line, "%*s %*s %f %f %f", &x, &y, &s);
+            bool right = strcmp(arg, "right") == 0 || strcmp(arg, "1") == 0;
+            if (m < 2 || !(right || strcmp(arg, "left") == 0 || strcmp(arg, "0") == 0)) {
+                R36Log("input: use stick left|right <x> <y> [seconds], x and y from -1 to 1");
+                continue;
+            }
+            cmds[cmdCount++] = (InputCmd){'s', 0, s, right ? 1 : 0, {Clamp(x, -1, 1), Clamp(y, -1, 1)}};
+        } else if (strcmp(op, "press") == 0 || strcmp(op, "hold") == 0) {
+            unsigned mask = 0;   // "start+select" presses both at once
+            bool ok = true;
+            for (char *name = strtok_r(arg, "+", &save); name; name = strtok_r(NULL, "+", &save)) {
+                int b = ButtonFromName(name);
+                if (b < 0) { R36Log("input: unknown button '%s'", name); ok = false; break; }
+                mask |= 1u << b;
+            }
+            if (ok) cmds[cmdCount++] = (InputCmd){'p', mask, n >= 3 ? secs : 0.15f};
+            // "press" lets go briefly afterwards, so "press a" twice is two presses ("hold" does not)
+            if (ok && strcmp(op, "press") == 0 && cmdCount < MAX_INPUT_CMDS) cmds[cmdCount++] = (InputCmd){'w', 0, 0.06f};
+        } else {
+            R36Log("input: unknown command '%s' (use press/hold <button> [seconds], stick left|right <x> <y> [seconds], wait <seconds>)", op);
+        }
+    }
+}
+
+static char *ReadAndRemove(const char *path) {
+    FILE *f = fopen(path, "rb");
+    if (!f) return NULL;
+    static char buf[8192];
+    size_t n = fread(buf, 1, sizeof buf - 1, f);
+    buf[n] = 0;
+    fclose(f);
+    remove(path);
+    return buf;
+}
+
+static void PollHooks(void) {
+    char path[320];
+    RunPath(path, sizeof path, "shot.request");
+    char *req = ReadAndRemove(path);
+    if (req) {
+        shotPending = true;
+        windowShotPending = skin;
+        RunPath(shotPath, sizeof shotPath, "shot.png");
+    }
+    // r36-volumed writes the level when the volume keys are pressed: show it.
+    RunPath(path, sizeof path, "volume");
+    struct stat st;
+    if (stat(path, &st) == 0) {
+        long stamp = (long)st.st_mtim.tv_sec * 1000 + st.st_mtim.tv_nsec / 1000000;
+        if (volumeStamp >= 0 && stamp != volumeStamp) {
+            FILE *f = fopen(path, "r");
+            char level[16] = {0};
+            if (f) {
+                if (fgets(level, sizeof level, f)) level[strcspn(level, "\n")] = 0;
+                fclose(f);
+            }
+            snprintf(volumeText, sizeof volumeText, "%s", strcmp(level, "muted") == 0 ? "muted" : level);
+            volumeShownUntil = GetTime() + 1.5;
+        }
+        volumeStamp = stamp;
+    } else {
+        volumeStamp = 0;
+    }
+
+    RunPath(path, sizeof path, "input");
+    char *in = ReadAndRemove(path);
+    if (in) ParseInputFile(in);
+
+    if (frames % 60 == 0) {
+        RunPath(path, sizeof path, "status");
+        FILE *f = fopen(path, "w");
+        if (f) {
+            fprintf(f, "title=%s\nframe=%ld\nfps=%d\ncanvas=%dx%d\npid=%d\n", G.title ? G.title : "", frames,
+                    GetFPS(), canvasW, canvasH, (int)getpid());
+            fclose(f);
+        }
+    }
+}
+
+static void ExportAtomically(Image img, const char *path) {
+    char tmp[340];
+    snprintf(tmp, sizeof tmp, "%s.tmp.png", path);
+    if (ExportImage(img, tmp)) rename(tmp, path);
+}
+
+static const char *SignalName(int sig) {
+    switch (sig) {
+        case SIGSEGV: return "SIGSEGV (bad memory access)";
+        case SIGBUS: return "SIGBUS (bad memory access)";
+        case SIGFPE: return "SIGFPE (division by zero?)";
+        case SIGILL: return "SIGILL (illegal instruction)";
+        case SIGABRT: return "SIGABRT (abort/assert)";
+        default: return "signal";
+    }
+}
+
+static char crashPath[320];
+
+static void OnCrash(int sig) {
+    void *trace[64];
+    int n = backtrace(trace, 64);
+    char msg[256];
+    int len = snprintf(msg, sizeof msg, "CRASH: %s in frame %ld\nBacktrace (use: addr2line -f -e game <+offset>):\n",
+                       SignalName(sig), frames);
+    int fd = open(crashPath, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd >= 0) {
+        if (write(fd, msg, len) < 0) {}
+        backtrace_symbols_fd(trace, n, fd);
+        close(fd);
+    }
+    if (write(STDERR_FILENO, msg, len) < 0) {}
+    backtrace_symbols_fd(trace, n, STDERR_FILENO);
+    signal(sig, SIG_DFL);
+    raise(sig);
+}
+
+static void OnTerminate(int sig) { (void)sig; quitRequested = 1; }
+
+static void InstallSignalHandlers(void) {
+    RunPath(crashPath, sizeof crashPath, "crash.log");
+    int crashes[] = {SIGSEGV, SIGBUS, SIGFPE, SIGILL, SIGABRT};
+    for (unsigned i = 0; i < sizeof crashes / sizeof crashes[0]; i++) signal(crashes[i], OnCrash);
+    signal(SIGTERM, OnTerminate);
+    signal(SIGINT, OnTerminate);
+}
+#endif
+
+void R36Screenshot(const char *path) {
+    shotPending = true;
+    snprintf(shotPath, sizeof shotPath, "%s", path);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Saved numbers: "name=value" lines in save.txt (native) or localStorage (web)
+
+static bool ValidName(const char *name) {
+    bool ok = name && *name && strlen(name) <= 64;
+    for (const char *p = name; ok && *p; p++) ok = isalnum((unsigned char)*p) || *p == '_';
+    if (!ok) R36Log("save: '%s' is not a valid name (letters, digits and _ only)", name ? name : "(null)");
+    return ok;
+}
+
+#if defined(R36_TARGET_WEB)
+void R36SaveNumber(const char *name, int value) {
+    if (!ValidName(name)) return;
+    EM_ASM({ try { localStorage.setItem('r36:' + document.title + ':' + UTF8ToString($0), String($1)); } catch (e) {} },
+           name, value);
+}
+
+int R36LoadNumber(const char *name, int fallback) {
+    if (!ValidName(name)) return fallback;
+    return EM_ASM_INT({
+        try { const v = localStorage.getItem('r36:' + document.title + ':' + UTF8ToString($0));
+              return v === null ? $1 : (parseInt(v, 10) | 0); } catch (e) { return $1; }
+    }, name, fallback);
+}
+#else
+#define SAVE_FILE "save.txt"
+#define MAX_SAVED 64
+
+static int ReadSaved(char names[][65], int *values) {
+    FILE *f = fopen(SAVE_FILE, "r");
+    if (!f) return 0;
+    int n = 0;
+    char line[160];
+    while (n < MAX_SAVED && fgets(line, sizeof line, f)) {
+        char *eq = strchr(line, '=');
+        if (!eq) continue;
+        *eq = 0;
+        snprintf(names[n], 65, "%.64s", line);
+        values[n++] = atoi(eq + 1);
+    }
+    fclose(f);
+    return n;
+}
+
+void R36SaveNumber(const char *name, int value) {
+    if (!ValidName(name)) return;
+    static char names[MAX_SAVED][65];
+    static int values[MAX_SAVED];
+    int n = ReadSaved(names, values), i = 0;
+    while (i < n && strcmp(names[i], name) != 0) i++;
+    if (i == n) {
+        if (n == MAX_SAVED) {
+            R36Log("save: already %d names saved, '%s' is not saved", MAX_SAVED, name);
+            return;
+        }
+        snprintf(names[n++], 65, "%s", name);
+    }
+    values[i] = value;
+    FILE *f = fopen(SAVE_FILE ".tmp", "w");
+    if (!f) return;
+    for (int k = 0; k < n; k++) fprintf(f, "%s=%d\n", names[k], values[k]);
+    fclose(f);
+    rename(SAVE_FILE ".tmp", SAVE_FILE);
+}
+
+int R36LoadNumber(const char *name, int fallback) {
+    static char names[MAX_SAVED][65];
+    static int values[MAX_SAVED];
+    int n = ReadSaved(names, values);
+    for (int i = 0; i < n; i++) {
+        if (strcmp(names[i], name) == 0) return values[i];
+    }
+    return fallback;
+}
+#endif
+
+// ---------------------------------------------------------------------------------------------------------------
+// Frame
+
+static Rectangle LetterboxRect(void) {
+    float sw = (float)GetScreenWidth(), sh = (float)GetScreenHeight();
+    float scale = fminf(sw / R36_SCREEN_WIDTH, sh / R36_SCREEN_HEIGHT);
+    float w = R36_SCREEN_WIDTH * scale, h = R36_SCREEN_HEIGHT * scale;
+    return (Rectangle){(sw - w) / 2, (sh - h) / 2, w, h};
+}
+
+// Draws the canvas into `dest` (the 4:3 screen area), as big as fits without stretching: a canvas with another
+// shape (e.g. 16:9) gets black bars. dest has been cleared to black.
+static void DrawCanvas(Rectangle dest) {
+    float scale = fminf(dest.width / canvasW, dest.height / canvasH);
+    float w = canvasW * scale, h = canvasH * scale;
+    Rectangle fit = {dest.x + (dest.width - w) / 2, dest.y + (dest.height - h) / 2, w, h};
+    if (fit.width < dest.width - 0.5f || fit.height < dest.height - 0.5f) DrawRectangleRec(dest, BLACK);
+    DrawTexturePro(canvas.texture, (Rectangle){0, 0, (float)canvasW, -(float)canvasH}, fit, (Vector2){0, 0}, 0,
+                   WHITE);
+}
+
+// Draws the HUD layer (game HUD, exit hint, fps) in 1024x768 coordinates mapped onto `screen`.
+static void DrawHud(Rectangle screen) {
+    bool scaled = screen.x != 0 || screen.y != 0 || screen.width != R36_SCREEN_WIDTH;
+    if (scaled) {
+        rlDrawRenderBatchActive();
+        rlPushMatrix();
+        rlTranslatef(screen.x, screen.y, 0);
+        rlScalef(screen.width / R36_SCREEN_WIDTH, screen.height / R36_SCREEN_HEIGHT, 1);
+    }
+    if (G.drawHud) G.drawHud();
+    if (comboStart >= 0) {
+        float t = (float)fmin((GetTime() - comboStart) / 1.0, 1.0);
+        DrawRectangle(312, 20, 400, 56, Fade(BLACK, 0.75f));
+        DrawText("Back to the menu...", 332, 28, 20, RAYWHITE);
+        DrawRectangle(332, 56, (int)(360 * t), 10, GOLD);
+    }
+    if (GetTime() < volumeShownUntil) {
+        bool muted = strcmp(volumeText, "muted") == 0;
+        int level = muted ? 0 : atoi(volumeText);
+        DrawRectangleRounded((Rectangle){312, 680, 400, 56}, 0.4f, 8, Fade(BLACK, 0.75f));
+        DrawText(muted ? "Sound off" : "Volume", 332, 696, 24, RAYWHITE);
+        DrawRectangle(460, 700, 230, 16, Fade(RAYWHITE, 0.25f));
+        DrawRectangle(460, 700, (int)(230 * level / 100.0f), 16, GOLD);
+    }
+    if (showFps) DrawFPS(8, 8);
+    if (scaled) {
+        rlDrawRenderBatchActive();
+        rlPopMatrix();
+    }
+}
+
+static void CaptureCanvasComposite(void) {
+    if (shotTarget.id == 0) shotTarget = LoadRenderTexture(R36_SCREEN_WIDTH, R36_SCREEN_HEIGHT);
+    BeginTextureMode(shotTarget);
+    ClearBackground(BLACK);
+    DrawCanvas((Rectangle){0, 0, R36_SCREEN_WIDTH, R36_SCREEN_HEIGHT});
+    DrawHud((Rectangle){0, 0, R36_SCREEN_WIDTH, R36_SCREEN_HEIGHT});
+    EndTextureMode();
+    Image img = LoadImageFromTexture(shotTarget.texture);
+    ImageFlipVertical(&img);
+#if defined(R36_TARGET_WEB)
+    ExportImage(img, shotPath);
+#else
+    ExportAtomically(img, shotPath);
+#endif
+    UnloadImage(img);
+    R36Log("screenshot %s", shotPath);
+}
+
+static void Frame(void) {
+    float dt = GetFrameTime();
+    if (dt > 0.1f) dt = 0.1f;
+
+    UpdateInput();
+#if !defined(R36_TARGET_WEB)
+    if (frames % 10 == 0) PollHooks();
+    if (IsKeyPressed(KEY_F12)) {
+        shotPending = true;
+        windowShotPending = skin;
+        RunPath(shotPath, sizeof shotPath, "shot.png");
+    }
+#endif
+    if (skin && IsWindowResized()) R36SkinLayout(GetScreenWidth(), GetScreenHeight());
+
+    if (G.update) G.update(dt);
+
+    if (useCanvas) {
+        BeginTextureMode(canvas);
+        if (G.draw) G.draw();
+        EndTextureMode();
+        if (shotPending) {
+            CaptureCanvasComposite();
+            shotPending = false;
+        }
+    }
+
+    BeginDrawing();
+    Rectangle screen = skin ? R36SkinScreenRect() : LetterboxRect();
+    if (skin) R36SkinDraw();
+    else if (useCanvas) ClearBackground(BLACK);
+
+    if (useCanvas) DrawCanvas(screen);
+    else if (G.draw) G.draw();
+
+    if (skin) BeginScissorMode((int)screen.x, (int)screen.y, (int)screen.width, (int)screen.height);
+    DrawHud(screen);
+    if (skin) EndScissorMode();
+
+    if (shotPending || windowShotPending) rlDrawRenderBatchActive();   // finish raylib's queued shapes first
+    if (shotPending) {   // drawing straight to the screen (console): read it back
+        Image img = LoadImageFromScreen();
+#if defined(R36_TARGET_WEB)
+        ExportImage(img, shotPath);
+#else
+        ExportAtomically(img, shotPath);
+#endif
+        UnloadImage(img);
+        R36Log("screenshot %s", shotPath);
+        shotPending = false;
+    }
+#if !defined(R36_TARGET_WEB)
+    if (windowShotPending) {
+        char path[320];
+        RunPath(path, sizeof path, "window.png");
+        Image img = LoadImageFromScreen();
+        ExportAtomically(img, path);
+        UnloadImage(img);
+        windowShotPending = false;
+    }
+#endif
+    EndDrawing();
+    frames++;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Run
+
+static bool EnvFlag(const char *name, bool fallback) {
+    const char *v = getenv(name);
+    if (!v || !*v) return fallback;
+    return !(strcmp(v, "0") == 0 || strcmp(v, "false") == 0 || strcmp(v, "no") == 0);
+}
+
+static void ReadPadMap(void) {
+    const char *map = getenv("R36_PADMAP");
+    if (!map) return;
+    int b = 0;
+    for (const char *p = map; *p && b < R36_BUTTON_COUNT; b++) {
+        PAD[b] = atoi(p);
+        while (*p && *p != ',') p++;
+        if (*p == ',') p++;
+    }
+}
+
+#if !defined(R36_TARGET_WEB)
+static void Shutdown(void) {
+    if (G.close) G.close();
+    R36BatchSystemClose();
+    R36SfxClose();
+    if (canvas.id) UnloadRenderTexture(canvas);
+    if (shotTarget.id) UnloadRenderTexture(shotTarget);
+    if (IsAudioDeviceReady()) CloseAudioDevice();
+    CloseWindow();
+}
+#endif
+
+int R36Run(R36Game game) {
+    G = game;
+    if (G.width > 0 && G.height > 0) {
+        canvasW = G.width;
+        canvasH = G.height;
+    }
+    const char *title = G.title ? G.title : "R36 game";
+
+    const char *level = getenv("R36_LOG");
+    SetTraceLogLevel(level && strcmp(level, "warning") == 0 ? LOG_WARNING : LOG_INFO);
+    showFps = EnvFlag("R36_SHOW_FPS", false);
+    ReadPadMap();
+
+#if defined(R36_TARGET_WEB)
+    skin = !EM_ASM_INT({ return location.search.indexOf('noskin') >= 0 ? 1 : 0; });
+    if (EM_ASM_INT({ return location.search.indexOf('fps') >= 0 ? 1 : 0; })) showFps = true;
+    int winW = skin ? 1600 : R36_SCREEN_WIDTH, winH = skin ? 900 : R36_SCREEN_HEIGHT;
+    snprintf(shotPath, sizeof shotPath, "shot.png");
+#else
+    ChangeDirectory(GetApplicationDirectory());   // games load "assets/..." relative to their own folder
+    const char *run = getenv("R36_RUN");
+    snprintf(runDir, sizeof runDir, "%s", run && *run ? run : "/tmp/r36");
+    mkdir(runDir, 0775);
+    InstallSignalHandlers();
+#if defined(R36_TARGET_CONSOLE)
+    skin = false;
+    int winW = R36_SCREEN_WIDTH, winH = R36_SCREEN_HEIGHT;
+#else
+    skin = EnvFlag("R36_SKIN", true);
+    int winW = skin ? 1600 : R36_SCREEN_WIDTH, winH = skin ? 900 : R36_SCREEN_HEIGHT;
+    SetConfigFlags(FLAG_WINDOW_RESIZABLE | FLAG_VSYNC_HINT);
+#endif
+#endif
+
+    InitWindow(winW, winH, title);
+    SetExitKey(KEY_NULL);
+    // raylib's default 3D range (0.05 to 4000) wastes depth precision: far surfaces flicker (z-fighting).
+    // Games can change it with rlSetClipPlanes(near, far) from rlgl.h.
+    rlSetClipPlanes(0.1, 1000.0);
+    if (skin) R36SkinLayout(GetScreenWidth(), GetScreenHeight());
+
+    InitAudioDevice();
+    if (!IsAudioDeviceReady()) R36Log("no audio device: the game runs without sound");
+    R36SfxInit();
+
+    useCanvas = !(R36GetPlatform() == R36_PLATFORM_CONSOLE && canvasW == R36_SCREEN_WIDTH &&
+                  canvasH == R36_SCREEN_HEIGHT);
+    if (useCanvas) {
+        canvas = LoadRenderTexture(canvasW, canvasH);
+        SetTextureFilter(canvas.texture, G.pixelArt ? TEXTURE_FILTER_POINT : TEXTURE_FILTER_BILINEAR);
+    }
+
+    if (G.init) G.init();
+    static const char *PLATFORM_NAMES[] = {"console", "desktop", "web"};
+    R36Log("started \"%s\" on %s, canvas %dx%d%s", title, PLATFORM_NAMES[R36GetPlatform()], canvasW, canvasH,
+           skin ? ", skin" : "");
+
+#if defined(R36_TARGET_WEB)
+    emscripten_set_main_loop(Frame, 0, 1);
+#else
+    while (!quitRequested && !WindowShouldClose()) Frame();
+    R36Log("stopping after %ld frames", frames);
+    Shutdown();
+#endif
+    return 0;
+}

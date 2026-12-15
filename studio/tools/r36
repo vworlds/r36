@@ -1,0 +1,353 @@
+#!/usr/bin/env bash
+# r36 - build games, play them on the laptop, in a browser and on the R36 console, and debug them there.
+# Run `r36 help` for the commands. Builds run in Docker; nothing else needs to be installed.
+set -euo pipefail
+
+STUDIO=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
+SDK="$STUDIO/sdk"
+HOST=${R36_HOST:-dev@r36-dev.local}
+IMAGE=r36-sdk:1
+WEB_IMAGE=r36-sdk-web:1
+SIM_RUN=${R36_SIM_RUN:-/tmp/r36-sim}      # debug-hook folder of games running on the laptop
+CONSOLE_RUN=/tmp/r36                       # same on the console
+CONSOLE_HOME=/storage/r36
+CONSOLE_GAMES=/storage/games
+
+die() { echo "r36: $*" >&2; exit 1; }
+say() { echo "r36: $*" >&2; }
+ssh_console() { ssh -o BatchMode=yes -o ConnectTimeout=5 -x "$HOST" "$@"; }
+
+usage() {
+    cat <<EOF
+r36 - make games for the R36 console
+
+Playing
+  r36 run [--bg] [game]       build for the laptop and play it in a window that looks like the console
+                              (--bg: in the background; returns once it runs, or shows why it did not start)
+  r36 web [game]              build for browsers and serve it on the network (phones too)
+  r36 push [game]             build for the console, copy it there and start it (it stays in the console's menu)
+  r36 list                    the games on the console
+  r36 remove <game-id>        delete a game from the console
+  r36 launcher                play the launcher on the laptop with the games in studio/games
+
+Building
+  r36 build <desktop|r36|web> [game]   build only (the result goes to <game>/build/<target>/dist)
+  r36 new <folder> [title] [--cpp]   start a new game from the template (--cpp: C++ instead of C;
+                              the author comes from R36_AUTHOR or git's user.name)
+  r36 clean [game]            delete the build folders
+
+Debugging (add --sim to talk to the game running on the laptop instead of the console)
+  r36 shot [--sim] [file]     screenshot of the game screen (default ./r36-shot.png)
+  r36 press [--sim] <button> [seconds] ...   press buttons: a b x y up down left right l1 r1 l2 r2 l3 r3 start select
+  r36 input [--sim] <line>... send input lines: "press a 0.2", "hold right 1.5", "press start+select 1.2", "wait 0.5",
+                              "stick right 1 0 0.8" (stick left|right, x y from -1 to 1, seconds)
+  r36 logs [--sim] [-f] [game]   show the log of the running (or named) game
+  r36 addr2line <desktop|r36> <offset>...   function and line for crash backtrace offsets (in the game folder)
+  r36 status [--sim]          what is running, frame count and fps
+  r36 stop [--sim]            stop the game (on the console: back to the launcher)
+
+Reference
+  r36 docs [start|api|game|porting]   guides: setup and new games, the API, making a game, porting a game
+
+Setup
+  r36 setup                   put r36 on the PATH (~/.local/bin) and build the Docker images
+
+Console setup
+  r36 console-install         build the launcher for the console and copy it with the session scripts
+  r36 console-start           start the launcher on the console (r36-session)
+  r36 console-stop            stop the launcher and any game on the console
+
+[game] is a game folder (default: the current folder). The console is $HOST (set R36_HOST to change it).
+EOF
+}
+
+game_dir() {
+    local d=${1:-.}
+    d=$(cd "$d" 2>/dev/null && pwd) || die "no such folder: ${1:-.}"
+    [[ -f "$d/game.toml" && -f "$d/CMakeLists.txt" ]] || die "$d is not a game folder (it needs game.toml and CMakeLists.txt)"
+    echo "$d"
+}
+
+game_id() { basename "$1" | tr 'A-Z' 'a-z' | tr -c 'a-z0-9_\n-' '-'; }
+
+ensure_image() {
+    local image=$1 dockerfile=$2
+    docker image inspect "$image" >/dev/null 2>&1 && return
+    say "building the $image Docker image (first time only)..."
+    docker build -q -t "$image" -f "$STUDIO/docker/$dockerfile" "$STUDIO/docker" >/dev/null
+}
+
+build() {
+    local target=$1 dir=$2 image config
+    case "$target" in
+        desktop) image=$IMAGE; config="-DR36_TARGET=desktop"; ensure_image "$IMAGE" Dockerfile ;;
+        r36) image=$IMAGE; config="-DCMAKE_TOOLCHAIN_FILE=$SDK/cmake/toolchain-r36.cmake"; ensure_image "$IMAGE" Dockerfile ;;
+        web) image=$WEB_IMAGE; config="-DCMAKE_TOOLCHAIN_FILE=/emsdk/upstream/emscripten/cmake/Modules/Platform/Emscripten.cmake"
+             ensure_image "$WEB_IMAGE" Dockerfile.web ;;
+        *) die "unknown target '$target' (use desktop, r36 or web)" ;;
+    esac
+    local cache="$HOME/.cache/r36/emcache"
+    mkdir -p "$cache"
+    # Same paths inside and outside the container, so compiler messages point at real files.
+    docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -e EM_CACHE=/emcache -v "$cache:/emcache" \
+        -v "$SDK:$SDK:ro" -v "$dir:$dir" -w "$dir" "$image" \
+        sh -c "cmake -S . -B build/$target -G Ninja -DR36_SDK=$SDK $config > build-$target.cmake.log 2>&1 \
+               || { cat build-$target.cmake.log; exit 1; }; rm -f build-$target.cmake.log; cmake --build build/$target" \
+        || die "the $target build failed (see the errors above)"
+    say "built $dir/build/$target/dist"
+}
+
+lan_address() {
+    ip -4 -o addr show scope global 2>/dev/null | awk '$2 !~ /^(docker|br-|veth|wg|tun)/ {split($4, a, "/"); print a[1]; exit}'
+}
+
+# --- debug helpers: run a shell snippet on the console, or locally for --sim
+run_dir_cmd() {   # $1 = sim flag (0/1), $2 = shell snippet using $RUN
+    if [[ "$1" == 1 ]]; then RUN=$SIM_RUN sh -c "$2"; else ssh_console "RUN=$CONSOLE_RUN; $2"; fi
+}
+
+cmd_shot() {
+    local sim=0 out=""
+    [[ "${1:-}" == "--sim" ]] && { sim=1; shift; }
+    out=${1:-r36-shot.png}
+    local wait='rm -f $RUN/shot.png $RUN/window.png; : > $RUN/shot.request; i=0
+        while [ $i -lt 50 ] && [ ! -f $RUN/shot.png ]; do sleep 0.1 2>/dev/null || usleep 100000; i=$((i+1)); done
+        [ -f $RUN/shot.png ] || { echo "no screenshot: is a game running?" >&2; rm -f $RUN/shot.request; exit 1; }'
+    run_dir_cmd "$sim" "$wait" || die "screenshot failed"
+    if [[ $sim == 1 ]]; then
+        cp "$SIM_RUN/shot.png" "$out"
+        [[ -f "$SIM_RUN/window.png" ]] && cp "$SIM_RUN/window.png" "${out%.png}-window.png"
+    else
+        scp -q -o BatchMode=yes "$HOST:$CONSOLE_RUN/shot.png" "$out"
+    fi
+    echo "$out"
+}
+
+cmd_input() {
+    local sim=0
+    [[ "${1:-}" == "--sim" ]] && { sim=1; shift; }
+    [[ $# -gt 0 ]] || die "usage: r36 input [--sim] \"press a 0.2\" \"wait 0.5\" ..."
+    local lines
+    lines=$(printf '%s\n' "$@")
+    if [[ $sim == 1 ]]; then mkdir -p "$SIM_RUN"; printf '%s\n' "$lines" >> "$SIM_RUN/input"
+    else printf '%s\n' "$lines" | ssh_console "cat >> $CONSOLE_RUN/input"; fi
+}
+
+cmd_press() {
+    local sim=()
+    [[ "${1:-}" == "--sim" ]] && { sim=(--sim); shift; }
+    [[ $# -gt 0 ]] || die "usage: r36 press [--sim] <button> [seconds] [<button> [seconds]]..."
+    local lines=()
+    while [[ $# -gt 0 ]]; do
+        local b=$1 s=0.15
+        shift
+        if [[ $# -gt 0 && "$1" =~ ^[0-9.]+$ ]]; then s=$1; shift; fi
+        lines+=("press $b $s")
+    done
+    cmd_input "${sim[@]}" "${lines[@]}"
+}
+
+cmd_logs() {
+    local sim=0 follow=""
+    while [[ $# -gt 0 ]]; do
+        case "$1" in --sim) sim=1 ;; -f) follow="-f" ;; *) break ;; esac
+        shift
+    done
+    local file=${1:+$1.log}
+    file=${file:-current.log}
+    if [[ $sim == 1 ]]; then tail -n 80 $follow "$SIM_RUN/$file"
+    else ssh_console "tail -n 80 $follow $CONSOLE_RUN/$file; [ -f $CONSOLE_RUN/crash.log ] && { echo '--- crash.log'; cat $CONSOLE_RUN/crash.log; }; true"; fi
+}
+
+cmd_status() {
+    local sim=0
+    [[ "${1:-}" == "--sim" ]] && sim=1
+    run_dir_cmd "$sim" 'echo "running: $(cat $RUN/current 2>/dev/null || echo "launcher or nothing")"; cat $RUN/status 2>/dev/null; true'
+}
+
+cmd_web() {
+    local dir
+    dir=$(game_dir "${1:-.}")
+    build web "$dir"
+    local port=${R36_WEB_PORT:-8036} addr
+    addr=$(lan_address)
+    say "open http://localhost:$port/ here, or http://${addr:-<this computer>}:$port/ on a phone on the same Wi-Fi"
+    say "(Ctrl+C stops the server)"
+    exec python3 -m http.server "$port" --bind "${R36_WEB_BIND:-0.0.0.0}" -d "$dir/build/web/dist"
+}
+
+cmd_push() {
+    local dir id
+    dir=$(game_dir "${1:-.}")
+    id=$(game_id "$dir")
+    build r36 "$dir"
+    ssh_console "mkdir -p $CONSOLE_GAMES/$id" || die "cannot create $CONSOLE_GAMES/$id on $HOST"
+    tar -C "$dir/build/r36/dist" -cf - . | ssh_console "tar -xf - -C $CONSOLE_GAMES/$id"
+    say "copied to $HOST:$CONSOLE_GAMES/$id"
+    ssh_console "$CONSOLE_HOME/bin/r36-run $id" || say "not started: run 'r36 console-start' first"
+}
+
+cmd_console_install() {
+    build r36 "$STUDIO/launcher"
+    ensure_image "$IMAGE" Dockerfile
+    mkdir -p "$STUDIO/console/build"
+    docker run --rm -u "$(id -u):$(id -g)" -v "$STUDIO/console:/src" -w /src "$IMAGE" \
+        aarch64-linux-gnu-gcc -O2 -Wall -Wextra -o build/r36-volumed r36-volumed.c || die "r36-volumed did not build"
+    ssh_console "mkdir -p $CONSOLE_HOME/bin $CONSOLE_HOME/launcher $CONSOLE_GAMES" || die "cannot create $CONSOLE_HOME and $CONSOLE_GAMES on $HOST (they must exist and belong to its user: see AGENTS.md)"
+    tar -C "$STUDIO/launcher/build/r36/dist" -cf - . | ssh_console "tar -xf - -C $CONSOLE_HOME/launcher"
+    tar -C "$STUDIO/console" -cf - r36-session r36-run r36-stop -C build r36-volumed | ssh_console "tar -xf - -C $CONSOLE_HOME/bin && chmod +x $CONSOLE_HOME/bin/*"
+    say "installed the launcher and session scripts in $HOST:$CONSOLE_HOME"
+}
+
+cmd_console_start() {
+    ssh_console "pid=\$(cat $CONSOLE_RUN/session.pid 2>/dev/null); if [ -n \"\$pid\" ] && kill -0 \$pid 2>/dev/null; then echo 'already running'; exit 0; fi
+        mkdir -p $CONSOLE_RUN; nohup $CONSOLE_HOME/bin/r36-session > $CONSOLE_RUN/session.log 2>&1 < /dev/null & echo started"
+}
+
+cmd_console_stop() {
+    ssh_console "pid=\$(cat $CONSOLE_RUN/session.pid 2>/dev/null); [ -n \"\$pid\" ] && kill \$pid 2>/dev/null && echo stopped || echo 'not running'"
+}
+
+cmd_launcher() {
+    build desktop "$STUDIO/launcher"
+    local stage="$HOME/.cache/r36/sim-games"
+    rm -rf "$stage"
+    mkdir -p "$stage"
+    for g in "$STUDIO"/games/*/; do
+        [[ -f "$g/game.toml" ]] || continue
+        build desktop "$g"
+        cp -r "$g/build/desktop/dist" "$stage/$(game_id "$g")"
+    done
+    R36_RUN=$SIM_RUN R36_GAMES=$stage R36_LAUNCHER="$STUDIO/launcher/build/desktop/dist/game" R36_SESSION_ONCE=1 \
+        exec "$STUDIO/console/r36-session"
+}
+
+cmd_new() {
+    local cpp=0 args=()
+    for a in "$@"; do if [[ "$a" == "--cpp" ]]; then cpp=1; else args+=("$a"); fi; done
+    [[ ${#args[@]} -ge 1 ]] || die "usage: r36 new <folder> [title] [--cpp]"
+    local dir=${args[0]} title=${args[1]:-$(basename "${args[0]}")}
+    [[ -e "$dir" ]] && die "$dir already exists"
+    cp -r "$STUDIO/template" "$dir"
+    sed -i "s/^title = .*/title = \"$title\"/" "$dir/game.toml"
+    sed -i "s/@TITLE@/$title/g" "$dir/src/main.c"
+    local author=${R36_AUTHOR:-$(git config user.name 2>/dev/null || true)}
+    sed -i "s/@AUTHOR@/${author:-Me}/" "$dir/game.toml"
+    if [[ $cpp == 1 ]]; then
+        mv "$dir/src/main.c" "$dir/src/main.cpp"
+        sed -i 's|src/main.c|src/main.cpp|' "$dir/CMakeLists.txt"
+        # C compound literals -> C++ braces, (void) -> ()
+        sed -i -E 's/\((R36Game|Color|Vector2|Vector3|Rectangle)\)\{/\1{/g; s/\(void\)/()/g' "$dir/src/main.cpp"
+    fi
+    (cd "$dir" && git init -q && git add -A && git commit -qm "New game: $title" 2>/dev/null) || true
+    say "created $dir. Try: cd $dir && r36 run"
+}
+
+cmd_run() {
+    local bg=0 args=()
+    for a in "$@"; do if [[ "$a" == "--bg" ]]; then bg=1; else args+=("$a"); fi; done
+    local dir; dir=$(game_dir "${args[0]:-.}")
+    mkdir -p "$SIM_RUN"
+    # stop a game still running from before, so status and screenshots come from this one
+    local old; old=$(sed -n 's/^pid=//p' "$SIM_RUN/status" 2>/dev/null || true)
+    [[ -n "$old" ]] && kill "$old" 2>/dev/null && sleep 0.5
+    rm -f "$SIM_RUN/status" "$SIM_RUN/crash.log"   # `r36 status --sim` is empty until the game is up
+    build desktop "$dir"
+    if [[ $bg == 0 ]]; then
+        R36_RUN=$SIM_RUN "$dir/build/desktop/dist/game" 2>&1 | tee "$SIM_RUN/current.log"
+        return "${PIPESTATUS[0]}"
+    fi
+    (cd "$dir" && R36_RUN=$SIM_RUN setsid "$dir/build/desktop/dist/game" > "$SIM_RUN/current.log" 2>&1 < /dev/null &)
+    local i
+    for i in $(seq 100); do
+        grep -q '^fps=' "$SIM_RUN/status" 2>/dev/null && { say "running on the laptop (r36 shot --sim, r36 stop --sim)"; return 0; }
+        sleep 0.2
+    done
+    tail -n 30 "$SIM_RUN/current.log" >&2
+    [[ -f "$SIM_RUN/crash.log" ]] && cat "$SIM_RUN/crash.log" >&2
+    die "the game did not start (its output is above)"
+}
+
+cmd_addr2line() {
+    [[ $# -ge 2 ]] || die "usage: r36 addr2line <desktop|r36> <offset>... (the +0x... numbers of a crash backtrace) [in a game folder]"
+    local target=$1; shift
+    local dir; dir=$(game_dir .)
+    local exe="$dir/build/$target/dist/game" tool=addr2line
+    [[ -f "$exe" ]] || die "no $exe: build it first (r36 build $target)"
+    [[ "$target" == r36 ]] && tool=aarch64-linux-gnu-addr2line
+    ensure_image "$IMAGE" Dockerfile
+    docker run --rm -v "$dir:$dir:ro" "$IMAGE" "$tool" -f -C -p -e "$exe" "$@"
+}
+
+cmd_remove() {
+    local id=${1:-}
+    [[ "$id" =~ ^[a-z0-9_-]+$ ]] || die "usage: r36 remove <game-id> (the folder name in $CONSOLE_GAMES; see r36 list)"
+    ssh_console "test -d $CONSOLE_GAMES/$id" || die "there is no game '$id' on the console"
+    if [[ "$(ssh_console "cat $CONSOLE_RUN/current 2>/dev/null")" == "$id" ]]; then ssh_console "$CONSOLE_HOME/bin/r36-stop" >/dev/null; sleep 1; fi
+    ssh_console "rm -rf $CONSOLE_GAMES/$id" && say "removed $id from the console"
+}
+
+cmd_docs() {
+    case "${1:-}" in
+        start) cat "$STUDIO/docs/getting-started.md" ;;
+        api) cat "$SDK/include/r36.h" ;;
+        game) cat "$STUDIO/template/AGENTS.md" ;;
+        porting) cat "$STUDIO/docs/porting.md" ;;
+        "")
+            echo "R36 Studio is at $STUDIO"
+            echo
+            echo "  r36 docs start     setting up the laptop and the console, and making a new game from scratch"
+            echo "  r36 docs api       the r36 C API (r36.h), on top of raylib: https://www.raylib.com/cheatsheet/cheatsheet.html"
+            echo "  r36 docs game      how to make, test and push a game (the AGENTS.md every game gets)"
+            echo "  r36 docs porting   how to port an existing game (e.g. TypeScript/JavaScript) to the r36 stack"
+            echo
+            echo "Examples: $STUDIO/games/stars (2D), $STUDIO/examples/football (3D), $STUDIO/examples/buttons (input)." ;;
+        *) die "unknown guide '$1' (use start, api, game or porting)" ;;
+    esac
+}
+
+cmd_setup() {
+    mkdir -p "$HOME/.local/bin"
+    ln -sf "$STUDIO/tools/r36" "$HOME/.local/bin/r36"
+    say "r36 is now in ~/.local/bin (make sure that folder is on your PATH)"
+    say "building the Docker images if needed (first time only, a few minutes)..."
+    ensure_image "$IMAGE" Dockerfile
+    ensure_image "$WEB_IMAGE" Dockerfile.web
+    say "ready. Try: r36 docs"
+}
+
+main() {
+    local cmd=${1:-help}
+    shift || true
+    case "$cmd" in
+        build) [[ $# -ge 1 ]] || die "usage: r36 build <desktop|r36|web> [game]"; local t=$1; shift; build "$t" "$(game_dir "${1:-.}")" ;;
+        run) cmd_run "$@" ;;
+        addr2line) cmd_addr2line "$@" ;;
+        web) cmd_web "$@" ;;
+        push) cmd_push "$@" ;;
+        launcher) cmd_launcher ;;
+        new) cmd_new "$@" ;;
+        clean) rm -rf "$(game_dir "${1:-.}")/build" ;;
+        shot) cmd_shot "$@" ;;
+        press) cmd_press "$@" ;;
+        input) cmd_input "$@" ;;
+        logs) cmd_logs "$@" ;;
+        status) cmd_status "$@" ;;
+        stop)
+            if [[ "${1:-}" == "--sim" ]]; then
+                local pid; pid=$(sed -n 's/^pid=//p' "$SIM_RUN/status" 2>/dev/null || true)
+                [[ -n "$pid" ]] && kill "$pid" 2>/dev/null && say "stopped" || say "no game running on the laptop"
+            else ssh_console "$CONSOLE_HOME/bin/r36-stop"; fi ;;
+        docs) cmd_docs "$@" ;;
+        list) ssh_console "ls $CONSOLE_GAMES" ;;
+        remove) cmd_remove "$@" ;;
+        setup) cmd_setup ;;
+        console-install) cmd_console_install ;;
+        console-start) cmd_console_start ;;
+        console-stop) cmd_console_stop ;;
+        help|-h|--help) usage ;;
+        *) usage >&2; exit 2 ;;
+    esac
+}
+
+main "$@"

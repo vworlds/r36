@@ -1,0 +1,6 @@
+title = "Star Catcher"
+author = "Claude (demo)"
+version = "0.1"
+runtime = "love"
+icon = "icon.png"
+description = "Catch the falling stars with your basket!"

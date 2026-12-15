@@ -1,0 +1,63 @@
+#!/bin/sh
+# r36-session: the console's main loop. Shows the launcher; when a game is picked, runs it and shows the
+# launcher again when the game ends. Works with busybox sh. Also used on the laptop by `r36 launcher`.
+#
+# Files in $R36_RUN (default /tmp/r36):
+#   launch        written by the launcher: the folder of the game to start
+#   launch-next   written by r36-run: start this game next, without going through the launcher
+#   current       id of the running game        current.pid   its process id
+#   <id>.log      output of each game           current.log   link to the running game's log
+#   last-exit     "<id> <exit code>" of the last game (the launcher shows a message when it is not 0)
+#   session.pid   this script's process id
+R36_HOME=${R36_HOME:-/storage/r36}
+export R36_RUN=${R36_RUN:-/tmp/r36}
+export R36_GAMES=${R36_GAMES:-/storage/games}
+LAUNCHER=${R36_LAUNCHER:-$R36_HOME/launcher/game}
+mkdir -p "$R36_RUN"
+echo $$ > "$R36_RUN/session.pid"
+# Volume keys -> volume (console only; the program is installed next to this script)
+VOLUMED=$(dirname "$0")/r36-volumed
+volumed_pid=
+if [ -x "$VOLUMED" ]; then
+    "$VOLUMED" > "$R36_RUN/volumed.log" 2>&1 &
+    volumed_pid=$!
+fi
+trap 'kill $(cat "$R36_RUN/current.pid" 2>/dev/null) $volumed_pid 2>/dev/null; rm -f "$R36_RUN/session.pid" "$R36_RUN/current.pid"; exit 0' INT TERM
+
+exec_name() {   # the `exec = "..."` value of a game.toml, or "game"
+    e=$(sed -n 's/^[[:space:]]*exec[[:space:]]*=[[:space:]]*"\{0,1\}\([^"#]*\)"\{0,1\}.*/\1/p' "$1/game.toml" | head -n 1)
+    echo "${e:-game}"
+}
+
+while :; do
+    if [ -f "$R36_RUN/launch-next" ]; then
+        dir=$(cat "$R36_RUN/launch-next")
+        rm -f "$R36_RUN/launch-next"
+    else
+        rm -f "$R36_RUN/launch"
+        (cd "$(dirname "$LAUNCHER")" && exec "$LAUNCHER") > "$R36_RUN/launcher.log" 2>&1 &
+        echo $! > "$R36_RUN/current.pid"
+        wait $!
+        [ -f "$R36_RUN/launch-next" ] && continue
+        if [ ! -f "$R36_RUN/launch" ]; then
+            # The launcher closed without picking a game: on the laptop that ends the session.
+            [ -n "$R36_SESSION_ONCE" ] && break
+            sleep 1
+            continue
+        fi
+        dir=$(cat "$R36_RUN/launch")
+    fi
+    id=$(basename "$dir")
+    exe=$(exec_name "$dir")
+    echo "$id" > "$R36_RUN/current"
+    ln -sf "$id.log" "$R36_RUN/current.log"
+    echo "[r36-session] $(date '+%F %T') starting $dir/$exe" > "$R36_RUN/$id.log"
+    (cd "$dir" && exec "./$exe") >> "$R36_RUN/$id.log" 2>&1 &
+    echo $! > "$R36_RUN/current.pid"
+    wait $!
+    code=$?
+    echo "[r36-session] $(date '+%F %T') $id exited with code $code" >> "$R36_RUN/$id.log"
+    echo "$id $code" > "$R36_RUN/last-exit"
+    rm -f "$R36_RUN/current" "$R36_RUN/current.pid"
+done
+rm -f "$R36_RUN/session.pid"

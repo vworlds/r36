@@ -1,0 +1,5 @@
+title = "R36 Launcher"
+author = "R36 Studio"
+version = "1.0"
+description = "The menu the console starts with."
+exec = "game"

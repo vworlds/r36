@@ -1,0 +1,13 @@
+# Build output everywhere (games, launcher, console tools)
+build/
+build-*/
+*.part
+
+# Linux image: prepared inputs and images (rebuilt by linux/prepare.sh and linux/stage.sh)
+/linux/build/
+/linux/out/
+
+# Never commit passwords or keys
+*.key
+*.pem
+id_*

@@ -1,0 +1,58 @@
+# R36 Studio
+
+Tools for kids to make games for the R36 handheld (RK3326, 4× Cortex-A35, 1 GB RAM, Mali-G31, 1024x768) with a
+coding agent. One C source builds for three targets: the laptop (x86_64, GLFW/OpenGL 3.3, in a console-shaped
+window), the console (aarch64, DRM/GBM + GLES 3.2) and browsers (Emscripten/WebGL 2).
+
+This file is for agents working on the studio itself. Agents working on a game read the game's own AGENTS.md
+(copied from `template/`). Keep agent instructions in AGENTS.md files only (no tool-specific files), so Claude Code
+and OpenCode both work.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `sdk/include/r36.h` | The public API, documented for game authors. Change it carefully: games depend on it. |
+| `sdk/src/` | `r36.c` (loop, canvas, input, debug hooks, saves), `skin.c` (console drawing + touch), `batch.c` (instanced 3D), `sfx.c` (synthesized sounds) |
+| `sdk/cmake/` | `r36.cmake` (`r36_game()`), `raylib.cmake` (per-target flags), `toolchain-r36.cmake` |
+| `sdk/third_party/raylib/` | raylib 6.2 `src/`, vendored and patched: see its `PATCHES.md` |
+| `sdk/web/shell.html` | Page for browser builds |
+| `docker/` | `r36-sdk:1` (desktop + aarch64 cross, Debian 12 = the console's glibc 2.36), `r36-sdk-web:1` (emsdk 7.0.5) |
+| `tools/r36` | The CLI (bash). `tools/webdrive.py` drives a page in Chrome for browser tests |
+| `launcher/` | The boot menu, a normal r36 game |
+| `console/` | `r36-session` (launcher ↔ game loop), `r36-run`, `r36-stop`, systemd unit for the image |
+| `template/` | What `r36 new` copies, including the game AGENTS.md |
+| `docs/` | `getting-started.md` (setup, new games), `porting.md` (porting existing games). Shown by `r36 docs` |
+| `games/stars/` | 2D demo. `examples/football/` | 3D batch benchmark |
+
+## Building and testing
+
+Everything builds in Docker through the CLI (`tools/r36 help`). The build folder is `<game>/build/<target>`, and
+the playable result is in `build/<target>/dist`.
+
+- After changing the SDK, build `games/stars` for all three targets and check for warnings:
+  `for t in desktop r36 web; do tools/r36 build $t games/stars; done`.
+- Laptop: `tools/r36 run games/stars &`, then `tools/r36 shot --sim`, `press --sim`, `logs --sim`, `stop --sim`.
+- Launcher on the laptop: `tools/r36 launcher` (builds everything in `games/` and runs `r36-session` locally).
+- Browser: serve `build/web/dist`, start `google-chrome --headless=new --remote-debugging-port=9333
+  --window-size=1600,900 'http://127.0.0.1:PORT/?shot'`, then `tools/webdrive.py shot x.png tap 1468 382 log`.
+- Console (`dev@r36-dev.local`, override with `R36_HOST`): `tools/r36 console-install`, `console-start`,
+  `push <game>`, `shot`, `press`, `logs`, `status`. Games live in `/storage/games/<id>`, the launcher and scripts
+  in `/storage/r36`, runtime files in `/tmp/r36`. `/storage` is the only writable persistent partition (the
+  root filesystem is a read-only squashfs built by `../linux/stage.sh`).
+- Benchmarks on the console: stop the session (`r36 console-stop`), run the game directly over SSH with
+  `R36_NOVSYNC=1` to see uncapped fps, then `r36 console-start`. Results so far: `../spikes/SPIKES.md`.
+
+## Rules
+
+- Same behaviour on all three targets. Platform differences stay inside `sdk/src` behind `R36_TARGET_CONSOLE`,
+  `R36_TARGET_DESKTOP` and `R36_TARGET_WEB` (set by `r36.cmake`). Games never need `#ifdef`s.
+- No blocking calls or threads in the SDK: the web build runs frames from the browser's animation callback.
+- Debug hooks are files in `$R36_RUN` (`shot.request`, `input`, `status`, `crash.log`). Keep them plain text
+  and documented in the CLI help, because agents use them over SSH.
+- Performance on the Mali GPU: few draw calls (instancing), indexed meshes, render 3D at 640x480 and upscale,
+  no per-frame GPU buffer creation. Check the console's fps after changes to drawing code.
+- raylib changes go in `sdk/third_party/raylib/PATCHES.md`.
+- Kid-facing text (launcher, template, error messages) is short, friendly and free of jargon.
+- Keep the docs true: when the CLI, the API or the console layout changes, update `docs/`, `template/AGENTS.md`
+  and `r36 help` in the same change. Agents in other folders learn the stack only from `r36 docs`.

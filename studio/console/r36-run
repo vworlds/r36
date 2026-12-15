@@ -1,0 +1,17 @@
+#!/bin/sh
+# r36-run <game id or folder>: start a game now. Whatever is running (launcher or another game) is stopped.
+# Needs r36-session to be running.
+R36_RUN=${R36_RUN:-/tmp/r36}
+R36_GAMES=${R36_GAMES:-/storage/games}
+[ -n "$1" ] || { echo "usage: r36-run <game id or folder>" >&2; exit 2; }
+case "$1" in /*) dir=$1 ;; *) dir=$R36_GAMES/$1 ;; esac
+[ -f "$dir/game.toml" ] || { echo "r36-run: no game in $dir" >&2; exit 1; }
+pid=$(cat "$R36_RUN/session.pid" 2>/dev/null)
+if [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null; then
+    echo "r36-run: r36-session is not running" >&2
+    exit 1
+fi
+echo "$dir" > "$R36_RUN/launch-next"
+current=$(cat "$R36_RUN/current.pid" 2>/dev/null)
+[ -n "$current" ] && kill "$current" 2>/dev/null
+echo "r36-run: starting $dir"

@@ -1,0 +1,5 @@
+title = "Football 3D"
+author = "R36 Studio"
+version = "1.0"
+description = "A 3D football match to watch: 23 players, a stadium and 2340 fans, drawn with R36 batches."
+exec = "game"

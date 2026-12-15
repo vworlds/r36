@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>R36 game</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #101016; overflow: hidden; }
+  body { display: flex; align-items: center; justify-content: center; }
+  canvas { display: block; touch-action: none; outline: none; max-width: 100vw; max-height: 100vh;
+           width: 100vw; height: auto; aspect-ratio: auto; image-rendering: auto; }
+  #status { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+            color: #c8cad6; font: 20px system-ui, sans-serif; pointer-events: none; }
+  #full { position: fixed; right: 10px; top: 10px; background: #2a2c38; color: #c8cad6; border: 0;
+          border-radius: 8px; padding: 6px 10px; font: 18px system-ui, sans-serif; opacity: 0.7; }
+</style>
+</head>
+<body>
+<canvas id="canvas" oncontextmenu="event.preventDefault()" tabindex="-1"></canvas>
+<div id="status">Loading...</div>
+<button id="full" title="Full screen">&#x26F6;</button>
+<script>
+// ?shot keeps the WebGL frame after it is shown, so screenshot tools (DevTools, agents) can capture it.
+if (location.search.indexOf('shot') >= 0) {
+  const getContext = HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext = function (type, attrs) {
+    return getContext.call(this, type, Object.assign({}, attrs, { preserveDrawingBuffer: true }));
+  };
+}
+const canvas = document.getElementById('canvas');
+const statusEl = document.getElementById('status');
+
+// Fit the canvas into the window, keeping its shape.
+function fit() {
+  if (!canvas.width || !canvas.height) return;
+  const s = Math.min(window.innerWidth / canvas.width, window.innerHeight / canvas.height);
+  canvas.style.width = Math.floor(canvas.width * s) + 'px';
+  canvas.style.height = Math.floor(canvas.height * s) + 'px';
+}
+window.addEventListener('resize', fit);
+new ResizeObserver(fit).observe(canvas);
+
+// Browsers start audio only after a tap or key press.
+function resumeAudio() {
+  try {
+    const ctx = Module.SDL2 && Module.SDL2.audioContext;
+    if (ctx && ctx.state !== 'running') ctx.resume();
+  } catch (e) {}
+  if (window.miniaudio && miniaudio.unlock) miniaudio.unlock();
+}
+['pointerdown', 'keydown', 'touchend'].forEach(e => window.addEventListener(e, resumeAudio));
+
+document.getElementById('full').addEventListener('click', () => {
+  const el = document.documentElement;
+  (el.requestFullscreen || el.webkitRequestFullscreen || (() => {})).call(el);
+  if (screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(() => {});
+  canvas.focus();
+});
+
+var Module = {
+  canvas: canvas,
+  print: (text) => console.log(text),
+  printErr: (text) => console.warn(text),
+  setStatus: (text) => { statusEl.textContent = text; statusEl.style.display = text ? 'flex' : 'none'; },
+  onRuntimeInitialized: () => { statusEl.style.display = 'none'; canvas.focus(); fit(); },
+};
+window.addEventListener('error', () => { statusEl.textContent = 'Oops, the game crashed. Look at the browser console.'; statusEl.style.display = 'flex'; });
+</script>
+{{{ SCRIPT }}}
+</body>
+</html>

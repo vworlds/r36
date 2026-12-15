@@ -1,0 +1,5 @@
+#!/bin/sh
+# r36-stop: stop the running game and go back to the launcher.
+R36_RUN=${R36_RUN:-/tmp/r36}
+[ -f "$R36_RUN/current" ] || { echo "r36-stop: no game is running"; exit 0; }
+kill "$(cat "$R36_RUN/current.pid")" 2>/dev/null && echo "r36-stop: stopped $(cat "$R36_RUN/current" 2>/dev/null)"

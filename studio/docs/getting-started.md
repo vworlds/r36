@@ -1,0 +1,141 @@
+# Getting started with R36 Studio
+
+R36 Studio makes games for the **R36 handheld** with a coding agent (Claude Code, OpenCode or similar). One C or
+C++ source builds for three places:
+
+- the **laptop**: a window that looks like the console, played with the keyboard;
+- the **R36**: the handheld itself (aarch64 Linux, 1024x768, gamepad only);
+- **web browsers**, on computers and phones.
+
+Games use **raylib 6.2** (https://www.raylib.com/cheatsheet/cheatsheet.html) plus the **r36 library** (`r36 docs
+api`). The `r36` command builds everything in Docker, runs the game, sends it to the console and debugs it there.
+
+There are three guides:
+
+| Guide | When |
+|---|---|
+| This file (`r36 docs start`) | Setting up a laptop and a console, and making a new game from scratch |
+| `r36 docs game` | Making and testing a game day to day (the `AGENTS.md` every game gets) |
+| `r36 docs porting` | Porting an existing game (e.g. TypeScript) to the stack |
+
+## 1. Set up the laptop (once)
+
+Needs Linux (x86_64), Docker (usable without sudo), git and ssh. Then:
+
+```
+cd <the studio folder>                           # e.g. ~/src/r36/studio
+tools/r36 setup                                  # puts `r36` on the PATH (~/.local/bin) and builds the Docker images
+r36 docs                                         # check: prints where the studio is and the guides
+```
+
+The images are `r36-sdk:1` (laptop and console compilers, Debian 12 to match the console's glibc 2.36) and
+`r36-sdk-web:1` (Emscripten 7.0.5). The first build of each game compiles raylib too and takes a minute; later
+builds are quick.
+
+## 2. Set up the console (once)
+
+The console runs a small Linux system, built from `../linux` (`stage.sh` makes the SD card image). Until the R36
+software is part of that image, install it over SSH:
+
+1. Put the console on the Wi-Fi and find its address (the launcher also shows it at the bottom of its screen).
+2. Make sure `ssh dev@<address>` works **without a password** (copy your key: `ssh-copy-id dev@<address>`).
+   The `r36` command talks to `dev@r36-dev.local` unless you set `R36_HOST=dev@<address>` in your shell profile.
+3. The game folders must exist and belong to `dev` (once, needs the console's sudo password):
+   `ssh -t dev@<address> 'sudo install -d -o dev -g dev /storage/r36 /storage/games'`.
+4. Install and start the launcher:
+   ```
+   r36 console-install   # builds the launcher and the volume-key service, copies them and the session scripts
+   r36 console-start     # the console shows its game menu
+   r36 status            # check: "running: launcher or nothing"
+   ```
+   `r36 console-stop` gives the screen back to the console's text console. After a reboot, run `r36 console-start`
+   again (until the image starts it by itself).
+
+What runs where on the console: games in `/storage/games/<id>`, the launcher and scripts in `/storage/r36`,
+logs, screenshots and status files in `/tmp/r36`. `/storage` is the only place that is writable and survives a
+reboot.
+
+## 3. Make a new game from scratch
+
+```
+r36 new ~/games/bat-attack "Bat Attack"          # C; add --cpp for C++
+cd ~/games/bat-attack
+```
+
+This copies the template: a tiny working game (a blob you move with the d-pad) and a git repository.
+
+```
+bat-attack/
+  game.toml        title, author, description, version: shown in the console's menu (keep exec and icon)
+  icon.png         optional, 256x256: the menu's icon (otherwise a coloured letter)
+  CMakeLists.txt   r36_game(SOURCES src/main.c ...): add new source files here
+  src/main.c       the game
+  assets/          images, sounds, fonts, models: loaded with "assets/..." paths
+  AGENTS.md        instructions for the coding agent (Claude Code and OpenCode both read it)
+```
+
+Then start the agent **in the game folder** (`claude` or `opencode`) and describe the game. The game's
+`AGENTS.md` tells it how to write the code, test it, take screenshots, commit each step and send the game to the
+console. To work by hand instead:
+
+```
+r36 run             # build and play on the laptop (keyboard: arrows, Z = A, X = B, A = X, S = Y, Q/W = L1/R1,
+                    # 1/2 = L2/R2, Enter = START, Backspace = SELECT, IJKL = right stick, F12 = screenshot)
+r36 push            # build for the console, copy it there and start it; it stays in the console's menu
+r36 web             # build for browsers and serve it on the network (open the address on a phone;
+                    # add ?noskin for the game alone, ?fps for a frame counter)
+```
+
+### The shape of a game
+
+```c
+#include "r36.h"
+
+static Vector2 pos = {512, 384};
+
+static void Init(void) { /* load textures, sounds, fonts from assets/ */ }
+
+static void Update(float dt) {                       // dt = seconds since the last frame
+    pos = Vector2Add(pos, Vector2Scale(R36Stick(0), 300 * dt));
+    if (R36ButtonPressed(R36_A)) R36PlaySfx(R36_SFX_JUMP);
+}
+
+static void Draw(void) {                             // the screen is 1024x768, (0,0) is the top left
+    ClearBackground(DARKBLUE);
+    DrawCircleV(pos, 40, YELLOW);
+}
+
+int main(void) {
+    return R36Run((R36Game){.title = "Hello", .init = Init, .update = Update, .draw = Draw});
+}
+```
+
+- r36 runs the frames: never write your own loop (the browser needs it this way).
+- Read input only through r36 (no keyboard or mouse on the console). Buttons are the console's: `R36_UP DOWN LEFT RIGHT A B X Y L1 R1 L2 R2 SELECT START L3 R3`. Holding START +
+  SELECT for a second always goes back to the console's menu.
+- Everything in raylib works for drawing, text, textures, sound and 3D. The r36 extras: `R36PlaySfx` (sounds
+  without files), `R36SaveNumber`/`R36LoadNumber` (high scores), `R36Batch` (fast 3D), a smaller canvas for heavy
+  games (`.width = 640, .height = 480`), `.pixelArt = true`, and `drawHud` for sharp text on top.
+- See `r36 docs api` for everything, and the examples in the studio: `games/stars` (a complete 2D game),
+  `examples/football` (3D with batches), `examples/buttons` (all the inputs).
+
+### Debugging (also on the console)
+
+Add `--sim` to talk to the game running on the laptop; without it, they talk to the console.
+
+```
+r36 run --bg                       # start the game on the laptop in the background, wait until it runs
+r36 status [--sim]                 # what runs, frames per second
+r36 shot [--sim] shot.png          # screenshot
+r36 press [--sim] a 0.2 right 1    # press buttons
+r36 input [--sim] "hold right 1" "wait 0.5" "press start+select 1.2" "stick right 1 0 0.5"
+r36 logs [--sim]                   # output, R36Log lines and crash backtraces
+r36 stop [--sim]                   # stop the game (the console goes back to its menu)
+r36 list / r36 remove <id>         # games on the console
+r36 addr2line <desktop|r36> 0x...  # turn crash backtrace offsets into function names and lines
+```
+
+## 4. Where to go next
+
+- Working on the studio itself (the SDK, launcher, CLI): read `AGENTS.md` at the root of the studio.
+- The design decisions and performance measurements behind the stack: `../spikes/SPIKES.md`.

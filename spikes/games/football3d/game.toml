@@ -1,0 +1,5 @@
+title = "Football 3D"
+author = "Claude (spike)"
+version = "0.1"
+runtime = "love"
+description = "First-person football match, rey-silbato style"

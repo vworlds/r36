@@ -1,0 +1,6 @@
+title = "My Game"
+author = "@AUTHOR@"
+version = "0.1"
+description = "A new game."
+exec = "game"
+icon = "icon.png"

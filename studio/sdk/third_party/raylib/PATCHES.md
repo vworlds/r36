@@ -1,0 +1,19 @@
+# Local changes to raylib 6.2
+
+Upstream: https://github.com/raysan5/raylib tag 6.2 (commit in VERSION). Only `src/` and `LICENSE` are vendored.
+
+1. `src/platforms/rcore_drm.c`, `SwapScreenBuffer()` (SUPPORT_DRM_CACHE path): wait for the pending page flip
+   before presenting the next frame. Upstream drops the frame instead, so games run above the refresh rate and
+   show only some of their frames. `R36_NOVSYNC=1` restores the upstream behaviour.
+
+2. `src/platforms/rcore_drm.c`, `PollGamepadEvents()`: a gamepad key event with value 2 (autorepeat, sent by the
+   R36's gamepad while a button is held) now counts as held. Upstream stored 2, which `IsGamepadButtonDown()` does
+   not accept, so held buttons looked released after a moment (Start+Select never completed).
+
+3. `src/platforms/rcore_drm.c`, gamepad axes: the min/range of each axis is stored by evdev axis code (the index
+   `PollGamepadEvents()` reads it with). Upstream stored the wrong axis's range at another index, so the R36's right
+   stick Y axis had range 0 and read +inf. An axis with range 0 is now ignored instead of dividing by zero.
+
+Build-time options (not patches), set by `sdk/cmake/raylib.cmake` for the R36:
+- `EGL_NO_GETPLATFORMDISPLAY_AVAILABLE`: the Mali r13p0 driver has no `eglGetPlatformDisplay`.
+- `SUPPORT_DRM_CACHE`: asynchronous page flips. The default path calls drmModeSetCrtc every frame and halves fps.
