@@ -53,8 +53,22 @@ Debugging (add --sim to talk to the game running on the laptop instead of the co
                               without vsync and prints fps and ms per frame (input lines get past a title)
   r36 stop [--sim]            stop the game (on the console: back to the launcher)
 
+Sounds (a game's sound effects: recipes in assets/sounds.ini, in one style; run in the game folder)
+  r36 sound new [palette]     start assets/sounds.ini from a palette (r36 sound palettes lists them)
+  r36 sound play [--console] [--gap S] <sound>... | --all
+                              play sounds on the laptop's speakers (--console: on the console's, while
+                              anything made with r36 runs there); --all plays the whole pack
+  r36 sound board [--console] open the sound board on the laptop (or the console): one row per sound, its options
+                              (name.1, name.2...) side by side; A plays, < > switches, Y picks. It follows edits
+  r36 sound picks [--console] the options picked on the board (sound = option)
+  r36 sound show <sound> [file.png]   draw a sound (waveform and pitch over time) and describe it in words
+  r36 sound check             check the file: errors with line numbers, warnings, every sound's length
+  r36 sound wav <sound> [file.wav]    save a sound as a WAV file
+  r36 sound reload [--sim]    the running game reloads assets/sounds.ini (no rebuild)
+  (--file <recipes.ini> uses another file than ./assets/sounds.ini)
+
 Reference
-  r36 docs [start|api|2d|game|porting|ecs|flecs]   guides: setup and new games, the API, the 2D layer
+  r36 docs [start|api|2d|game|porting|ecs|flecs|sound]   guides: setup and new games, the API, the 2D layer
                               (Phaser-like), making a game, porting a game, Flecs games, the Flecs guide
 
 Setup
@@ -444,6 +458,129 @@ cmd_remove() {
     ssh_console "rm -rf $CONSOLE_GAMES/$id" && say "removed $id from the console"
 }
 
+# --- r36 sound: the sound-recipe tool (sdk/tools/r36sfx.c, built once in Docker and kept in ~/.cache/r36/bin)
+SFX_TOOL="$HOME/.cache/r36/bin/r36sfx"
+
+sfx_tool() {
+    local stale=0 f
+    [[ -x "$SFX_TOOL" ]] || stale=1
+    for f in "$SDK/tools/r36sfx.c" "$SDK/src/synth.c" "$SDK/src/synth.h"; do [[ "$f" -nt "$SFX_TOOL" ]] && stale=1; done
+    if [[ $stale == 1 ]]; then
+        ensure_image "$IMAGE" Dockerfile
+        mkdir -p "$(dirname "$SFX_TOOL")"
+        docker run --rm -u "$(id -u):$(id -g)" -v "$SDK:$SDK:ro" -v "$(dirname "$SFX_TOOL"):/out" "$IMAGE" \
+            gcc -O2 -static -Wall -o /out/r36sfx "$SDK/tools/r36sfx.c" "$SDK/src/synth.c" -I"$SDK/src" \
+                -I"$SDK/third_party/raylib/src/external" -lm \
+            || die "could not build the sound tool"
+    fi
+    "$SFX_TOOL" "$@"
+}
+
+laptop_player() {
+    local p
+    for p in pw-play paplay aplay; do command -v $p >/dev/null && { echo $p; return; }; done
+    die "no audio player on this laptop (pw-play, paplay or aplay)"
+}
+
+cmd_sound() {
+    local sub=${1:-}; shift || true
+    local file=assets/sounds.ini console=0 sim=0 gap=0.6 all=0 args=()
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --file) file=$2; shift 2 ;;
+            --console) console=1; shift ;;
+            --sim) sim=1; shift ;;
+            --gap) gap=$2; shift 2 ;;
+            --all) all=1; shift ;;
+            *) args+=("$1"); shift ;;
+        esac
+    done
+    case "$sub" in
+        palettes)
+            local p; for p in "$SDK"/sounds/*.ini; do
+                printf '%-10s %s\n' "$(basename "$p" .ini)" "$(sed -n 's/^about *= *//p' "$p" | head -1)"
+            done ;;
+        new)
+            local palette=${args[0]:-arcade}
+            [[ -f "$SDK/sounds/$palette.ini" ]] || die "no palette '$palette' (r36 sound palettes lists them)"
+            [[ -e "$file" ]] && die "$file already exists (edit it, or delete it first)"
+            mkdir -p "$(dirname "$file")"
+            cp "$SDK/sounds/$palette.ini" "$file"
+            say "made $file from the $palette palette:"
+            sfx_tool check "$file" ;;
+        check) [[ -f "$file" ]] || die "no $file here (r36 sound new makes one)"; sfx_tool check "$file" ;;
+        show)
+            [[ ${#args[@]} -ge 1 ]] || die "usage: r36 sound show <sound> [file.png]"
+            local out=${args[1]:-${TMPDIR:-/tmp}/r36-sound-${args[0]}.png}
+            sfx_tool png "$file" "${args[0]}" "$out" && echo "picture: $out" ;;
+        wav)
+            [[ ${#args[@]} -ge 1 ]] || die "usage: r36 sound wav <sound> [file.wav]"
+            local out=${args[1]:-./${args[0]}.wav}
+            sfx_tool wav "$file" "${args[0]}" "$out" >/dev/null && echo "saved $out" ;;
+        play)
+            [[ -f "$file" ]] || die "no $file here (r36 sound new makes one)"
+            local names=("${args[@]}")
+            [[ $all == 1 ]] && mapfile -t names < <(sfx_tool names "$file")
+            [[ ${#names[@]} -ge 1 ]] || die "usage: r36 sound play [--console] <sound>... | --all"
+            sfx_tool check "$file" >/dev/null || exit 1
+            local tmp k=0 n len player
+            tmp=$(mktemp -d)
+            [[ $console == 0 ]] && player=$(laptop_player)
+            for n in "${names[@]}"; do
+                k=$((k + 1))
+                len=$(sfx_tool wav "$file" "$n" "$tmp/$k.wav") || exit 1
+                printf '  %d/%d  %s  (%s s)\n' "$k" "${#names[@]}" "$n" "$len"
+                if [[ $console == 1 ]]; then
+                    ssh_console "cat > $CONSOLE_RUN/audition-$k.wav && echo $CONSOLE_RUN/audition-$k.wav > $CONSOLE_RUN/play.request" \
+                        < "$tmp/$k.wav" || die "cannot reach the console"
+                    sleep "$(awk "BEGIN { print $len + $gap + 0.25 }")"
+                else
+                    $player "$tmp/$k.wav" 2>/dev/null || die "$player could not play the sound"
+                    sleep "$gap"
+                fi
+            done
+            rm -rf "$tmp"
+            [[ $console == 1 ]] && ssh_console "rm -f $CONSOLE_RUN/audition-*.wav"
+            true ;;
+        board)
+            [[ -f "$file" ]] || die "no $file here (r36 sound new makes one)"
+            sfx_tool check "$file" >/dev/null || exit 1
+            local abs board="$STUDIO/tools/soundboard"; abs=$(cd "$(dirname "$file")" && pwd)/$(basename "$file")
+            if [[ $console == 1 ]]; then
+                copy_to_console "$board" soundboard
+                ssh_console "mkdir -p $CONSOLE_GAMES/soundboard/assets && cat > $CONSOLE_GAMES/soundboard/assets/sounds.ini && rm -f $CONSOLE_GAMES/soundboard/picks.txt" < "$abs"
+                ssh_console "$CONSOLE_HOME/bin/r36-run soundboard" || die "not started: run 'r36 console-start' first"
+                say "the sound board is on the console; after editing $file, r36 sound reload sends it there"
+            else
+                ( export R36_SOUNDS="$abs"; cmd_run --bg "$board" )
+                say "the sound board follows $file: save it and the board reloads it"
+            fi ;;
+        picks)
+            local picks
+            if [[ $console == 1 ]]; then picks=$(ssh_console "cat $CONSOLE_GAMES/soundboard/picks.txt 2>/dev/null" || true)
+            else picks=$(cat "$STUDIO/tools/soundboard/build/desktop/dist/picks.txt" 2>/dev/null || true); fi
+            [[ -n "$picks" ]] && echo "$picks" || say "nothing picked yet" ;;
+        reload)
+            local dir; dir=$(game_dir .)
+            [[ -f "$dir/$file" ]] || die "no $file here"
+            sfx_tool check "$dir/$file" >/dev/null || exit 1
+            if [[ $sim == 1 ]]; then
+                [[ -d "$dir/build/desktop/dist" ]] || die "the game is not built for the laptop (r36 run)"
+                mkdir -p "$dir/build/desktop/dist/$(dirname "$file")"
+                cp "$dir/$file" "$dir/build/desktop/dist/$file"
+                touch "$SIM_RUN/sounds.reload"
+            elif [[ "$(ssh_console "cat $CONSOLE_RUN/current 2>/dev/null")" == soundboard ]]; then
+                ssh_console "cat > $CONSOLE_GAMES/soundboard/assets/sounds.ini" < "$dir/$file"   # the board reloads it
+            else
+                local id; id=$(game_id "$dir")
+                ssh_console "test -d $CONSOLE_GAMES/$id" || die "the game is not on the console (r36 push)"
+                ssh_console "mkdir -p $CONSOLE_GAMES/$id/$(dirname "$file") && cat > $CONSOLE_GAMES/$id/$file && touch $CONSOLE_RUN/sounds.reload" < "$dir/$file"
+            fi
+            say "the running game reloads $file (its log says how many sounds it loaded)" ;;
+        *) die "usage: r36 sound new|palettes|play|board|picks|show|check|wav|reload (r36 help)" ;;
+    esac
+}
+
 cmd_docs() {
     case "${1:-}" in
         start) cat "$STUDIO/docs/getting-started.md" ;;
@@ -452,6 +589,7 @@ cmd_docs() {
         game) cat "$STUDIO/template/AGENTS.md" ;;
         porting) cat "$STUDIO/docs/porting.md" ;;
         ecs) cat "$STUDIO/docs/ecs.md"; echo; echo "---------------- r36_ecs.hpp"; cat "$SDK/include/r36_ecs.hpp" ;;
+        sound) cat "$STUDIO/docs/sound.md"; echo; echo "---------------- the arcade palette (sdk/sounds/arcade.ini)"; cat "$SDK/sounds/arcade.ini" ;;
         box2d) cat "$STUDIO/docs/box2d.md"; echo; echo "---------------- r36_box2d.hpp"; cat "$SDK/include/r36_box2d.hpp" ;;
         vphysics)
             cat "$SDK/third_party/vphysics/docs/physics.md"
@@ -477,6 +615,7 @@ cmd_docs() {
             echo "  r36 docs porting   how to port an existing game (e.g. TypeScript/JavaScript) to the r36 stack"
             echo "  r36 docs ecs       games as Flecs worlds (C++): r36's modules, physics, contacts, events, tests"
             echo "  r36 docs flecs     the Flecs guide: rules and patterns every ECS game follows (then: r36 docs flecs <file>)"
+            echo "  r36 docs sound     a game's sound effects: recipes in one style (a palette), auditioned with the kid"
             echo "  r36 docs box2d     Box2D physics for Flecs games: bodies that tumble, stack, roll and bounce; Tiled shapes"
             echo "  r36 docs vphysics  the Box2D-for-Flecs library under it: joints, ray casts, queries, events (metres)"
             echo
@@ -484,7 +623,7 @@ cmd_docs() {
             echo "          $STUDIO/examples/slime-smash (Slime Smash: Box2D physics + Flecs + a Tiled map, with tests),"
             echo "          $STUDIO/games/stars (2D, plain raylib),"
             echo "          $STUDIO/examples/football (3D), $STUDIO/examples/buttons (input)." ;;
-        *) die "unknown guide '$1' (use start, api, 2d, game, porting, ecs, flecs, box2d or vphysics)" ;;
+        *) die "unknown guide '$1' (use start, api, 2d, game, porting, ecs, flecs, sound, box2d or vphysics)" ;;
     esac
 }
 
@@ -524,6 +663,7 @@ main() {
                 [[ -n "$pid" ]] && kill "$pid" 2>/dev/null && say "stopped" || say "no game running on the laptop"
             else ssh_console "$CONSOLE_HOME/bin/r36-stop"; fi ;;
         docs) cmd_docs "$@" ;;
+        sound) cmd_sound "$@" ;;
         list) ssh_console "ls $CONSOLE_GAMES" ;;
         remove) cmd_remove "$@" ;;
         setup) cmd_setup ;;

@@ -43,7 +43,10 @@ keep it well organised (small parts, one job each, tuning values in one place).
   - Buttons: `R36ButtonPressed(R36_A)`, `R36ButtonDown(R36_LEFT)`, `R36Stick(0)` (the left stick also follows
     the d-pad). Buttons: UP DOWN LEFT RIGHT A B X Y L1 R1 L2 R2 SELECT START L3 R3. START+SELECT held for one
     second is reserved: it goes back to the console's menu.
-  - Sounds without files: `R36PlaySfx(R36_SFX_COIN)` (COIN JUMP HIT EXPLOSION POWERUP BLIP LASER).
+  - Sound effects without files: the game's own pack in one style, `R36PlaySound("jump")`, from recipes in
+    `assets/sounds.ini` (`r36 sound new` starts one). Find each sound with the kid by ear: offer three options per sound
+    on the sound board (`r36 sound board`), change what they ask, adopt the one they pick (`r36 docs sound`). For a quick prototype,
+    `R36PlaySfx(R36_SFX_COIN)` has seven built in (COIN JUMP HIT EXPLOSION POWERUP BLIP LASER).
   - High scores: `R36SaveNumber("best", score)`, `R36LoadNumber("best", 0)`.
   - Vibration: `R36Vibrate(0.3f)` (seconds) makes the console buzz: great for hits and explosions. Keep buzzes
     short. On the laptop the drawn console shakes instead (`r36 status --sim` counts them: `vibrations=`).

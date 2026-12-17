@@ -1,0 +1,6 @@
+title = "Sound Board"
+author = "R36 Studio"
+version = "1.0"
+description = "Listen to a game's sounds and pick the ones you like (r36 sound board)."
+exec = "game"
+icon = "icon.png"

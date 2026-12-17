@@ -373,6 +373,16 @@ static void PollHooks(void) {
     char *in = ReadAndRemove(path);
     if (in) ParseInputFile(in);
 
+    RunPath(path, sizeof path, "sounds.reload");   // r36 sound reload: assets/sounds.ini changed
+    char *reload = ReadAndRemove(path);
+    if (reload) R36SoundsReload();
+    RunPath(path, sizeof path, "play.request");    // r36 sound play --console: a WAV to play now
+    char *play = ReadAndRemove(path);
+    if (play) {
+        play[strcspn(play, "\n")] = 0;
+        R36PlayAudition(play);
+    }
+
     RunPath(path, sizeof path, "ecs.request");
     char *question = ReadAndRemove(path);
     if (question) {   // r36 ecs: answer into ecs.json (written whole, then renamed)
@@ -806,6 +816,7 @@ static void Shutdown(void) {
     rlUnloadRenderBatch(batch);
     R36BatchSystemClose();
     R36SfxClose();
+    R36SoundsClose();
     if (canvas.id) UnloadRenderTexture(canvas);
     if (shotTarget.id) UnloadRenderTexture(shotTarget);
     if (IsAudioDeviceReady()) CloseAudioDevice();
@@ -867,6 +878,7 @@ int R36Run(R36Game game) {
     InitAudioDevice();
     if (!IsAudioDeviceReady()) R36Log("no audio device: the game runs without sound");
     R36SfxInit();
+    R36SoundsInit();
 
     useCanvas = !(R36GetPlatform() == R36_PLATFORM_CONSOLE && canvasW == R36_SCREEN_WIDTH &&
                   canvasH == R36_SCREEN_HEIGHT);

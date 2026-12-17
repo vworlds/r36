@@ -228,6 +228,23 @@ def buttons_icon():
     save(im, 'examples/buttons')
 
 
+# --------------------------------------------------------------------------------------------------- Sound board
+def soundboard_icon():
+    im = gradient((40, 46, 72), (20, 22, 34))
+    d = ImageDraw.Draw(im)
+    # a speaker with sound waves, over three option chips (one picked, in gold)
+    d.polygon([(250, 400), (360, 400), (500, 270), (500, 690), (360, 560), (250, 560)], fill=(96, 214, 200))
+    for k, r in enumerate((90, 170, 250)):
+        d.arc([500 - r, 480 - r, 500 + r, 480 + r], -45, 45, fill=(236, 237, 241), width=34 - k * 4)
+    for k in range(3):
+        x = 232 + k * 200
+        box = [x, 760, x + 160, 880]
+        d.rounded_rectangle(box, 26, fill=(255, 200, 70) if k == 1 else (70, 76, 100),
+                            outline=(255, 236, 160) if k == 1 else None, width=8)
+        d.text((x + 80, 822), str(k + 1), font=font(90), fill=(22, 24, 34) if k == 1 else (236, 237, 241), anchor='mm')
+    save(im, 'tools/soundboard')
+
+
 # --------------------------------------------------------------------------------------------------- Terminal
 def terminal_icon():
     im = gradient((60, 64, 80), (28, 30, 40))
@@ -248,6 +265,6 @@ def terminal_icon():
 if __name__ == '__main__':
     import sys
     icons = {'stars': stars_icon, 'platformer': platformer_icon, 'slime-smash': slime_smash_icon, 'football': football_icon,
-             'buttons': buttons_icon, 'terminal': terminal_icon}
+             'buttons': buttons_icon, 'terminal': terminal_icon, 'soundboard': soundboard_icon}
     for name in sys.argv[1:] or icons:
         icons[name]()

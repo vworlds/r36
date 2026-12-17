@@ -16,7 +16,8 @@ and OpenCode both work.
 | `sdk/include/r36_2d.h` | The 2D layer's API (Phaser-like), included by `r36.h`; its guide is `docs/2d.md` |
 | `sdk/include/r36_ecs.hpp` | Flecs modules `r36::sim` (physics, contacts, events, pad) and `r36::drawing` (Sprite/Label/CameraTarget on the 2D layer), `src/ecs.cpp`; guide `docs/ecs.md`. It follows the Flecs guide in `docs/flecs/` (keep both in step) |
 | `sdk/include/r36_box2d.hpp` | Module `r36::box2d`: Box2D bodies (vphysics) in pixels from `RigidBody` + `Collider`, contacts into `r36::Contacts`, Tiled layers as chains plus per-tile collision shapes; `src/box2d.cpp`; guide `docs/box2d.md` |
-| `sdk/src/` | `r36.c` (loop, canvas, input, debug hooks, saves, stats), `skin.c` (console drawing + touch), `batch.c` (instanced 3D), `sfx.c` (synthesized sounds), `vibrate.c`, `world2d.c` (2D layer: objects, physics, tweens, camera, renderer), `tilemap.c` (Tiled JSON maps) |
+| `sdk/src/` | `r36.c` (loop, canvas, input, debug hooks, saves, stats), `skin.c` (console drawing + touch), `batch.c` (instanced 3D), `sfx.c` (built-in sounds), `synth.c` (the sound-recipe synthesizer, plain C) and `sounds.c` (a game's `assets/sounds.ini`, `R36PlaySound`), `vibrate.c`, `world2d.c` (2D layer: objects, physics, tweens, camera, renderer), `tilemap.c` (Tiled JSON maps) |
+| `sdk/sounds/`, `sdk/tools/r36sfx.c` | Sound palettes (`arcade.ini`, the starter pack `r36 sound new` copies) and the laptop side of `r36 sound` (checks, WAVs, pictures; built by the CLI in Docker into `~/.cache/r36/bin`). Guide: `docs/sound.md` |
 | `sdk/tests/` | The SDK's own tests (`r36 test sdk/tests`), built like a game's: `worlds_test.cpp` (many Flecs worlds in one program, as in games' tests). Add a test here with every SDK fix |
 | `sdk/cmake/` | `r36.cmake` (`r36_game()`), `raylib.cmake` (per-target flags), `toolchain-r36.cmake` |
 | `sdk/third_party/raylib/` | raylib 6.2 `src/`, vendored and patched: see its `PATCHES.md` |
@@ -27,9 +28,10 @@ and OpenCode both work.
 | `docker/` | `r36-sdk:1` (desktop + aarch64 cross, Debian 12 = the console's glibc 2.36), `r36-sdk-web:1` (emsdk 7.0.5) |
 | `tools/r36` | The CLI (bash). `tools/webdrive.py` drives a page in Chrome for browser tests |
 | `launcher/` | The boot menu, a normal r36 game |
+| `tools/soundboard/` | The sound board (`r36 sound board`): an r36 app that plays a game's `assets/sounds.ini` (from `R36_SOUNDS`), groups options `name.N`, follows edits, and writes the kid's picks to `picks.txt` next to it |
 | `console/` | `r36-session` (launcher ↔ game loop), `r36-run`, `r36-stop`, systemd unit for the image |
 | `template/` | What `r36 new` copies, including the game AGENTS.md; `template-ecs/` replaces its source for `r36 new --ecs` |
-| `docs/` | `getting-started.md` (setup, new games), `2d.md` (the 2D layer), `porting.md` (porting existing games), `ecs.md` (Flecs games), `box2d.md` (Box2D physics), `flecs/` (the Flecs guide: rules and patterns for every Flecs game). Shown by `r36 docs` |
+| `docs/` | `getting-started.md` (setup, new games), `2d.md` (the 2D layer), `porting.md` (porting existing games), `ecs.md` (Flecs games), `box2d.md` (Box2D physics), `sound.md` (sound recipes, palettes, the sound board), `flecs/` (the Flecs guide: rules and patterns for every Flecs game). Shown by `r36 docs` |
 | `games/stars/` | 2D demo in plain raylib |
 | `examples/` | `platformer` (Hill Hopper: the 2D layer and Flecs, with rule tests; `art/make_assets.sh` makes its sheets and Tiled map from Kenney's CC0 art in `art/kenney/`), `slime-smash` (Slime Smash: Box2D physics, Flecs and Tiled levels wider than the screen, with a per-tile collision shape and rule tests; `art/make_assets.sh` draws its pieces and writes its levels), `football` (3D batch benchmark), `buttons` (input test) |
 
@@ -69,7 +71,8 @@ the playable result is in `build/<target>/dist`.
 - Same behaviour on all three targets. Platform differences stay inside `sdk/src` behind `R36_TARGET_CONSOLE`,
   `R36_TARGET_DESKTOP` and `R36_TARGET_WEB` (set by `r36.cmake`). Games never need `#ifdef`s.
 - No blocking calls or threads in the SDK: the web build runs frames from the browser's animation callback.
-- Debug hooks are files in `$R36_RUN` (`shot.request`, `input`, `status`, `crash.log`). Keep them plain text
+- Debug hooks are files in `$R36_RUN` (`shot.request`, `input`, `status`, `crash.log`, `sounds.reload`,
+  `play.request`). Keep them plain text
   and documented in the CLI help, because agents use them over SSH.
 - Performance on the Mali GPU: few draw calls (instancing), indexed meshes, render 3D at 640x480 and upscale,
   no per-frame GPU buffer creation. Check the console's fps after changes to drawing code.

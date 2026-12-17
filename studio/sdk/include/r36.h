@@ -97,7 +97,21 @@ const char *R36ButtonName(R36Button button); // "A", "UP", "START", ...
 Vector2 R36Stick(int stick);
 
 // ---------------------------------------------------------------------------------------------------------------
-// Sound effects, made on the fly (no files needed). Each call plays the sound once.
+// The game's own sounds: recipes in assets/sounds.ini (a [palette] that gives them one style, then a [section] per
+// sound), made into sounds when the game starts. `r36 sound` plays, draws and checks them; docs: r36 docs sound.
+
+// Plays a sound from assets/sounds.ini by its [name], once. An unknown name is written to the log (once).
+void R36PlaySound(const char *name);
+// Same, with a pitch multiplier (1 = normal, 2 = one octave up), e.g. higher for each coin in a row.
+void R36PlaySoundPitch(const char *name, float pitch);
+bool R36HasSound(const char *name);
+// Loads another recipe file in place of assets/sounds.ini (loaded by itself when it exists). False on errors
+// (they are in the log); the sounds loaded before stay.
+bool R36LoadSounds(const char *path);
+
+// ---------------------------------------------------------------------------------------------------------------
+// Built-in sound effects, made on the fly (no files needed). Each call plays the sound once. For a game's own set
+// of sounds in one style, use R36PlaySound and assets/sounds.ini instead.
 
 typedef enum R36Sfx {
     R36_SFX_COIN, R36_SFX_JUMP, R36_SFX_HIT, R36_SFX_EXPLOSION, R36_SFX_POWERUP, R36_SFX_BLIP, R36_SFX_LASER,

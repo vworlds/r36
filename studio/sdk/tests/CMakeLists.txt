@@ -5,4 +5,7 @@ project(sdk_tests C CXX)
 include(${R36_SDK}/cmake/r36.cmake)
 r36_game(ECS BOX2D
   SOURCES src/main.cpp
-  TESTS worlds_test.cpp)
+  TESTS worlds_test.cpp sound_test.cpp)
+if(TARGET tests)
+  target_compile_definitions(tests PRIVATE R36_SDK_DIR="${R36_SDK_DIR}")   # sound_test reads sounds/arcade.ini
+endif()

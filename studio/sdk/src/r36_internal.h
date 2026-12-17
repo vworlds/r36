@@ -47,6 +47,12 @@ void R36SkinFrame(void);
 void R36SfxInit(void);
 void R36SfxClose(void);
 
+// sounds.c
+void R36SoundsInit(void);
+void R36SoundsReload(void);
+void R36SoundsClose(void);
+void R36PlayAudition(const char *wavPath);
+
 // batch.c
 void R36BatchSystemClose(void);
 
