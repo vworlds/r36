@@ -49,7 +49,7 @@ struct Game {
 };
 
 constexpr float kGround = 672;      // the top of the meadow in level 1
-constexpr float kOpenField = 700;   // an x with nothing around in level 1
+constexpr float kOpenField = 400;   // an x with nothing around in level 1
 
 }  // namespace
 
@@ -58,7 +58,7 @@ TEST(SlimeSmash, LevelOneHasACannonThreeSlimesAndFourBalls) {
     EXPECT_EQ(g.Lv().title, "Slime Hill");
     EXPECT_EQ(g.Lv().slimes, 3);
     EXPECT_EQ(g.Lv().balls, 4);
-    EXPECT_EQ(g.Lv().width, 2048);
+    EXPECT_EQ(g.Lv().width, 36 * 32);
     EXPECT_EQ(g.All<Cannon>().size(), 1u);
     EXPECT_GT(g.All<Piece>().size(), 8u);
     g.Steps(1);
@@ -158,8 +158,8 @@ TEST(SlimeSmash, LevelTwoHasArmoredSlimes) {
     int armor[3] = {};
     for (flecs::entity s : g.All<Slime>()) armor[s.get<Slime>().armor]++;
     EXPECT_EQ(armor[0], 2);
-    EXPECT_EQ(armor[1], 1);
-    EXPECT_EQ(armor[2], 1);
+    EXPECT_EQ(armor[1], 2);
+    EXPECT_EQ(armor[2], 0) << "knights come in later levels";
     EXPECT_EQ(g.Lv().slimes, 4);
 }
 
@@ -276,7 +276,7 @@ TEST(SlimeSmash, TheLogBridgeCollidesOnlyWhereItsLogsAre) {
     Game g;
     const R36TileLayer *layer = g.world.lookup("ground").get<r36::TileLayer>().layer;
     R36TileShape shapes[4];
-    ASSERT_EQ(R36TileShapes(layer, 54, 15, shapes, 4), 1);
+    ASSERT_EQ(R36TileShapes(layer, 31, 17, shapes, 4), 1);
     EXPECT_EQ(shapes[0].shape, R36_SHAPE_RECT);
     EXPECT_EQ(shapes[0].y, 3);
     EXPECT_EQ(shapes[0].height, 11);
@@ -284,8 +284,8 @@ TEST(SlimeSmash, TheLogBridgeCollidesOnlyWhereItsLogsAre) {
     g.Steps(60);
     float lowest = 0;
     for (flecs::entity c : g.All<Piece>())
-        if (g.Pos(c).x > 1700) lowest = std::max(lowest, g.Pos(c).y);
-    EXPECT_NEAR(lowest, 15 * 32 + 3 - 24, 1.5f) << "the bottom crate's centre, on the logs";
+        if (g.Pos(c).x > 950) lowest = std::max(lowest, g.Pos(c).y);
+    EXPECT_NEAR(lowest, 17 * 32 + 3 - 24, 1.5f) << "the bottom crate's centre, on the logs";
 }
 
 // Not a test: searches for shots that clear each level, to check new levels can be won and how many balls they

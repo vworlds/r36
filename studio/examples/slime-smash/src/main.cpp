@@ -2,6 +2,7 @@
 // Slimes hide in buildings. Knock the buildings down with the cannon so the pieces fall on them: squash every slime
 // to finish the level. Left and right look around the level, up and down aim, hold A to charge, let go to fire,
 // X looks back at the cannon (the camera also goes back by itself after each shot), B starts the level again.
+// Testing cheat: hold L1 and press R1 to skip to the next level (laptop: hold Q, press W).
 //   src/rules/  what happens (module `rules`, physics by Box2D): runs in the tests too (tests/, `r36 test`)
 //   this file   how it looks and sounds (module `looks`), the camera, and the screen it plays on
 //   art/        make_assets.sh draws the pieces and writes the levels (assets/levels/NN.tmj, Tiled maps)
@@ -300,7 +301,11 @@ void PlayUpdate(float dt) {
         R36SetText(subText, "A: try again");
         bigText->visible = subText->visible = true;
     }
-    if (level.won && R36ButtonPressed(R36_A)) {
+    if (R36ButtonDown(R36_L1) && R36ButtonPressed(R36_R1)) {   // the testing cheat: skip this level
+        levelNumber = LevelExists(level.number + 1) ? level.number + 1 : 1;
+        R36Log("cheat: skipping to level %d", levelNumber);
+        R36RestartScene();
+    } else if (level.won && R36ButtonPressed(R36_A)) {
         levelNumber = LevelExists(level.number + 1) ? level.number + 1 : 1;
         R36RestartScene();
     } else if (R36ButtonPressed(R36_B) || (level.lost && R36ButtonPressed(R36_A))) {

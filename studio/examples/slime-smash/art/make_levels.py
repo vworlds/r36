@@ -130,39 +130,40 @@ class Level:
 
 
 def level1():
-    lv = Level('Slime Hill', balls=4, width=64)
-    lv.meadow(0, 63)
+    """Plain slimes only, close to the cannon: learn to aim and shoot."""
+    lv = Level('Slime Hill', balls=4, width=36)
+    lv.meadow(0, 35)
     lv.cannon(128)
     # A two-storey hut with a slime on each floor and a crate on the roof.
-    roof = lv.hut(1400, GROUND_Y, 200, 120)
-    roof = lv.hut(1400, roof, 160, 100)
-    lv.crates(1400, roof, 1)
+    roof = lv.hut(720, GROUND_Y, 200, 120)
+    roof = lv.hut(720, roof, 160, 100)
+    lv.crates(720, roof, 1)
     # A log bridge between two stone pillars, with a crate tower and a slime on top.
-    lv.rock(51, 51, 15)
-    lv.rock(58, 58, 15)
-    lv.bridge(52, 57, 15)
-    top = lv.crates(1760, 15 * T + 3, 3)    # (the logs' top is 3 pixels into their tile)
-    lv.slime(1760, top)
+    lv.rock(29, 29, 17)
+    lv.rock(34, 34, 17)
+    lv.bridge(30, 33, 17)
+    top = lv.crates(1024, 17 * T + 3, 2)    # (the logs' top is 3 pixels into their tile)
+    lv.slime(1024, top)
     return lv
 
 
 def level2():
-    lv = Level('Helmet Hideout', balls=5, width=64)
-    lv.meadow(0, 63)
-    lv.rock(28, 31, 17)                       # a rock in the way: shots must go over it
+    """Helmets: a slime needs two hits. Two small buildings, plenty of balls."""
+    lv = Level('Helmet Hideout', balls=6, width=40)
+    lv.meadow(0, 39)
     lv.cannon(128)
     # A stone shelter with a helmet slime inside, and a wooden hut with a plain slime on its roof.
-    for x in (1240, 1360):
+    for x in (680, 800):
         lv.stone(x, lv.stone(x, GROUND_Y))
-    roof = lv.plank(1200, 1400, GROUND_Y - 96)
-    lv.slime(1300, GROUND_Y, armor=1)
-    lv.hut(1300, roof, 160, 90)
-    # A knight on a plank over two crate stacks, a plain slime hiding between them.
-    for x in (1650, 1750):
+    roof = lv.plank(640, 840, GROUND_Y - 96)
+    lv.slime(740, GROUND_Y, armor=1)
+    lv.hut(740, roof, 160, 90)
+    # A helmet slime on a plank over two crate stacks, a plain slime hiding between them.
+    for x in (1050, 1150):
         lv.crates(x, GROUND_Y, 2)
-    top = lv.plank(1610, 1790, GROUND_Y - 96)
-    lv.slime(1700, top, armor=2)
-    lv.slime(1700, GROUND_Y)
+    top = lv.plank(1010, 1190, GROUND_Y - 96)
+    lv.slime(1100, top, armor=1)
+    lv.slime(1100, GROUND_Y)
     return lv
 
 
