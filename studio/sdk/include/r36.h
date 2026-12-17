@@ -114,6 +114,38 @@ int R36MeasureHint(const char *text, int size);                                /
 void R36DrawButtonGlyph(R36Button button, float x, float y, int textSize);     // one glyph (x, y: its top-left)
 int R36ButtonGlyphWidth(R36Button button, int textSize);
 int R36TextSize(int size);   // the size DrawText really uses for `size` (rounded to a multiple of 8)
+
+// ---------------------------------------------------------------------------------------------------------------
+// The on-screen keyboard: for names, passwords, anything typed. One call opens it where you want it (x, y: its
+// top-left on the 1024x768 screen; R36KeyboardWidth/Height to place it). While it is open the SDK draws it on top
+// of everything and it takes the buttons: the game's R36ButtonPressed sees nothing, so the game keeps updating
+// and drawing behind it without reacting. Check R36KeyboardResult() each frame:
+//   static char name[32] = "";
+//   if (R36ButtonPressed(R36_A)) R36KeyboardOpen(name, sizeof name, 320, 200, 0);
+//   if (R36KeyboardResult() == R36_KEYBOARD_DONE) StartGame(name);   // DONE/CANCELLED are reported once
+// The player moves over the keys with the d-pad or stick and types with A; B deletes, X is shift (twice: caps),
+// Y is space, L1/R1 switch to symbols, the right stick moves the text cursor (typing and B work there), START is OK,
+// SELECT cancels (the text stays as it was).
+
+typedef enum R36KeyboardState {
+    R36_KEYBOARD_CLOSED,      // not open (and nothing new to report)
+    R36_KEYBOARD_OPEN,        // the player is typing
+    R36_KEYBOARD_DONE,        // OK: the text is in the buffer
+    R36_KEYBOARD_CANCELLED,   // cancelled: the buffer is unchanged
+} R36KeyboardState;
+
+enum {
+    R36_KEYBOARD_PASSWORD = 1,   // shows * (the last letter typed shows for a moment; L3/R3 shows it all)
+    R36_KEYBOARD_NO_HINTS = 2,   // no button hints under the keys (smaller)
+    R36_KEYBOARD_SHOWN = 4,      // (internal: a password shown)
+};
+
+void R36KeyboardOpen(char *text, int capacity, float x, float y, int flags);   // text: the start and the result
+R36KeyboardState R36KeyboardResult(void);
+bool R36KeyboardIsOpen(void);
+int R36KeyboardWidth(void);    // its size, to place it (the height depends on the flags it was last opened with)
+int R36KeyboardHeight(void);
+
 int R36FitText(const char *text, int size, int maxWidth);   // the largest size up to `size` at which it fits
 
 // ---------------------------------------------------------------------------------------------------------------

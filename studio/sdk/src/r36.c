@@ -38,6 +38,7 @@ static volatile sig_atomic_t quitRequested NATIVE_ONLY;
 static long frames;
 
 static bool down[R36_BUTTON_COUNT], prevDown[R36_BUTTON_COUNT];
+static bool keyboardHasInput;   // the on-screen keyboard is open: the game sees no buttons
 static Vector2 sticks[2];
 static double comboStart = -1;
 
@@ -181,10 +182,10 @@ NATIVE_ONLY static int ButtonFromName(const char *name) {
     return -1;
 }
 
-bool R36ButtonDown(R36Button b) { return b >= 0 && b < R36_BUTTON_COUNT && down[b]; }
-bool R36ButtonPressed(R36Button b) { return b >= 0 && b < R36_BUTTON_COUNT && down[b] && !prevDown[b]; }
-bool R36ButtonReleased(R36Button b) { return b >= 0 && b < R36_BUTTON_COUNT && !down[b] && prevDown[b]; }
-Vector2 R36Stick(int stick) { return sticks[stick == 1 ? 1 : 0]; }
+bool R36ButtonDown(R36Button b) { return !keyboardHasInput && b >= 0 && b < R36_BUTTON_COUNT && down[b]; }
+bool R36ButtonPressed(R36Button b) { return !keyboardHasInput && b >= 0 && b < R36_BUTTON_COUNT && down[b] && !prevDown[b]; }
+bool R36ButtonReleased(R36Button b) { return !keyboardHasInput && b >= 0 && b < R36_BUTTON_COUNT && !down[b] && prevDown[b]; }
+Vector2 R36Stick(int stick) { return keyboardHasInput ? (Vector2){0, 0} : sticks[stick == 1 ? 1 : 0]; }
 
 // ---------------------------------------------------------------------------------------------------------------
 // Input
@@ -584,6 +585,7 @@ static void DrawHud(Rectangle screen) {
         rlScalef(screen.width / R36_SCREEN_WIDTH, screen.height / R36_SCREEN_HEIGHT, 1);
     }
     if (G.drawHud) G.drawHud();
+    R36InternalKeyboardDraw();
     if (comboStart >= 0) {
         float t = (float)fmin((GetTime() - comboStart) / 1.0, 1.0);
         DrawRectangle(312, 20, 400, 56, Fade(BLACK, 0.75f));
@@ -628,6 +630,7 @@ static void Frame(void) {
     if (dt > 0.1f) dt = 0.1f;
 
     UpdateInput();
+    keyboardHasInput = R36InternalKeyboardUpdate(down, prevDown, sticks[0], sticks[1], dt);
 #if !defined(R36_TARGET_WEB)
     if (frames % 10 == 0) PollHooks();
     if (IsKeyPressed(KEY_F12)) {

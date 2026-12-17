@@ -49,6 +49,9 @@ keep it well organised (small parts, one job each, tuning values in one place).
     long lines fit, or use `R36FitText(text, size, maxWidth)`. Show buttons as their official glyphs, never as letters
     or keyboard keys: `R36DrawHint("{A} jump   {LEFT}{RIGHT} move   {START} pause", x, y, 16, WHITE)`
     (`{A} {B} {X} {Y} {UP} {DOWN} {LEFT} {RIGHT} {DPAD} {L1} {R1} {L2} {R2} {START} {SELECT}`).
+  - Typing (names, passwords, messages): the built-in on-screen keyboard, `R36KeyboardOpen(buffer, size, x, y, 0)`,
+    then `R36KeyboardResult()` each frame (`R36_KEYBOARD_DONE` / `R36_KEYBOARD_CANCELLED`). The SDK draws it on top
+    and it takes the buttons while open. Never build your own.
   - Sound effects without files: the game's own pack in one style, `R36PlaySound("jump")`, from recipes in
     `assets/sounds.ini` (`r36 sound new` starts one). Find each sound with the kid by ear: offer three options per sound
     on the sound board (`r36 sound board`), change what they ask, adopt the one they pick (`r36 docs sound`). For a quick prototype,

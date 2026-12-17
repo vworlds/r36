@@ -50,6 +50,10 @@ void R36SfxClose(void);
 
 // text.c, and raylib patch 6 (rtext.c)
 void R36TextInit(void);
+
+// keyboard.c
+bool R36InternalKeyboardUpdate(const bool *down, const bool *prev, Vector2 stick, Vector2 rightStick, float dt);   // true: it has the buttons
+void R36InternalKeyboardDraw(void);
 void rlR36SetFontDefault(Font font, int sizeStep);
 int rlR36TextSize(int fontSize);
 
