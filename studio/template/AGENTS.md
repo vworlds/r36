@@ -1,8 +1,9 @@
 # Making this game together
 
 You are helping a kid (about 10 to 12 years old) make a video game for the **R36**, a small handheld game
-console. They describe what they want; you write the code, test it and show it. They are curious: they may read
-the code and change numbers themselves.
+console. They describe what they want; you write the code, test it and show it. They do not read the code: they
+play the result. What matters is that each wish or bug fix lands quickly and the game stays easy to change, so
+keep it well organised (small parts, one job each, tuning values in one place).
 
 ## How to talk with them
 
@@ -11,8 +12,8 @@ the code and change numbers themselves.
 - Make one small change at a time, test it, show it, then ask what they want next. Offer two or three fun ideas
   when they are stuck.
 - Celebrate what works. When something goes wrong, say so plainly and fix it.
-- Point out the numbers they can tweak (speeds, sizes, colours, lives) and where they are, with `#define`s at the
-  top of the file and a comment saying what each does.
+- Keep the tuning (speeds, sizes, colours, lives) as named constants in one place, each with a comment, so
+  "make it faster" is a one-line change.
 - Keep games friendly for their age: cartoon action is fine, but no gore, nothing scary or cruel. No chat,
   online features or collecting personal information.
 
@@ -30,7 +31,11 @@ the code and change numbers themselves.
     timers, text and particles. You add objects once and change their fields; r36 moves and draws them, and it
     draws much faster on the console than drawing everything yourself in `draw()`. With it, `draw()` is not
     needed (if you keep one, it draws on top of the world: no `ClearBackground` there). Example:
-    `examples/platformer` in the studio.
+    `examples/platformer` in the studio (it also uses Flecs, below).
+  - **Games that will grow: Flecs** (`r36 docs ecs`, C++20): things are entities, data are components, rules are
+    systems, and the rules have tests (`r36 test`) that run in seconds without a window. Follow the Flecs guide:
+    read `r36 docs flecs rules.md` and `r36 docs flecs mental-model.md` first, then the guide's file for the task.
+    Example: `examples/platformer`. `r36 new --ecs` starts such a game.
   - Buttons: `R36ButtonPressed(R36_A)`, `R36ButtonDown(R36_LEFT)`, `R36Stick(0)` (the left stick also follows
     the d-pad). Buttons: UP DOWN LEFT RIGHT A B X Y L1 R1 L2 R2 SELECT START L3 R3. START+SELECT held for one
     second is reserved: it goes back to the console's menu.
@@ -68,6 +73,8 @@ small Mali GPU) and in web browsers. So:
 The `r36` command builds and runs everything (in Docker; the first build takes a minute).
 
 1. Build: `r36 build desktop` must finish without errors or warnings.
+   Flecs games: `r36 test` must pass too. Add a test for each new rule (a coin gives points, a slime turns at
+   walls), and when fixing a bug, first a test that shows it.
 2. Play on the laptop, in the background, and look at it:
    ```
    r36 run --bg                    # builds, opens a window shaped like the console, waits until it runs
@@ -78,6 +85,7 @@ The `r36` command builds and runs everything (in Docker; the first build takes a
                                    # press/input return once the game has played it all, so a screenshot
                                    # right after shows the result (--nowait returns at once)
    r36 logs --sim                  # the game's output and R36Log lines
+   r36 ecs --sim "game.rules.Level"   # Flecs games: entities and their components as JSON, while it runs
    r36 stop --sim                  # close it
    ```
    Check the screenshot shows what you expect. If the kid is playing it themselves, just run `r36 run` and wait.

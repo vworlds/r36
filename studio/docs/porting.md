@@ -26,12 +26,15 @@ assumes nothing else: read it from top to bottom before writing code.
   console), the R36 (aarch64) and the web (Emscripten/WebGL 2, phones too).
 - **The `r36` command** (on the PATH; `r36 help`) does everything in Docker: `build`, `run`, `push`, `web`,
   `shot`, `press`, `logs`, `status`. The studio itself is at the path `r36 docs` prints; its examples are worth
-  reading: `examples/platformer` (2D layer), `games/stars` (a complete small 2D game in plain raylib) and
+  reading: `examples/platformer` (Hill Hopper: the 2D layer and Flecs, with tests), `games/stars` (a complete small 2D game in plain raylib) and
   `examples/buttons`.
 - **Phaser games**: the r36 2D layer (`r36 docs 2d`) has the same concepts (scenes, sprite sheets, animations,
   Arcade physics, colliders, Tiled maps, camera follow, tweens, timers, particles) and a Phaser-to-r36 table.
   Use it for any 2D game: it is also the fast way to draw on the console. Games with their own engine (their own
   physics and entities) can use it just to draw: see "Just the renderer" there.
+- **Games with entities and systems, or games that will keep growing**: port them to Flecs (`r36 docs ecs`):
+  the game's rules become a module with tests (`r36 test`), and r36's modules give physics, contacts and
+  drawing. Follow the Flecs guide (`r36 docs flecs`, start with `rules.md`), as `examples/platformer` does.
 
 Check the setup first: `r36 docs` must work, and `r36 status` must answer (otherwise the console is off or not on
 the network: you can still port and test on the laptop, and push later).

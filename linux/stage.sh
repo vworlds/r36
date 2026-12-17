@@ -4,7 +4,8 @@
 #   DEV_HASH='$y$...' SSH_PUBLIC_KEY=~/.ssh/id_ed25519.pub ./stage.sh
 #
 # DEV_HASH: password hash for the `dev` user (sudo), e.g. from `mkpasswd -m yescrypt`. SSH_PUBLIC_KEY: the key
-# allowed to log in as `dev` over SSH (passwords are off for SSH). See README.md.
+# allowed to log in as `dev` over SSH (passwords are off for SSH). BOOT_LOGO (optional): the boot picture, a
+# 1024x768 24-bit BMP made by ./boot-logo.sh (kept outside the repository). See README.md.
 set -euo pipefail
 cd -- "$(dirname -- "$0")"
 umask 077
@@ -210,6 +211,11 @@ for f in KERNEL rk3326-evb-lp3-v12-linux.dtb boot.ini; do
   cp "$B/$f" "$BUILD/image-boot/"
 done
 cp "$B"/*.bmp "$BUILD/image-boot/"
+if [[ -n ${BOOT_LOGO:-} ]]; then   # our boot picture instead of the vendor's
+  [[ $(stat -c %s "$BOOT_LOGO") == 2359350 ]] || { echo "BOOT_LOGO must be a 1024x768 24-bit BMP (./boot-logo.sh)" >&2; exit 1; }
+  cp "$BOOT_LOGO" "$BUILD/image-boot/logo.bmp"
+  cp "$BOOT_LOGO" "$BUILD/image-boot/logo_kernel.bmp"
+fi
 mkdir -p "$BUILD/image-boot/extlinux"
 fat_id=$(openssl rand -hex 4 | tr '[:lower:]' '[:upper:]')
 data_id=$(cat /proc/sys/kernel/random/uuid)

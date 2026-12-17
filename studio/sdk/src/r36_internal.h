@@ -4,6 +4,14 @@
 
 #include "r36.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+// r36.c: `r36 ecs` asks a question by writing $R36_RUN/ecs.request; this function (set by the ECS module)
+// answers it with a malloc'd string, written to ecs.json.
+void R36InternalSetQueryHook(char *(*answer)(const char *request));
+
 // skin.c: the console drawn around the game screen (laptop and browser), also used as touch controls.
 // The window size with the skin: portrait, like the console (it can be resized).
 #define R36_SKIN_WINDOW_W 680
@@ -17,8 +25,11 @@ void R36SkinDrawHelp(void);                      // keyboard help line
 // r36.c
 bool R36InternalSkinEnabled(void);
 bool R36InternalPixelArt(void);
+int R36InternalTraceLevel(void);   // raylib's log level as r36 set it
 
 // world2d.c: the 2D layer, run by R36Run every frame (after the game's update; drawn before the game's draw)
+void R36World2DBeginFrame(void);   // starts a pending scene
+long R36InternalWorldGeneration(void);   // changes when a scene start removed every object
 void R36World2DUpdate(float dt);
 void R36World2DDraw(void);
 bool R36World2DActive(void);
@@ -38,5 +49,9 @@ void R36SfxClose(void);
 
 // batch.c
 void R36BatchSystemClose(void);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

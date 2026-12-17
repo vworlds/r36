@@ -765,6 +765,7 @@ RLAPI void rlUnloadTexture(unsigned int id);                              // Unl
 RLAPI void rlGenTextureMipmaps(unsigned int id, int width, int height, int format, int *mipmaps); // Generate mipmap data for selected texture
 RLAPI void *rlReadTexturePixels(unsigned int id, int width, int height, int format); // Read texture pixel data
 RLAPI unsigned char *rlReadScreenPixels(int width, int height);           // Read screen pixel data (color buffer)
+RLAPI unsigned char *rlR36ReadPixelsRGBA(int width, int height);        // R36 PATCH: bound framebuffer, RGBA with alpha, bottom row first
 
 // Framebuffer management (fbo)
 RLAPI unsigned int rlLoadFramebuffer(void);                               // Load an empty framebuffer
@@ -3795,6 +3796,19 @@ void rlResizeFramebuffer(int width, int height)
 }
 
 // Read screen pixel data (color buffer)
+// R36 PATCH: reads the bound framebuffer (e.g. a render texture between BeginTextureMode/EndTextureMode) as RGBA,
+// keeping alpha, rows bottom first (OpenGL order), without creating a framebuffer per read like
+// rlReadTexturePixels() does on GLES.
+unsigned char *rlR36ReadPixelsRGBA(int width, int height)
+{
+    unsigned char *data = (unsigned char *)RL_CALLOC(width*height*4, sizeof(unsigned char));
+#if defined(GRAPHICS_API_OPENGL_33) || defined(GRAPHICS_API_OPENGL_ES2) || defined(GRAPHICS_API_OPENGL_ES3)
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, data);
+#endif
+    return data;
+}
+
 unsigned char *rlReadScreenPixels(int width, int height)
 {
     unsigned char *imgData = (unsigned char *)RL_CALLOC(width*height*4, sizeof(unsigned char));

@@ -19,6 +19,11 @@ Upstream: https://github.com/raysan5/raylib tag 6.2 (commit in VERSION). Only `s
    file (`r36 status`), because on the console flushes are the expensive part (see the r36 library's
    performance notes).
 
+5. `src/rlgl.h`, `rlR36ReadPixelsRGBA()` (new): reads the bound framebuffer with glReadPixels, keeping alpha. The 2D
+   layer reads each freshly painted 256x256 scenery piece with it to find its empty and solid parts, while the
+   piece's render texture is still bound. raylib's `rlReadTexturePixels()` creates and deletes a framebuffer for
+   every read on GLES (the console), and `rlReadScreenPixels()` forces alpha to 255.
+
 Build-time options (not patches), set by `sdk/cmake/raylib.cmake` for the R36:
 - `EGL_NO_GETPLATFORMDISPLAY_AVAILABLE`: the Mali r13p0 driver has no `eglGetPlatformDisplay`.
 - `SUPPORT_DRM_CACHE`: asynchronous page flips. The default path calls drmModeSetCrtc every frame and halves fps.

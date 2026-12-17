@@ -22,6 +22,12 @@ CARD=/media/$USER/EMUELEC ./prepare.sh      # once: copies the card's files to b
 DEV_HASH=$(mkpasswd -m yescrypt) SSH_PUBLIC_KEY=~/.ssh/id_ed25519.pub ./stage.sh
 ```
 
+The boot picture (shown by U-Boot and the kernel while the console starts) can be any picture of yours:
+`./boot-logo.sh picture.jpg out/boot-logo.bmp` makes it (1024x768, a portrait picture gets blurred sides), then
+`BOOT_LOGO=out/boot-logo.bmp` on the `stage.sh` line uses it. To change it on a running console without a new
+card: `./boot-logo.sh picture.jpg --console < password-file` (it remounts the boot partition with sudo).
+Personal pictures stay outside the repository (`out/` is not in git).
+
 `stage.sh` writes `out/r36-native-dev.img.gz` (about 270 MB) and `out/SHA256SUMS`. Write it to a card (all of
 the card's data is replaced):
 

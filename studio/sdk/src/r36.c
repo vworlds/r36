@@ -126,15 +126,18 @@ bool R36InternalPixelArt(void) { return G.pixelArt; }
 // itself (its timer queries return nonsense), and the wait for a free screen buffer lands in whichever GL
 // call comes first, so on the console drawMs includes that wait: `r36 bench` runs without vsync for real costs.
 
-static double statUpdate, statDraw;
+static double statUpdate, statDraw, statStart = -1;
 static int statFrames;
 static R36Stats stats;
 
 static void AddStats(double update, double draw) {
     statUpdate += update;
     statDraw += draw;
+    if (statStart < 0) statStart = GetTime();
     if (++statFrames < 60) return;
-    stats.fps = (float)GetFPS();
+    double now = GetTime();   // the frames of the last 60 really took this long (GetFPS() is a running average)
+    stats.fps = now > statStart ? (float)(statFrames / (now - statStart)) : 0;
+    statStart = now;
     stats.updateMs = (float)(statUpdate / statFrames * 1000);
     stats.drawMs = (float)(statDraw / statFrames * 1000);
     R36World2DStats(&stats.screens, &stats.objects);
@@ -145,6 +148,8 @@ static void AddStats(double update, double draw) {
 }
 
 R36Stats R36GetStats(void) { return stats; }
+static int traceLevel = LOG_INFO;
+int R36InternalTraceLevel(void) { return traceLevel; }
 int R36CanvasHeight(void) { return canvasH; }
 long R36FrameCount(void) { return frames; }
 bool R36InternalSkinEnabled(void) { return skin; }
@@ -193,6 +198,10 @@ static Vector2 ClampLength(Vector2 v) {
 
 #if !defined(R36_TARGET_WEB)
 static void RunPath(char *out, size_t size, const char *name);
+static char *(*queryHook)(const char *request);
+void R36InternalSetQueryHook(char *(*answer)(const char *request)) { queryHook = answer; }
+#else
+void R36InternalSetQueryHook(char *(*answer)(const char *request)) { (void)answer; }   // browsers: no debug hooks
 #endif
 
 static void UpdateInjected(void) {
@@ -327,6 +336,10 @@ static char *ReadAndRemove(const char *path) {
     return buf;
 }
 
+#if defined(R36_TARGET_DESKTOP)
+static void MeasureWindowOffset(void);
+#endif
+
 static void PollHooks(void) {
     char path[320];
     RunPath(path, sizeof path, "shot.request");
@@ -360,13 +373,34 @@ static void PollHooks(void) {
     char *in = ReadAndRemove(path);
     if (in) ParseInputFile(in);
 
+    RunPath(path, sizeof path, "ecs.request");
+    char *question = ReadAndRemove(path);
+    if (question) {   // r36 ecs: answer into ecs.json (written whole, then renamed)
+        question[strcspn(question, "\n")] = 0;
+        char *answer = queryHook ? queryHook(question) : NULL;
+        char tmp[340], out[320];
+        RunPath(out, sizeof out, "ecs.json");
+        snprintf(tmp, sizeof tmp, "%s.tmp", out);
+        FILE *f = fopen(tmp, "w");
+        if (f) {
+            fputs(answer ? answer : "{\"error\": \"this game has no Flecs world (r36_ecs.hpp)\"}", f);
+            fputc('\n', f);
+            fclose(f);
+            rename(tmp, out);
+        }
+        free(answer);
+    }
+
     if (frames % 60 == 0) {
+#if defined(R36_TARGET_DESKTOP)
+        if (skin && frames == 60) MeasureWindowOffset();
+#endif
         RunPath(path, sizeof path, "status");
         FILE *f = fopen(path, "w");
         if (f) {
             fprintf(f, "title=%s\nframe=%ld\nfps=%d\ncanvas=%dx%d\npid=%d\nvibrations=%ld\nflushes=%d\ndrawcalls=%d\n"
                        "update_ms=%.2f\ndraw_ms=%.2f\nscreens=%.2f\nobjects=%d\n",
-                    G.title ? G.title : "", frames, GetFPS(), canvasW, canvasH, (int)getpid(),
+                    G.title ? G.title : "", frames, (int)(stats.fps + 0.5f), canvasW, canvasH, (int)getpid(),
                     R36InternalVibrationCount(), flushesPerFrameAll, drawCallsPerFrameAll, stats.updateMs, stats.drawMs,
                     stats.screens, stats.objects);
             fclose(f);
@@ -595,6 +629,7 @@ static void Frame(void) {
     if (skin && IsWindowResized()) R36SkinLayout(GetScreenWidth(), GetScreenHeight());
 
     double tUpdate = GetTime();
+    R36World2DBeginFrame();   // a scene started last frame (or in init) is created before update runs
     if (G.update) G.update(dt);
     R36World2DUpdate(dt);
     double tDraw = GetTime();
@@ -681,8 +716,89 @@ static void ReadPadMap(void) {
     }
 }
 
+#if defined(R36_TARGET_DESKTOP)
+// The laptop window opens where it was last (~/.config/r36/window: x y width height), unless that place is on no
+// connected monitor any more (an external screen unplugged): then it opens where the desktop puts it.
+static int asked[2], offset[2];          // where we put it, and how far the desktop moved it (its title bar)
+static bool measureOffset;
+
+static bool WindowFile(char *path, size_t size) {
+    const char *config = getenv("XDG_CONFIG_HOME"), *home = getenv("HOME");
+    char dir[256];
+    if (config && *config) snprintf(dir, sizeof dir, "%s/r36", config);
+    else if (home && *home) snprintf(dir, sizeof dir, "%s/.config/r36", home);
+    else return false;
+    if (strstr(dir, "/.config/r36")) {   // make ~/.config first if it is missing
+        char parent[256];
+        snprintf(parent, sizeof parent, "%.*s", (int)(strstr(dir, "/r36") - dir), dir);
+        mkdir(parent, 0755);
+    }
+    mkdir(dir, 0755);
+    snprintf(path, size, "%s/window", dir);
+    return true;
+}
+
+static void RestoreWindowPlace(void) {
+    char path[300];
+    if (!WindowFile(path, sizeof path)) return;
+    FILE *f = fopen(path, "r");
+    if (!f) return;
+    int x, y, w, h;
+    int n = fscanf(f, "%d %d %d %d", &x, &y, &w, &h);
+    fclose(f);
+    if (n != 4 || w < 100 || h < 100) return;
+    // the middle of the title bar must be on a monitor, so the window can always be grabbed and moved
+    int px = x + w / 2, py = y + 10;
+    for (int m = 0; m < GetMonitorCount(); m++) {
+        Vector2 at = GetMonitorPosition(m);
+        int mw = GetMonitorWidth(m), mh = GetMonitorHeight(m);
+        if (px < at.x || py < at.y || px >= at.x + mw || py >= at.y + mh) continue;
+        if (w > mw) { h = h * mw / w; w = mw; }   // not bigger than that monitor
+        if (h > mh) { w = w * mh / h; h = mh; }
+        SetWindowSize(w, h);
+        SetWindowPosition(x, y);
+        asked[0] = x;
+        asked[1] = y;
+        measureOffset = true;
+        return;
+    }
+}
+
+// A second after a restore the window is where we asked, plus the desktop's decorations: remember how much, so
+// the saved place does not creep down a little at every launch.
+static void MeasureWindowOffset(void) {
+    if (!measureOffset) return;
+    measureOffset = false;
+    Vector2 at = GetWindowPosition();
+    int dx = (int)at.x - asked[0], dy = (int)at.y - asked[1];
+    if (abs(dx) < 64 && abs(dy) < 64) {
+        offset[0] = dx;
+        offset[1] = dy;
+    }
+}
+
+// Saved only when the game quits normally (window closed, r36 stop): after a crash the last good place stays.
+static void SaveWindowPlace(void) {
+    if (IsWindowMinimized() || IsWindowFullscreen()) return;
+    MeasureWindowOffset();
+    Vector2 at = GetWindowPosition();
+    int now[4] = {(int)at.x - offset[0], (int)at.y - offset[1], GetScreenWidth(), GetScreenHeight()};
+    char path[300], tmp[310];
+    if (!WindowFile(path, sizeof path)) return;
+    snprintf(tmp, sizeof tmp, "%s.%d", path, (int)getpid());
+    FILE *f = fopen(tmp, "w");
+    if (!f) return;
+    fprintf(f, "%d %d %d %d\n", now[0], now[1], now[2], now[3]);
+    fclose(f);
+    rename(tmp, path);
+}
+#endif
+
 #if !defined(R36_TARGET_WEB)
 static void Shutdown(void) {
+#if defined(R36_TARGET_DESKTOP)
+    if (skin) SaveWindowPlace();
+#endif
     if (G.close) G.close();
     R36VibrateClose();
     rlDrawRenderBatchActive();
@@ -706,7 +822,8 @@ int R36Run(R36Game game) {
     const char *title = G.title ? G.title : "R36 game";
 
     const char *level = getenv("R36_LOG");
-    SetTraceLogLevel(level && strcmp(level, "warning") == 0 ? LOG_WARNING : LOG_INFO);
+    traceLevel = level && strcmp(level, "warning") == 0 ? LOG_WARNING : LOG_INFO;
+    SetTraceLogLevel(traceLevel);
     showFps = EnvFlag("R36_SHOW_FPS", false);
     ReadPadMap();
 
@@ -737,6 +854,7 @@ int R36Run(R36Game game) {
     InitWindow(winW, winH, title);
 #if !defined(R36_TARGET_CONSOLE) && !defined(R36_TARGET_WEB)
     SetTargetFPS(60);
+    if (skin) RestoreWindowPlace();
 #endif
     SetExitKey(KEY_NULL);
     // raylib's default 3D range (0.05 to 4000) wastes depth precision: far surfaces flicker (z-fighting).

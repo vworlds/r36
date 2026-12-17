@@ -32,8 +32,11 @@ Playing
 
 Building
   r36 build <desktop|r36|web> [game]   build only (the result goes to <game>/build/<target>/dist)
-  r36 new <folder> [title] [--cpp]   start a new game from the template (--cpp: C++ instead of C;
-                              the author comes from R36_AUTHOR or git's user.name)
+  r36 new <folder> [title] [--cpp | --ecs]   start a new game from the template (--cpp: C++ instead of C;
+                              --ecs: a Flecs game with rules, looks and tests; the author comes from
+                              R36_AUTHOR or git's user.name)
+  r36 test [game] [-- gtest options]   build and run a Flecs game's GoogleTest suite (no window needed),
+                              e.g. r36 test -- --gtest_filter=*coin*
   r36 clean [game]            delete the build folders
 
 Debugging (add --sim to talk to the game running on the laptop instead of the console)
@@ -43,14 +46,16 @@ Debugging (add --sim to talk to the game running on the laptop instead of the co
                               "stick right 1 0 0.8" (stick left|right, x y from -1 to 1, seconds)
   r36 logs [--sim] [-f] [game]   show the log of the running (or named) game
   r36 addr2line <desktop|r36> [offsets]    function and line of a crash (no offsets: the last crash.log; in the game folder)
+  r36 ecs [--sim] "<query>"   a Flecs game's entities as JSON while it runs: "game.rules.Score",
+                              "r36.sim.Position, game.rules.Star", or "entity Blob"
   r36 status [--sim]          what is running, fps, and where the time goes (update/draw ms, screens drawn)
   r36 bench [game] [--seconds N] ["press a 0.2" ...]   how fast the game really is on the console: runs it
                               without vsync and prints fps and ms per frame (input lines get past a title)
   r36 stop [--sim]            stop the game (on the console: back to the launcher)
 
 Reference
-  r36 docs [start|api|2d|game|porting]   guides: setup and new games, the API, the 2D layer (Phaser-like),
-                              making a game, porting a game
+  r36 docs [start|api|2d|game|porting|ecs|flecs]   guides: setup and new games, the API, the 2D layer
+                              (Phaser-like), making a game, porting a game, Flecs games, the Flecs guide
 
 Setup
   r36 setup                   put r36 on the PATH (~/.local/bin) and build the Docker images
@@ -191,6 +196,33 @@ cmd_status() {
     run_dir_cmd "$sim" 'echo "running: $(cat $RUN/current 2>/dev/null || echo "launcher or nothing")"; cat $RUN/status 2>/dev/null; true'
 }
 
+# r36 test [game] [-- gtest options]: builds the game's TESTS (r36_game) for the laptop and runs them, headless.
+cmd_test() {
+    local dir
+    if [[ -n "${1:-}" && "${1:0:1}" != "-" ]]; then dir=$(game_dir "$1"); shift; else dir=$(game_dir .); fi
+    [[ "${1:-}" == "--" ]] && shift
+    local opts; opts=$(printf ' %q' "$@")   # GoogleTest options, e.g. --gtest_filter=*coin*
+    ensure_image "$IMAGE" Dockerfile
+    docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -e R36_GAME_DIR="$dir" \
+        -v "$SDK:$SDK:ro" -v "$dir:$dir" -w "$dir" "$IMAGE" \
+        sh -c "cmake -S . -B build/test -G Ninja -DR36_SDK=$SDK -DR36_TARGET=desktop -DR36_TESTS=ON \
+                 > build-test.cmake.log 2>&1 || { cat build-test.cmake.log; exit 1; }; rm -f build-test.cmake.log
+               cmake --build build/test --target tests || exit 1
+               ./build/test/tests$opts" \
+        || die "tests failed (see above)"
+}
+
+# r36 ecs [--sim] "<query>" | "entity <name>": the running game's Flecs entities as JSON.
+cmd_ecs() {
+    local sim=0
+    [[ "${1:-}" == "--sim" ]] && { sim=1; shift; }
+    [[ $# -ge 1 ]] || die 'usage: r36 ecs [--sim] "Position, Enemy"   or   r36 ecs [--sim] "entity hero"'
+    local q=${*//\'/}
+    run_dir_cmd "$sim" "rm -f \$RUN/ecs.json; printf '%s\\n' '$q' > \$RUN/ecs.request.tmp && mv \$RUN/ecs.request.tmp \$RUN/ecs.request
+        for i in \$(seq 50); do [ -f \$RUN/ecs.json ] && { cat \$RUN/ecs.json; exit 0; }; sleep 0.1; done
+        echo 'r36: no answer (is a game running?)' >&2; exit 1"
+}
+
 cmd_web() {
     local dir
     dir=$(game_dir "${1:-.}")
@@ -317,17 +349,28 @@ cmd_launcher() {
 }
 
 cmd_new() {
-    local cpp=0 args=()
-    for a in "$@"; do if [[ "$a" == "--cpp" ]]; then cpp=1; else args+=("$a"); fi; done
-    [[ ${#args[@]} -ge 1 ]] || die "usage: r36 new <folder> [title] [--cpp]"
+    local cpp=0 ecs=0 args=()
+    for a in "$@"; do
+        case "$a" in --cpp) cpp=1 ;; --ecs) ecs=1 ;; *) args+=("$a") ;; esac
+    done
+    [[ ${#args[@]} -ge 1 ]] || die "usage: r36 new <folder> [title] [--cpp | --ecs]"
     local dir=${args[0]} title=${args[1]:-$(basename "${args[0]}")}
     [[ -e "$dir" ]] && die "$dir already exists"
     cp -r "$STUDIO/template" "$dir"
+    if [[ $ecs == 1 ]]; then   # the Flecs starter: rules, looks and tests in C++
+        rm "$dir/src/main.c"
+        cp -r "$STUDIO/template-ecs/." "$dir/"
+        mv "$dir/src/main.cpp" "$dir/src/main.c.tmp"
+    fi
     sed -i "s/^title = .*/title = \"$title\"/" "$dir/game.toml"
-    sed -i "s/@TITLE@/$title/g" "$dir/src/main.c"
+    if [[ $ecs == 1 ]]; then
+        sed "s/@TITLE@/$title/g" "$dir/src/main.c.tmp" > "$dir/src/main.cpp" && rm "$dir/src/main.c.tmp"
+    else
+        sed -i "s/@TITLE@/$title/g" "$dir/src/main.c"
+    fi
     local author=${R36_AUTHOR:-$(git config user.name 2>/dev/null || true)}
     sed -i "s/@AUTHOR@/${author:-Me}/" "$dir/game.toml"
-    if [[ $cpp == 1 ]]; then
+    if [[ $cpp == 1 && $ecs == 0 ]]; then
         mv "$dir/src/main.c" "$dir/src/main.cpp"
         sed -i 's|src/main.c|src/main.cpp|' "$dir/CMakeLists.txt"
         # C compound literals -> C++ braces, (void) -> ()
@@ -408,6 +451,15 @@ cmd_docs() {
         2d) cat "$STUDIO/docs/2d.md"; echo; echo "---------------- r36_2d.h"; cat "$SDK/include/r36_2d.h" ;;
         game) cat "$STUDIO/template/AGENTS.md" ;;
         porting) cat "$STUDIO/docs/porting.md" ;;
+        ecs) cat "$STUDIO/docs/ecs.md"; echo; echo "---------------- r36_ecs.hpp"; cat "$SDK/include/r36_ecs.hpp" ;;
+        flecs)
+            if [[ -z "${2:-}" ]]; then
+                cat "$STUDIO/docs/flecs/README.md"
+                echo; echo "(Open a file with: r36 docs flecs rules.md, r36 docs flecs systems/pipeline.md, ...)"
+            else
+                [[ -f "$STUDIO/docs/flecs/$2" ]] || die "no file $2 in the Flecs guide (r36 docs flecs lists them)"
+                cat "$STUDIO/docs/flecs/$2"
+            fi ;;
         "")
             echo "R36 Studio is at $STUDIO"
             echo
@@ -417,10 +469,13 @@ cmd_docs() {
             echo "                     tweens, particles (the fast way to draw 2D on the console)"
             echo "  r36 docs game      how to make, test and push a game (the AGENTS.md every game gets)"
             echo "  r36 docs porting   how to port an existing game (e.g. TypeScript/JavaScript) to the r36 stack"
+            echo "  r36 docs ecs       games as Flecs worlds (C++): r36's modules, physics, contacts, events, tests"
+            echo "  r36 docs flecs     the Flecs guide: rules and patterns every ECS game follows (then: r36 docs flecs <file>)"
             echo
-            echo "Examples: $STUDIO/examples/platformer (2D layer), $STUDIO/games/stars (2D, plain raylib),"
+            echo "Examples: $STUDIO/examples/platformer (Hill Hopper: 2D layer + Flecs, with tests),"
+            echo "          $STUDIO/games/stars (2D, plain raylib),"
             echo "          $STUDIO/examples/football (3D), $STUDIO/examples/buttons (input)." ;;
-        *) die "unknown guide '$1' (use start, api, 2d, game or porting)" ;;
+        *) die "unknown guide '$1' (use start, api, 2d, game, porting, ecs or flecs)" ;;
     esac
 }
 
@@ -444,6 +499,8 @@ main() {
         web) cmd_web "$@" ;;
         push) cmd_push "$@" ;;
         bench) cmd_bench "$@" ;;
+        test) cmd_test "$@" ;;
+        ecs) cmd_ecs "$@" ;;
         launcher) cmd_launcher ;;
         new) cmd_new "$@" ;;
         clean) rm -rf "$(game_dir "${1:-.}")/build" ;;

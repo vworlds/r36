@@ -55,6 +55,20 @@ static const cJSON *Prop(const void *props, const char *name) {
     return NULL;
 }
 
+const char *R36PropName(const void *props, int index) {
+    const cJSON *p = cJSON_IsArray((const cJSON *)props) ? cJSON_GetArrayItem((const cJSON *)props, index) : NULL;
+    return p ? Str(p, "name", NULL) : NULL;
+}
+
+const char *R36PropType(const void *props, const char *name) {
+    const cJSON *arr = props, *p;
+    if (!cJSON_IsArray(arr)) return NULL;
+    cJSON_ArrayForEach(p, arr) {
+        if (strcmp(Str(p, "name", ""), name) == 0) return Str(p, "type", "string");
+    }
+    return NULL;
+}
+
 const char *R36PropString(const void *props, const char *name, const char *fallback) {
     const cJSON *v = Prop(props, name);
     return cJSON_IsString(v) ? v->valuestring : fallback;
@@ -117,9 +131,13 @@ static bool LoadTileset(Tileset *ts, const cJSON *j, const char *folder) {
         int id = (int)Num(tile, "id", -1);
         if (id >= 0 && id < ts->count) ts->collides[id] = R36PropBool(cJSON_GetObjectItemCaseSensitive(tile, "properties"), "collides", false);
     }
-    ImageAlphaPremultiply(&img);
-    ts->texture = LoadTextureFromImage(img);
-    SetTextureFilter(ts->texture, R36InternalPixelArt() ? TEXTURE_FILTER_POINT : TEXTURE_FILTER_BILINEAR);
+    if (IsWindowReady()) {
+        ImageAlphaPremultiply(&img);
+        ts->texture = LoadTextureFromImage(img);
+        SetTextureFilter(ts->texture, R36InternalPixelArt() ? TEXTURE_FILTER_POINT : TEXTURE_FILTER_BILINEAR);
+    } else {   // no window (tests): collisions only
+        ts->texture = (Texture2D){0, img.width, img.height, 1, img.format};
+    }
     UnloadImage(img);
     return true;
 }
@@ -302,6 +320,12 @@ R36TileLayer *R36AddTileLayer(R36Tilemap *mp, const char *name) {
     return NULL;
 }
 
+bool R36TileSolid(const R36TileLayer *lp, int col, int row) {
+    const TileLayerImpl *l = (const TileLayerImpl *)lp;
+    if (!l || col < 0 || row < 0 || col >= lp->map->width || row >= lp->map->height) return false;
+    return TileCollides(l, l->gids[row * lp->map->width + col]);
+}
+
 void R36SetTileCollision(R36TileLayer *l, bool all) { if (l) ((TileLayerImpl *)l)->collideAll = all; }
 
 int R36GetTile(const R36TileLayer *lp, int col, int row) {
@@ -354,7 +378,7 @@ const void *R36MapProps(const R36Tilemap *mp) {
 
 void TilemapFree(TilemapImpl *m) {
     for (int i = 0; i < m->tilesetCount; i++) {
-        UnloadTexture(m->tilesets[i].texture);
+        if (m->tilesets[i].texture.id) UnloadTexture(m->tilesets[i].texture);
         free(m->tilesets[i].opaque);
         free(m->tilesets[i].collides);
     }

@@ -54,7 +54,8 @@ typedef struct R36Scene {
     void (*update)(float dt);
 } R36Scene;
 
-void R36StartScene(const R36Scene *scene, void *data);   // at the end of this frame (safe from anywhere);
+void R36StartScene(const R36Scene *scene, void *data);   // at the start of the next frame, before update (safe
+                                                          // from anywhere; from init: before the first update);
 void R36RestartScene(void);                               // data is for the scene: R36SceneData()
 const R36Scene *R36CurrentScene(void);
 void *R36SceneData(void);
@@ -73,6 +74,7 @@ void R36LoadSheet(const char *key, const char *path, int frameWidth, int frameHe
 void R36AddSheet(const char *key, Image image, int frameWidth, int frameHeight);         // from a made Image
 // Shown at `scale` times the image size: drawings made at 2x for sharpness use 0.5 (sprites, particles).
 void R36SetSheetScale(const char *key, float scale);
+bool R36SheetFrameSize(const char *key, float *width, float *height);   // as shown (scaled); false: no sheet
 // A .ttf/.otf for R36AddText, at `size` pixels (it is scaled for other sizes). Loads ASCII, Spanish and other
 // Latin letters (á é ñ ¿ ¡ ü ç...), arrows ← → ↑ ↓ and bullets • ●, plus `extraChars` (UTF-8, or NULL).
 // Characters missing from a font are taken from its `fallback` font (a key, or NULL).
@@ -211,6 +213,12 @@ typedef struct R36Layer {
 
 R36Layer *R36AddLayer(float width, float height, void (*paint)(R36Layer *self));
 void R36RepaintLayer(R36Layer *layer);   // the picture changed
+// Only the part that changed (layer coordinates): cheaper for big layers with small changes (a HUD's numbers).
+void R36RepaintLayerArea(R36Layer *layer, Rectangle area);
+// Inside paint(): the part of the layer being painted (a 256x256 piece). Skip what is outside it, so a
+// level-wide layer does not draw the whole level for each piece:
+//   Rectangle area = R36PaintArea(); if (!CheckCollisionRecs(area, shapeBounds)) continue;
+Rectangle R36PaintArea(void);
 // The width a layer needs to fill the view while the camera crosses a level `levelSize` wide (or high).
 float R36ParallaxSize(float levelSize, float scrollFactor);
 
@@ -250,12 +258,13 @@ typedef struct R36MapObject {   // from an object layer: where the player starts
     const void *props;          // its custom properties: read them with R36PropString/Int/...
 } R36MapObject;
 
-R36Tilemap *R36LoadTilemap(const char *path);
+R36Tilemap *R36LoadTilemap(const char *path);   // (works without a window too: tests can load maps)
 R36TileLayer *R36AddTileLayer(R36Tilemap *map, const char *layerName);
 void R36SetTileCollision(R36TileLayer *layer, bool allTiles);
 int R36GetTile(const R36TileLayer *layer, int col, int row);           // tile number (0: empty)
 void R36SetTile(R36TileLayer *layer, int col, int row, int tile);
 int R36TileAt(const R36TileLayer *layer, float worldX, float worldY);  // the tile under a world position
+bool R36TileSolid(const R36TileLayer *layer, int col, int row);       // stops bodies (`collides`, or all)
 int R36MapObjects(const R36Tilemap *map, const char *layerName, R36MapObject *out, int max);
 bool R36FindMapObject(const R36Tilemap *map, const char *name, R36MapObject *out);
 // Custom properties of a map object, or of the map itself (R36MapProps(map)); `fallback` when missing.
@@ -265,6 +274,8 @@ int R36PropInt(const void *props, const char *name, int fallback);
 float R36PropFloat(const void *props, const char *name, float fallback);
 bool R36PropBool(const void *props, const char *name, bool fallback);
 // e.g. R36PropInt(enemy.props, "hp", 3), R36PropString(R36MapProps(map), "music", "song.ogg")
+const char *R36PropName(const void *props, int index);   // the index-th property's name (NULL: no more)
+const char *R36PropType(const void *props, const char *name);   // "string", "int", "float", "bool", "color"...
 
 // ---------------------------------------------------------------------------------------------------------------
 // The camera: which part of the world is on screen.

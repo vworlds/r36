@@ -92,12 +92,16 @@ static void AddSheetTexture(const char *key, Image img, int fw, int fh) {
         memset(&sheets[i], 0, sizeof(Sheet));
         snprintf(sheets[i].key, MAX_KEY, "%s", key);
         sheets[i].scale = 1;
-    } else {
+    } else if (sheets[i].texture.id) {
         UnloadTexture(sheets[i].texture);
     }
     Sheet *s = &sheets[i];
-    s->texture = LoadTextureFromImage(img);
-    SetTextureFilter(s->texture, R36InternalPixelArt() ? TEXTURE_FILTER_POINT : TEXTURE_FILTER_BILINEAR);
+    if (IsWindowReady()) {
+        s->texture = LoadTextureFromImage(img);
+        SetTextureFilter(s->texture, R36InternalPixelArt() ? TEXTURE_FILTER_POINT : TEXTURE_FILTER_BILINEAR);
+    } else {   // no window (tests): only the size, for frames and body sizes
+        s->texture = (Texture2D){0, img.width, img.height, 1, img.format};
+    }
     s->frameW = fw > 0 ? fw : img.width;
     s->frameH = fh > 0 ? fh : img.height;
     s->columns = img.width / s->frameW;
@@ -120,6 +124,14 @@ void R36AddSheet(const char *key, Image image, int frameWidth, int frameHeight) 
     AddSheetTexture(key, ImageCopy(image), frameWidth, frameHeight);
 }
 
+bool R36SheetFrameSize(const char *key, float *width, float *height) {
+    int i = FindSheet(key);
+    if (i < 0) return false;
+    if (width) *width = sheets[i].frameW * sheets[i].scale;
+    if (height) *height = sheets[i].frameH * sheets[i].scale;
+    return true;
+}
+
 void R36SetSheetScale(const char *key, float scale) {
     int i = FindSheet(key);
     if (i >= 0 && scale > 0) sheets[i].scale = scale;
@@ -127,6 +139,7 @@ void R36SetSheetScale(const char *key, float scale) {
 }
 
 void R36LoadFont(const char *key, const char *path, int size, const char *extraChars, const char *fallback) {
+    if (!IsWindowReady()) return;   // no window (tests): texts are not drawn
     // ASCII, Latin-1 and Latin Extended-A (Spanish and most European letters), arrows, bullets, ellipsis, euro
     int cps[1024], n = 0;
     for (int c = 32; c < 127; c++) cps[n++] = c;
@@ -143,7 +156,9 @@ void R36LoadFont(const char *key, const char *path, int size, const char *extraC
         }
         UnloadCodepoints(extra);
     }
+    if (fallback && fallback[0]) SetTraceLogLevel(LOG_ERROR);   // missing glyphs come from the fallback: no warning
     Font f = LoadFontEx(path, size, cps, n);
+    SetTraceLogLevel(R36InternalTraceLevel());
     if (f.texture.id == 0 || f.glyphCount == 0) {
         R36Log("2d: cannot load font '%s' from %s", key, path);
         return;
@@ -375,7 +390,11 @@ static void Sweep(void) {
     objCount = n;
 }
 
+static long generation;   // changes when every object is removed (a scene starts)
+long R36InternalWorldGeneration(void) { return generation; }
+
 static void ClearWorld(void) {
+    generation++;
     for (int i = 0; i < objCount; i++) FreeObject(objs[i]);
     objCount = 0;
     for (int i = 0; i < groupCount; i++) {
@@ -1172,6 +1191,8 @@ float R36TextHeight(const R36Text *tp) {
 static RenderTexture2D pages[MAX_PAGES];
 static bool slotUsed[MAX_PAGES * PAGE_SLOTS * PAGE_SLOTS];
 static RenderTexture2D scratch;            // a piece is painted here first, to look at its pixels
+static Rectangle paintArea;                // the part of the layer being painted (R36PaintArea)
+static bool painting;
 
 static void Quad(unsigned tex, const Vector2 *p, float u0, float v0, float u1, float v1, float z, Color c);
 static void RectQuad(unsigned tex, float x, float y, float w, float h, float u0, float v0, float u1, float v1, float z, Color c);
@@ -1275,7 +1296,12 @@ static void PaintPiece(R36Object *o, LayerCache *c, int tx, int ty) {
     LayerTile *t = &c->tiles[ty * c->nx + tx];
     if (!scratch.id) scratch = LoadRenderTexture(LAYER_TILE, LAYER_TILE);
     BeginTextureMode(scratch);
-    ClearBackground(BLANK);
+    // Cleared by drawing, not glClear: Intel's driver (Mesa iris) skips a glClear of a texture that was cleared,
+    // drawn and read back before, leaving ghosts of the previous piece.
+    rlDisableColorBlend();
+    DrawRectangle(0, 0, LAYER_TILE, LAYER_TILE, BLANK);
+    rlDrawRenderBatchActive();
+    rlEnableColorBlend();
     if (o->kind_ == K_LAYER) {   // raylib drawing (straight alpha) made premultiplied
         LayerImpl *l = (LayerImpl *)o;
         PremultipliedPaint();
@@ -1283,7 +1309,10 @@ static void PaintPiece(R36Object *o, LayerCache *c, int tx, int ty) {
         cam2.target = (Vector2){(float)tx * LAYER_TILE, (float)ty * LAYER_TILE};
         cam2.zoom = 1;
         BeginMode2D(cam2);
+        paintArea = (Rectangle){(float)tx * LAYER_TILE, (float)ty * LAYER_TILE, LAYER_TILE, LAYER_TILE};
+        painting = true;
         if (l->paint) l->paint(&l->pub);
+        painting = false;
         EndMode2D();
         EndBlendMode();
     } else {                     // tiles (premultiplied already)
@@ -1292,11 +1321,10 @@ static void PaintPiece(R36Object *o, LayerCache *c, int tx, int ty) {
         rlDrawRenderBatchActive();
         rlSetBlendMode(RL_BLEND_ALPHA);
     }
+    // class each 64x64 cell by its pixels (read from the framebuffer: bottom row first)
+    rlDrawRenderBatchActive();
+    unsigned char *px = rlR36ReadPixelsRGBA(LAYER_TILE, LAYER_TILE);
     EndTextureMode();
-    // class each 64x64 cell by its pixels (render textures are stored bottom-up)
-    Image img = LoadImageFromTexture(scratch.texture);
-    ImageFormat(&img, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
-    const unsigned char *px = img.data;
     Color bg = cam.background;
     bool any = false;
     for (int cy = 0; cy < CELLS_PER_TILE; cy++)
@@ -1316,7 +1344,7 @@ static void PaintPiece(R36Object *o, LayerCache *c, int tx, int ty) {
             t->cell[cy * CELLS_PER_TILE + cx] = (unsigned char)k;
             any |= k != 0;
         }
-    UnloadImage(img);
+    free(px);
     t->painted = true;
     if (!any) {   // nothing there: no slot needed
         if (t->slot >= 0) slotUsed[t->slot] = false;
@@ -1355,6 +1383,16 @@ R36Layer *R36AddLayer(float width, float height, void (*paint)(R36Layer *self)) 
 }
 
 void R36RepaintLayer(R36Layer *lp) { CacheInvalidate(&((LayerImpl *)lp)->cache); }
+
+void R36RepaintLayerArea(R36Layer *lp, Rectangle area) {
+    LayerCache *c = &((LayerImpl *)lp)->cache;
+    int x0 = (int)floorf(area.x / LAYER_TILE), x1 = (int)floorf((area.x + area.width - 0.001f) / LAYER_TILE);
+    int y0 = (int)floorf(area.y / LAYER_TILE), y1 = (int)floorf((area.y + area.height - 0.001f) / LAYER_TILE);
+    for (int ty = y0 < 0 ? 0 : y0; ty <= y1 && ty < c->ny; ty++)
+        for (int tx = x0 < 0 ? 0 : x0; tx <= x1 && tx < c->nx; tx++) c->tiles[ty * c->nx + tx].painted = false;
+}
+
+Rectangle R36PaintArea(void) { return painting ? paintArea : (Rectangle){-1e9f, -1e9f, 2e9f, 2e9f}; }
 
 void World2DTileLayerCreated(TileLayerImpl *tl) { CacheInit(&tl->cache, tl->pub.map->widthPixels, tl->pub.map->heightPixels); }
 
@@ -1495,8 +1533,7 @@ static void Step(float h) {
     StepTimers(h);
 }
 
-void R36World2DUpdate(float dt) {
-    frameNo++;
+void R36World2DBeginFrame(void) {
     if (scenePending) {
         scenePending = false;
         ClearWorld();
@@ -1508,6 +1545,10 @@ void R36World2DUpdate(float dt) {
         sceneData = pendingData;
         if (scene && scene->create) scene->create();
     }
+}
+
+void R36World2DUpdate(float dt) {
+    frameNo++;
     if (scene && scene->update) scene->update(dt);
     if (fixedStep > 0) {
         stepCarry += dt;

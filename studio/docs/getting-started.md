@@ -18,6 +18,8 @@ There are three guides:
 | `r36 docs game` | Making and testing a game day to day (the `AGENTS.md` every game gets) |
 | `r36 docs 2d` | The 2D layer (like Phaser): sprites, animations, Tiled maps, camera, physics, tweens |
 | `r36 docs porting` | Porting an existing game (e.g. TypeScript) to the stack |
+| `r36 docs ecs` | Games as Flecs worlds (C++): rules as systems with tests, r36's physics and drawing modules |
+| `r36 docs flecs` | The Flecs guide: the rules and patterns every Flecs game follows |
 
 ## 1. Set up the laptop (once)
 
@@ -83,6 +85,8 @@ console. To work by hand instead:
 ```
 r36 run             # build and play on the laptop (keyboard: arrows, Z = A, X = B, A = X, S = Y, Q/W = L1/R1,
                     # 1/2 = L2/R2, Enter = START, Backspace = SELECT, IJKL = right stick, F12 = screenshot)
+                    # The window opens where it was when the game last quit normally (kept in
+                    # ~/.config/r36/window), unless that place is on no connected monitor.
 r36 push            # build for the console, copy it there and start it; it stays in the console's menu
 r36 web             # build for browsers and serve it on the network (open the address on a phone;
                     # add ?noskin for the game alone, ?fps for a frame counter)
@@ -118,8 +122,11 @@ int main(void) {
 - Everything in raylib works for drawing, text, textures, sound and 3D. The r36 extras: `R36PlaySfx` (sounds
   without files), `R36Vibrate` (the console's vibration motor), `R36SaveNumber`/`R36LoadNumber` (high scores), `R36Batch` (fast 3D), a smaller canvas for heavy
   games (`.width = 640, .height = 480`), `.pixelArt = true`, and `drawHud` for sharp text on top.
+- JSON: cJSON comes with the studio (`#include "cJSON.h"`), for games that read or write their own data files.
 - 2D games: the 2D layer (`r36 docs 2d`) works like Phaser (scenes, sprites, Tiled maps, camera, physics).
-- See `r36 docs api` for everything, and the examples in the studio: `examples/platformer` (the 2D layer),
+- Games that will grow: `r36 new <folder> --ecs` starts a Flecs game (rules, looks and tests apart); read
+  `r36 docs ecs` and follow the Flecs guide (`r36 docs flecs`).
+- See `r36 docs api` for everything, and the examples in the studio: `examples/platformer` (the 2D layer and Flecs),
   `games/stars` (a complete 2D game in plain raylib),
   `examples/football` (3D with batches), `examples/buttons` (all the inputs).
 
