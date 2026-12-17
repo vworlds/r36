@@ -7,7 +7,8 @@ A level is a map 24 tiles high and as wide as it needs (64 tiles: two screens). 
   balls   how many cannon balls the player has
 Layers: "ground" (tiles) and "objects" (the cannon, the pieces of the buildings and the slimes; their Class is
 the name of a prefab in src/rules/rules.cpp). Pieces take the size of their object: one "wood" object is a plank
-when it is wide and a post when it is tall.
+when it is wide and a post when it is tall. Pieces: wood, glass (breaks easily), stone (never breaks), crate, tnt
+(explodes, setting off TNT near it).
 
 Tiles come from assets/tiles.png (Kenney's Platformer Art, CC0): 0 grassMid, 1 grassCenter, 2 stoneMid,
 3 bridgeLogs. All four are solid (`collides`). The logs fill only rows 3 to 13 of their tile, so that tile has a
@@ -63,15 +64,20 @@ class Level:
     def cannon(self, x, bottom=GROUND_Y, facing=1):
         self.obj('cannon', x - 32, bottom - 48, 64, 48, {'Cannon.facing': facing} if facing != 1 else None)
 
-    def plank(self, x0, x1, bottom):
-        """A plank lying from x0 to x1, its underside at `bottom`. Returns its top."""
-        self.obj('wood', x0, bottom - WOOD_THICK, x1 - x0, WOOD_THICK)
+    def plank(self, x0, x1, bottom, material='wood'):
+        """A plank (wood or glass) lying from x0 to x1, its underside at `bottom`. Returns its top."""
+        self.obj(material, x0, bottom - WOOD_THICK, x1 - x0, WOOD_THICK)
         return bottom - WOOD_THICK
 
-    def post(self, x, bottom, height):
-        """A post standing at x (its centre). Returns its top."""
-        self.obj('wood', x - WOOD_THICK // 2, bottom - height, WOOD_THICK, height)
+    def post(self, x, bottom, height, material='wood'):
+        """A post (wood or glass) standing at x (its centre). Returns its top."""
+        self.obj(material, x - WOOD_THICK // 2, bottom - height, WOOD_THICK, height)
         return bottom - height
+
+    def tnt(self, x, bottom):
+        """An explosive crate. Returns its top."""
+        self.obj('tnt', x - CRATE // 2, bottom - CRATE, CRATE, CRATE)
+        return bottom - CRATE
 
     def stone(self, x, bottom, w=48, h=48):
         self.obj('stone', x - w // 2, bottom - h, w, h)
@@ -88,11 +94,12 @@ class Level:
         cls = ('slime', 'helmet_slime', 'knight_slime')[armor]
         self.obj(cls, x - SLIME_W // 2, bottom - SLIME_H, SLIME_W, SLIME_H)
 
-    def hut(self, x, bottom, width, height, slime=0):
-        """Two posts and a roof plank, with a slime inside (its armor; None: empty). Returns the roof's top."""
+    def hut(self, x, bottom, width, height, slime=0, walls='wood'):
+        """Two posts (wood or glass) and a wooden roof, with a slime inside (its armor; None: empty). Returns the
+        roof's top."""
         half = width // 2
-        self.post(x - half + 20, bottom, height)
-        self.post(x + half - 20, bottom, height)
+        self.post(x - half + 20, bottom, height, walls)
+        self.post(x + half - 20, bottom, height, walls)
         top = self.plank(x - half, x + half, bottom - height)
         if slime is not None:
             self.slime(x, bottom, slime)
@@ -167,6 +174,21 @@ def level2():
     return lv
 
 
+def level3():
+    """Glass breaks, TNT explodes: one good shot sets off a chain reaction."""
+    lv = Level('Boom Town', balls=4, width=40)
+    lv.meadow(0, 39)
+    lv.cannon(128)
+    roof = lv.hut(600, GROUND_Y, 160, 100, walls='glass')   # a glass hut
+    lv.crates(600, roof, 1)
+    for x in (800, 930, 1060):                              # a line of TNT, each in reach of the next
+        lv.tnt(x, GROUND_Y)
+    roof = lv.hut(1160, GROUND_Y, 160, 110, slime=1)        # a helmet slime in a wooden hut,
+    lv.slime(1160, roof)                                    # and a plain one on its roof
+    return lv
+
+
 if __name__ == '__main__':
     level1().save(1)
     level2().save(2)
+    level3().save(3)

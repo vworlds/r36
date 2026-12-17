@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <vector>
 
 namespace smash {
 
@@ -12,6 +13,23 @@ void LevelPath(int number, char *out, size_t size) { std::snprintf(out, size, "a
 bool OffTheWorld(const r36::Position &p, const Level &level) {
     return p.y > level.height + kMargin || p.x < -kMargin || p.x > level.width + kMargin;
 }
+
+// One hard hit on a slime: it loses a piece of armor, or is smashed when it has none (not again while safe).
+void HitSlime(Slime &s, const r36::Position &p, r36::Events<ArmorLost> &lost) {
+    if (s.safe > 0 || s.smashed) return;
+    if (s.armor == 0) {
+        s.smashed = true;
+        return;
+    }
+    lost.items.push_back({p.x, p.y, s.armor});
+    s.armor--;
+    s.safe = kArmorSafe;
+}
+
+// Explosions of this step, applied together after the fuses burn (internal).
+struct Blasts {
+    std::vector<Vector2> at;
+};
 
 }  // namespace
 
@@ -39,7 +57,12 @@ rules::rules(flecs::world &world) {
     world.component<Slime>()
         .member(&Slime::armor, "armor").member(&Slime::safe, "safe").member(&Slime::smashed, "smashed");
     world.component<Squashed>();
-    world.component<Piece>();
+    world.component<PieceKind>();
+    world.component<Piece>().member(&Piece::material, "material");
+    world.component<Breakable>().member(&Breakable::strength, "strength").member(&Breakable::broken, "broken");
+    world.component<Explosive>().member(&Explosive::fuse, "fuse");
+    world.component<Blasts>().add(flecs::Singleton);
+    world.set(Blasts{});
     world.component<Level>().add(flecs::Singleton);
     world.component<Level>()
         .member(&Level::number, "number").member(&Level::balls, "balls").member(&Level::shots, "shots")
@@ -51,6 +74,8 @@ rules::rules(flecs::world &world) {
     r36::RegisterEvent<ArmorLost>(world);
     r36::RegisterEvent<SlimeSquashed>(world);
     r36::RegisterEvent<Crash>(world);
+    r36::RegisterEvent<PieceBroken>(world);
+    r36::RegisterEvent<Exploded>(world);
     r36::RegisterEvent<LevelWon>(world);
     r36::RegisterEvent<LevelLost>(world);
 
@@ -58,13 +83,19 @@ rules::rules(flecs::world &world) {
     // Pieces and slimes take the size of their Tiled object (r36::ObjectSize).
     flecs::entity scope = world.set_scope(0);
     world.prefab("cannon").add<Cannon>();
-    world.prefab("wood").add<Piece>()
+    world.prefab("wood").set(Piece{PieceKind::Wood}).set(Breakable{kWoodStrength})
         .set(r36::RigidBody{})
         .set(r36::Collider{.density = 0.6f, .friction = 0.7f});
-    world.prefab("stone").add<Piece>()
+    world.prefab("stone").set(Piece{PieceKind::Stone})
         .set(r36::RigidBody{})
         .set(r36::Collider{.density = 2.5f, .friction = 0.8f});
-    world.prefab("crate").add<Piece>()
+    world.prefab("crate").set(Piece{PieceKind::Crate}).set(Breakable{kCrateStrength})
+        .set(r36::RigidBody{})
+        .set(r36::Collider{.density = 1, .friction = 0.7f});
+    world.prefab("glass").set(Piece{PieceKind::Glass}).set(Breakable{kGlassStrength})
+        .set(r36::RigidBody{})
+        .set(r36::Collider{.density = 0.5f, .friction = 0.3f});
+    world.prefab("tnt").set(Piece{PieceKind::Tnt}).set(Explosive{})
         .set(r36::RigidBody{})
         .set(r36::Collider{.density = 1, .friction = 0.7f});
     world.prefab("slime").set(Slime{})
@@ -114,20 +145,74 @@ rules::rules(flecs::world &world) {
     world.system<const r36::Impacts, r36::Events<ArmorLost>, r36::Events<Crash>>("Hurt").kind(flecs::PostUpdate)
         .each([](const r36::Impacts &impacts, r36::Events<ArmorLost> &lost, r36::Events<Crash> &crash) {
             for (const r36::Impact &i : impacts.On<Slime>()) {
-                Slime &s = i.a.get_mut<Slime>();
-                if (i.speed <= kHurtSpeed || s.safe > 0 || s.smashed) continue;
-                if (s.armor == 0) {
-                    s.smashed = true;
-                    continue;
-                }
-                const r36::Position &p = i.a.get<r36::Position>();
-                lost.items.push_back({p.x, p.y, s.armor});
-                s.armor--;
-                s.safe = kArmorSafe;
+                if (i.speed > kHurtSpeed) HitSlime(i.a.get_mut<Slime>(), i.a.get<r36::Position>(), lost);
             }
             for (const r36::Impact &i : impacts.On<Piece>()) {
                 if (i.speed > 2 * kHurtSpeed && crash.items.size() < 4) crash.items.push_back({i.x, i.y, i.speed});
             }
+            // Hits break pieces harder than they can take, and set TNT off.
+            for (const r36::Impact &i : impacts.On<Breakable>()) {
+                Breakable &b = i.a.get_mut<Breakable>();
+                if (i.speed > b.strength) b.broken = true;
+            }
+            for (const r36::Impact &i : impacts.On<Explosive>()) {
+                Explosive &e = i.a.get_mut<Explosive>();
+                if (i.speed > kTntTrigger && e.fuse < 0) e.fuse = 0;
+            }
+        });
+
+    // PostUpdate: lit TNT burns down and explodes. The blast throws what is near, breaks pieces, hits slimes and
+    // lights the TNT it reaches (which goes off a moment later: chain reactions).
+    world.system<Explosive, const r36::Position, Blasts, r36::Events<Exploded>>("Fuses").kind(flecs::PostUpdate)
+        .each([](flecs::iter &it, size_t i, Explosive &e, const r36::Position &p, Blasts &blasts,
+                 r36::Events<Exploded> &exploded) {
+            if (e.fuse < 0) return;
+            e.fuse -= (float)it.delta_time();
+            if (e.fuse > 0) return;
+            blasts.at.push_back({p.x, p.y});
+            exploded.items.push_back({p.x, p.y});
+            it.entity(i).destruct();
+        });
+    flecs::query<const r36::Position> bodies = world.query_builder<const r36::Position>().with<r36::RigidBody>().build();
+    flecs::query<const r36::Position, Slime> slimes = world.query<const r36::Position, Slime>();
+    flecs::query<const r36::Position, Breakable> breakables = world.query<const r36::Position, Breakable>();
+    flecs::query<const r36::Position, Explosive> explosives = world.query<const r36::Position, Explosive>();
+    world.system<Blasts, r36::Events<ArmorLost>>("Blast").kind(flecs::PostUpdate)
+        .each([=](flecs::iter &it, size_t, Blasts &blasts, r36::Events<ArmorLost> &lost) {
+            for (const Vector2 at : blasts.at) {
+                auto reach = [at](const r36::Position &p, float &d) {   // 1 at the centre .. 0 at the edge
+                    d = std::hypot(p.x - at.x, p.y - at.y);
+                    return d < kBlastRadius ? 1 - d / kBlastRadius : 0.0f;
+                };
+                float d = 0;
+                bodies.each([&](flecs::entity e, const r36::Position &p) {
+                    const float k = reach(p, d);
+                    if (k <= 0) return;
+                    const float dx = d > 1 ? (p.x - at.x) / d : 0, dy = d > 1 ? (p.y - at.y) / d : -1;
+                    r36::Push(flecs::entity(it.world(), e.id()), dx * kBlastSpeed * k, (dy - 0.3f) * kBlastSpeed * k);
+                });
+                slimes.each([&](const r36::Position &p, Slime &s) {
+                    if (reach(p, d) > 0) HitSlime(s, p, lost);
+                });
+                breakables.each([&](const r36::Position &p, Breakable &b) {
+                    if (reach(p, d) > 0) b.broken = true;
+                });
+                explosives.each([&](const r36::Position &p, Explosive &e) {
+                    if (reach(p, d) > 0 && e.fuse < 0) e.fuse = kChainDelay;
+                });
+            }
+            blasts.at.clear();
+        });
+
+    // PostUpdate: broken pieces go (the looks show them shattering).
+    world.system<const Breakable, const Piece, const r36::Position, const r36::ObjectSize *, const r36::RigidBody *,
+                 r36::Events<PieceBroken>>("Breaks").kind(flecs::PostUpdate)
+        .each([](flecs::iter &it, size_t i, const Breakable &b, const Piece &piece, const r36::Position &p,
+                 const r36::ObjectSize *size, const r36::RigidBody *rb, r36::Events<PieceBroken> &broken) {
+            if (!b.broken) return;
+            broken.items.push_back({p.x, p.y, size ? size->w : 48, size ? size->h : 48, rb ? rb->angle : 0,
+                                    piece.material});
+            it.entity(i).destruct();
         });
 
     // PostUpdate: a smashed slime, or one off the world, is squashed; the level is won when all are.

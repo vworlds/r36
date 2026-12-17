@@ -5,6 +5,8 @@
 // buildings down so their pieces fall on the slimes. Every hard hit (a ball, a falling piece, or the slime's own
 // fall) knocks off one piece of a slime's armor; a slime with no armor left is squashed by the next one. The level
 // is won when every slime is squashed. Levels: assets/levels/NN.tmj.
+// Pieces: wood, crates and glass break when hit harder than their strength; stone never does. TNT explodes when
+// knocked hard: the blast throws things, breaks pieces, hits slimes and lights other TNT (chain reactions).
 #pragma once
 #include <string>
 
@@ -30,7 +32,17 @@ struct Slime {
     bool smashed = false;             // hit with no armor left: squashed at the end of the step
 };
 struct Squashed {};                   // a slime that lost: it shows squashed a moment, then goes
-struct Piece {};                      // a piece of a building (wood, stone, crate)
+enum class PieceKind : uint8_t { Wood, Stone, Crate, Glass, Tnt };
+struct Piece {                        // a piece of a building
+    PieceKind material = PieceKind::Wood;
+};
+struct Breakable {
+    float strength = 600;             // a hit faster than this (pixels/s) breaks it
+    bool broken = false;              // broken this step: it goes at the end of the step
+};
+struct Explosive {
+    float fuse = -1;                  // seconds until it explodes once lit (-1: not lit)
+};
 
 // The level (a singleton).
 struct Level {
@@ -62,12 +74,22 @@ constexpr float kBallRests = 1.0f;    // a ball that hardly moves this long goes
 constexpr float kBallRolling = 2.5f;  // a ball rolling on something slows down this fast (1/s)
 constexpr float kSettleTime = 3.0f;   // seconds to wait after the last ball, before the level is lost
 constexpr float kMargin = 150;        // things this far outside the map have fallen off the world
+// Breaking and exploding.
+constexpr float kGlassStrength = 180;   // glass breaks from a short fall
+constexpr float kCrateStrength = 450;
+constexpr float kWoodStrength = 650;    // planks break from a cannon ball or a big crash
+constexpr float kTntTrigger = 260;      // a hit faster than this sets TNT off
+constexpr float kBlastRadius = 170;     // pixels around an explosion that it reaches
+constexpr float kBlastSpeed = 750;      // how hard it throws things at its centre (pixels/s, less further away)
+constexpr float kChainDelay = 0.15f;    // seconds before TNT lit by another explosion goes off
 
 // Events (r36::Events<T> buffers) for the looks and sounds.
 struct Fired { float x, y; };
 struct ArmorLost { float x, y; int piece; };   // piece: 1 the helmet, 2 the shield (it flies off)
 struct SlimeSquashed { float x, y; };
 struct Crash { float x, y, speed; };  // a piece hit something hard
+struct PieceBroken { float x, y, w, h, angle; PieceKind material; };
+struct Exploded { float x, y; };
 struct LevelWon {};
 struct LevelLost {};
 

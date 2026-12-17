@@ -5,6 +5,8 @@ Kenney's frames (art/kenney, CC0). Run art/make_assets.sh (Pillow, in Docker).
   assets/wood.png    a wooden plank, lying (stretched to any size by the game: planks and beams)
   assets/woodV.png   the same plank standing (posts)
   assets/stone.png   a stone block (stretched to any size)
+  assets/glass.png   a glass pane (stretched to any size): it breaks easily
+  assets/tnt.png     Kenney's explosive crate (boxExplosive)
   assets/slime.png   6 frames of 64x64: plain, helmet, knight (helmet and shield), squashed, then the helmet
                      and the shield alone (pieces knocked off); the slime's feet on row 47
 """
@@ -67,6 +69,16 @@ def shield():
     return im.resize((26, round(26 * im.height / im.width)), Image.LANCZOS)
 
 
+def glass(s):
+    im = Image.new('RGBA', (s, s), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    d.rounded_rectangle([0, 0, s - 1, s - 1], 4, fill=(120, 170, 200, 255))
+    d.rounded_rectangle([3, 3, s - 4, s - 4], 3, fill=(196, 232, 248, 200))
+    d.polygon([(10, s - 10), (s - 22, 8), (s - 12, 8), (20, s - 10)], fill=(255, 255, 255, 170))   # the shine
+    d.polygon([(28, s - 10), (s - 8, 20), (s - 8, 28), (34, s - 10)], fill=(255, 255, 255, 110))
+    return im
+
+
 def slime_sheet():
     """Frames: plain, with a helmet, with a helmet and a shield (a knight), squashed, the helmet alone, the shield alone."""
     k = os.path.join(HERE, 'kenney')
@@ -97,8 +109,10 @@ def main():
     p.save(os.path.join(ASSETS, 'wood.png'))
     p.rotate(90, expand=True).save(os.path.join(ASSETS, 'woodV.png'))
     stone(64).save(os.path.join(ASSETS, 'stone.png'))
+    glass(64).save(os.path.join(ASSETS, 'glass.png'))
+    Image.open(os.path.join(HERE, 'kenney', 'boxExplosive.png')).convert('RGBA').save(os.path.join(ASSETS, 'tnt.png'))
     slime_sheet().save(os.path.join(ASSETS, 'slime.png'))
-    for name in ('wood.png', 'woodV.png', 'stone.png', 'slime.png'):
+    for name in ('wood.png', 'woodV.png', 'stone.png', 'glass.png', 'tnt.png', 'slime.png'):
         print('wrote assets/' + name)
 
 

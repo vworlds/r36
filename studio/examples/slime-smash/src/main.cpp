@@ -150,6 +150,37 @@ struct Flying {
 };
 constexpr float kPieceGravity = 900;
 
+// An explosion's flash: it grows and fades (looks only).
+struct Boom {
+    float age = 0;
+};
+constexpr float kBoomTime = 0.35f;
+
+// The "bits" sheet (made in MakePictures): splinters of each kind of piece, 12x8.
+int BitFrame(PieceKind kind) {
+    switch (kind) {
+        case PieceKind::Glass: return 1;
+        case PieceKind::Crate: return 2;
+        case PieceKind::Stone:
+        case PieceKind::Tnt: return 3;
+        case PieceKind::Wood: break;
+    }
+    return 0;
+}
+
+// Splinters flying from (x, y), spread over a w x h piece.
+void Splinters(flecs::world stage, float x, float y, float w, float h, int frame, int count, float speed) {
+    for (int i = 0; i < count; i++) {
+        const float fx = (float)GetRandomValue(-50, 50) / 100.0f, fy = (float)GetRandomValue(-50, 50) / 100.0f;
+        stage.entity()
+            .set(r36::Position{x + fx * w, y + fy * h})
+            .set(r36::Sprite{.sheet = "bits", .frame = frame, .depth = 5, .angle = (float)GetRandomValue(0, 360)})
+            .set(Flying{fx * 2 * speed + (float)GetRandomValue(-60, 60), -speed * (0.5f + (float)GetRandomValue(0, 50) / 100.0f),
+                        (float)GetRandomValue(-720, 720)})
+            .set(r36::Lifetime{1.2f});
+    }
+}
+
 // --- How things look and sound. Only in the game: the tests run the rules without it.
 struct looks {
     explicit looks(flecs::world &w) {
@@ -159,6 +190,9 @@ struct looks {
         w.lookup("wood").set(r36::Sprite{.sheet = "wood", .depth = 2});
         w.lookup("stone").set(r36::Sprite{.sheet = "stone", .depth = 2});
         w.lookup("crate").set(r36::Sprite{.sheet = "crate", .depth = 2});
+        w.lookup("glass").set(r36::Sprite{.sheet = "glass", .depth = 2});
+        w.lookup("tnt").set(r36::Sprite{.sheet = "tnt", .depth = 2});
+        w.component<Boom>();
         w.lookup("slime").set(r36::Sprite{.sheet = "slime", .depth = 1});
         w.lookup("squashed").set(r36::Sprite{.sheet = "slime", .frame = kSquashed, .depth = 1});
         w.component<Flying>();
@@ -193,6 +227,30 @@ struct looks {
                         .set(r36::Lifetime{1.5f});
                 }
             });
+        // Broken pieces shatter into splinters; TNT flashes and throws dark bits.
+        w.system<const r36::Events<PieceBroken>>("Shatter").kind(flecs::PostUpdate)
+            .each([](flecs::iter &it, size_t, const r36::Events<PieceBroken> &ev) {
+                for (const PieceBroken &b : ev.items)
+                    Splinters(it.stage(), b.x, b.y, b.w, b.h, BitFrame(b.material), 6, 320);
+            });
+        w.system<const r36::Events<Exploded>>("Flash").kind(flecs::PostUpdate)
+            .each([](flecs::iter &it, size_t, const r36::Events<Exploded> &ev) {
+                for (const Exploded &e : ev.items) {
+                    it.stage().entity()
+                        .set(r36::Position{e.x, e.y})
+                        .set(r36::Sprite{.sheet = "boom", .depth = 6, .blend = R36_BLEND_ADD})
+                        .add<Boom>()
+                        .set(r36::Lifetime{kBoomTime});
+                    Splinters(it.stage(), e.x, e.y, 48, 48, 3, 10, 520);
+                }
+            });
+        w.system<Boom, r36::Sprite>("GrowBooms").kind(flecs::PreStore)
+            .each([](flecs::iter &it, size_t, Boom &b, r36::Sprite &s) {
+                b.age += (float)it.delta_time();
+                const float t = std::min(1.0f, b.age / kBoomTime);
+                s.scaleX = s.scaleY = (0.4f + 0.6f * t) * 2 * kBlastRadius / 128;
+                s.alpha = 1 - t;
+            });
         w.system<Flying, r36::Position, r36::Sprite>("FlyPieces").kind(flecs::PreStore)
             .each([](flecs::iter &it, size_t, Flying &f, r36::Position &p, r36::Sprite &s) {
                 const float dt = (float)it.delta_time();
@@ -225,6 +283,16 @@ struct looks {
                 R36PlaySfx(R36_SFX_COIN);
                 R36Vibrate(0.08f);
             });
+        w.system<const r36::Events<PieceBroken>>("BreakSounds").kind(flecs::OnStore)
+            .each([](const r36::Events<PieceBroken> &ev) {
+                if (!ev.items.empty()) R36PlaySfx(R36_SFX_HIT);
+            });
+        w.system<const r36::Events<Exploded>>("BoomSounds").kind(flecs::OnStore)
+            .each([](const r36::Events<Exploded> &ev) {
+                if (ev.items.empty()) return;
+                R36PlaySfx(R36_SFX_EXPLOSION);
+                R36Vibrate(0.3f);
+            });
         w.system<const r36::Events<LevelWon>>("WinSound").kind(flecs::OnStore)
             .each([](const r36::Events<LevelWon> &ev) {
                 if (!ev.items.empty()) R36PlaySfx(R36_SFX_POWERUP);
@@ -247,6 +315,19 @@ void MakePictures() {
     ImageDrawCircle(&barrel, (int)kMuzzle, 20, 7, {200, 170, 90, 255});
     R36AddSheet("barrel", barrel, 0, 0);
     UnloadImage(barrel);
+    // Splinters: wood, glass, crate, dark (stone and TNT), 12x8 each.
+    Image bits = GenImageColor(48, 8, BLANK);
+    const Color colors[4] = {{214, 150, 86, 255}, {196, 232, 248, 230}, {180, 120, 60, 255}, {70, 70, 80, 255}};
+    for (int i = 0; i < 4; i++) {
+        ImageDrawRectangle(&bits, i * 12 + 1, 1, 10, 6, colors[i]);
+        ImageDrawRectangle(&bits, i * 12 + 1, 1, 10, 2, Fade(WHITE, 0.4f));
+    }
+    R36AddSheet("bits", bits, 12, 8);
+    UnloadImage(bits);
+    // An explosion's flash: a hot centre fading out (drawn added, so it glows).
+    Image boom = GenImageGradientRadial(128, 128, 0.0f, {255, 240, 160, 255}, {255, 90, 0, 0});
+    R36AddSheet("boom", boom, 0, 0);
+    UnloadImage(boom);
 }
 
 R36Text *ScreenText(float x, float y, const char *text, R36TextStyle style, float originX) {
@@ -320,6 +401,8 @@ void Init() {
     R36LoadSheet("wood", "assets/wood.png", 0, 0);
     R36LoadSheet("woodV", "assets/woodV.png", 0, 0);
     R36LoadSheet("stone", "assets/stone.png", 0, 0);
+    R36LoadSheet("glass", "assets/glass.png", 0, 0);
+    R36LoadSheet("tnt", "assets/tnt.png", 0, 0);
     R36LoadSheet("slime", "assets/slime.png", 64, 64);
     MakePictures();
     levelNumber = R36LoadNumber("level", 1);

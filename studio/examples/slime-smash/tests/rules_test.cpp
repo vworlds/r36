@@ -13,7 +13,7 @@ namespace {
 
 struct Game {
     flecs::world world;
-    int fired = 0, armorLost = 0, squashed = 0, won = 0, lost = 0;   // events seen so far
+    int fired = 0, armorLost = 0, squashed = 0, won = 0, lost = 0, broken = 0, exploded = 0;   // events seen so far
 
     explicit Game(int level = 1) {
         world.import<rules>();
@@ -35,6 +35,8 @@ struct Game {
             r36::Step(world);
             fired += Seen<Fired>();
             armorLost += Seen<ArmorLost>();
+            broken += Seen<PieceBroken>();
+            exploded += Seen<Exploded>();
             squashed += Seen<SlimeSquashed>();
             won += Seen<LevelWon>();
             lost += Seen<LevelLost>();
@@ -161,6 +163,73 @@ TEST(SlimeSmash, LevelTwoHasArmoredSlimes) {
     EXPECT_EQ(armor[1], 2);
     EXPECT_EQ(armor[2], 0) << "knights come in later levels";
     EXPECT_EQ(g.Lv().slimes, 4);
+}
+
+// Breaking: each kind of piece takes hits up to its strength.
+TEST(SlimeSmash, GlassBreaksFromAShortFall) {
+    Game g;
+    g.Spawn("glass", kOpenField, kGround - 100, 80, 20);
+    g.Steps(60);
+    EXPECT_EQ(g.broken, 1);
+}
+
+TEST(SlimeSmash, StoneNeverBreaks) {
+    Game g;
+    flecs::entity stone = g.Spawn("stone", kOpenField, kGround - 300, 48, 48);
+    g.Steps(90);
+    EXPECT_EQ(g.broken, 0);
+    EXPECT_TRUE(stone.is_alive());
+}
+
+TEST(SlimeSmash, AShortFallDoesNotBreakAPlankButACannonBallDoes) {
+    Game g;
+    flecs::entity plank = g.Spawn("wood", kOpenField, kGround - 40, 120, 20);
+    g.Steps(60);
+    EXPECT_TRUE(plank.is_alive());
+    g.world.entity().is_a(g.world.lookup("ball"))
+        .set(r36::Position{kOpenField - 200, kGround - 30}).set(r36::RigidBody{.bullet = true, .vx = 1100});
+    g.Steps(60);
+    EXPECT_FALSE(plank.is_alive());
+    EXPECT_EQ(g.broken, 1);
+}
+
+// Explosions: TNT goes off when knocked hard; the blast breaks, throws and hits what is near.
+TEST(SlimeSmash, KnockedTntExplodesAndHitsWhatIsNear) {
+    Game g;
+    g.Spawn("tnt", kOpenField, kGround, 48, 48);
+    flecs::entity crate = g.Spawn("crate", kOpenField + 90, kGround, 48, 48);
+    g.Spawn("slime", kOpenField - 90, kGround, 44, 30);
+    g.Spawn("stone", kOpenField, kGround - 300, 48, 48);   // dropped on the TNT
+    g.Steps(90);
+    EXPECT_EQ(g.exploded, 1);
+    EXPECT_FALSE(crate.is_alive()) << "the blast breaks the crate";
+    EXPECT_EQ(g.squashed, 1) << "and squashes the slime";
+}
+
+TEST(SlimeSmash, TntSetsOffTntNearItOneAfterAnother) {
+    Game g;
+    std::vector<flecs::entity> tnt;
+    for (int i = 0; i < 3; i++) tnt.push_back(g.Spawn("tnt", kOpenField + i * 130.0f, kGround, 48, 48));
+    flecs::entity farTnt = g.Spawn("tnt", kOpenField + 2 * 130 + 400, kGround, 48, 48);
+    g.Steps(1);
+    tnt[0].get_mut<Explosive>().fuse = 0;   // lit
+    g.Steps(2);
+    EXPECT_EQ(g.exploded, 1) << "the next one waits a moment (kChainDelay)";
+    g.Steps(30);
+    EXPECT_EQ(g.exploded, 3) << "a chain reaction";
+    EXPECT_TRUE(farTnt.is_alive()) << "TNT out of reach stays";
+}
+
+TEST(SlimeSmash, LevelThreeHasGlassAndTnt) {
+    Game g(3);
+    int glass = 0, tnt = 0;
+    for (flecs::entity p : g.All<Piece>()) {
+        glass += p.get<Piece>().material == PieceKind::Glass;
+        tnt += p.get<Piece>().material == PieceKind::Tnt;
+    }
+    EXPECT_EQ(glass, 2);
+    EXPECT_EQ(tnt, 3);
+    EXPECT_EQ(g.Lv().slimes, 3);
 }
 
 TEST(SlimeSmash, AFallFromHighSquashesTheSlimeItself) {
