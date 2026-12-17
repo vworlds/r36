@@ -35,7 +35,7 @@ r36_game(ECS
 
 | Module | Import in | What it gives |
 |---|---|---|
-| `r36::sim` | game and tests (first) | `Position`, `Body` (arcade physics), `TileLayer` + `TileCollider`, `Contacts`, `Events<E>`, `Lifetime`, singletons `Pad`, `Clock`, `Gravity`, `WorldBounds` |
+| `r36::sim` | game and tests (first) | `Position`, `Body` (arcade physics), `TileLayer` + `TileCollider`, `Contacts`, `Events<E>`, `Lifetime`, `ObjectSize`, singletons `Pad`, `Clock`, `Gravity`, `WorldBounds` |
 | `r36::drawing` | game only | `Sprite`, `Label`, `CameraTarget` become 2D-layer objects; removing the component or the entity removes them |
 | `r36::box2d` | game and tests, with `r36_game(BOX2D)` | Box2D bodies: `RigidBody`, `Collider`, `PhysicsScale`; contacts into `Contacts` (`r36 docs box2d`) |
 

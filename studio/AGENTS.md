@@ -30,7 +30,7 @@ and OpenCode both work.
 | `template/` | What `r36 new` copies, including the game AGENTS.md; `template-ecs/` replaces its source for `r36 new --ecs` |
 | `docs/` | `getting-started.md` (setup, new games), `2d.md` (the 2D layer), `porting.md` (porting existing games), `ecs.md` (Flecs games), `box2d.md` (Box2D physics), `flecs/` (the Flecs guide: rules and patterns for every Flecs game). Shown by `r36 docs` |
 | `games/stars/` | 2D demo in plain raylib |
-| `examples/` | `platformer` (Hill Hopper: the 2D layer and Flecs, with rule tests; `art/make_assets.sh` makes its sheets and Tiled map from Kenney's CC0 art in `art/kenney/`), `crates` (Crate Tumble: Box2D physics, Flecs and a Tiled map with a per-tile collision shape, with rule tests; `art/make_level.py` writes its map), `football` (3D batch benchmark), `buttons` (input test) |
+| `examples/` | `platformer` (Hill Hopper: the 2D layer and Flecs, with rule tests; `art/make_assets.sh` makes its sheets and Tiled map from Kenney's CC0 art in `art/kenney/`), `crates` (Crate Tumble: Box2D physics, Flecs and Tiled levels wider than the screen, with a per-tile collision shape and rule tests; `art/make_assets.sh` draws its pieces and writes its levels), `football` (3D batch benchmark), `buttons` (input test) |
 
 ## Building and testing
 

@@ -10,7 +10,8 @@ platformers and shooters: boxes that move, stop at tiles and push each other, wi
 Use Box2D when the game is about physics: crates that topple, balls that roll down slopes, catapults, stacks,
 chains and ropes, cars, ragdolls. A game can use both, but one entity uses one of them, never both.
 
-Example: `examples/crates` (Crate Tumble: a cannon knocks a tower of crates off a cliff, with tests).
+Example: `examples/crates` (Crate Tumble: knock down buildings of wood, stone and crates so their pieces fall on
+the slimes hiding inside; levels wider than the screen, with tests).
 
 ## Setting up
 
@@ -59,7 +60,7 @@ world.prefab("hero").add<Player>()
 | `Collider` | |
 | --- | --- |
 | `shape` | `Box` (w x h), `Circle` (diameter w), `Capsule` (an upright pill w x h: characters slide over tile seams without catching) |
-| `w`, `h`, `offsetX`, `offsetY` | size and offset from the Position; `w = 0` (and `h = 0`) take the Sprite frame's size |
+| `w`, `h`, `offsetX`, `offsetY` | size and offset from the Position; `w = 0` (and `h = 0`) take the size of the Tiled object it was made from (`r36::ObjectSize`), or else the Sprite frame's |
 | `density`, `friction`, `bounce` | mass per area (heavier pushes lighter), 0 ice .. 1 rubber, 0 stops .. 1 bounces back fully |
 | `sensor` | reports contacts, never collides (coins, zones, triggers) |
 | `category`, `mask` | collision filter: two colliders touch when each one's category is in the other's mask |
@@ -95,7 +96,25 @@ world.system<const r36::Contacts>("Hits").kind(flecs::PostUpdate)
 A contact lasts as long as the two touch (every step), and `side` is the side of `a` that touches (from the
 contact normal). Contacts with solid tiles name the tile layer's entity. Sensors report what is inside them.
 For "began touching" moments, compare with the previous step in the rules, or read vphysics' own
-`vphysics::StepEvents` (begin/end events, hits with speeds: `r36 docs vphysics`).
+`vphysics::StepEvents` (begin/end events: `r36 docs vphysics`).
+
+## Impacts: how hard things hit
+
+`r36::Impacts` (a singleton, refilled every step) lists the hard hits of the last step: two bodies that met
+faster than 1 metre/s (32 pixels/s at the default scale), with `speed`, how fast they came together (pixels/s).
+A crate dropped from one tile hits at about 200, a cannon ball at about 1000. Use it for damage from falling
+things, glass that breaks, crash sounds:
+
+```cpp
+world.system<const r36::Impacts>("Hurt").kind(flecs::PostUpdate)
+    .each([](const r36::Impacts &impacts) {
+        for (const r36::Impact &i : impacts.On<Slime>())          // i.a: the slime, i.b: whatever hit it
+            if (i.speed > 140) i.a.get_mut<Slime>().health -= i.speed - 140;
+    });
+```
+
+`On<A>()` gives the hits on entities with A (b is anything, tiles included); `Between<A, B>()` the hits between
+an A and a B. A thing resting on another does not hit it again: only the moment they meet counts.
 
 ## Tiled maps
 
@@ -107,6 +126,8 @@ For "began touching" moments, compare with the previous step in the rules, or re
   select the tile, then Tile > Tile Collision Editor): rectangles, ellipses and polygons (Box2D uses a
   polygon's convex hull, at most 8 points). Then only those shapes collide. Use them for slopes, half tiles,
   thin bridges, round rocks. `R36TileShapes()` reads them (with the tile's flips applied).
+- Objects of the map get `r36::ObjectSize` (their size in Tiled), and a Collider without a size takes it: one
+  prefab ("wood") makes planks and posts of any length. Example: `examples/crates/art/make_levels.py`.
 - The body is made once, when the layer appears. After changing tiles (`R36SetTile`), remove
   `vphysics::Body` from the layer's entity to make it again.
 
@@ -136,6 +157,6 @@ auto hit = vphysics::ray_cast_closest(world, r36::ToMetres(world, p.x, p.y + 20)
 
 ## Costs
 
-Crate Tumble on the R36 (16 crates collapsing, a heavy ball, the tile outlines): 58 to 61 fps, the rules and
-physics taking 1.5 to 2.9 ms per frame. Box2D adds about 250 KB to a web download (1.71 MB for Crate Tumble,
+Crate Tumble on the R36 (a two-storey hut collapsing, 16 pieces, 3 slimes, a heavy ball, the tile outlines):
+57 to 61 fps, the rules and physics taking 1.5 to 2.9 ms per frame. Box2D adds about 250 KB to a web download (1.71 MB for Crate Tumble,
 1.47 MB for Hill Hopper without it) and a few MB to the console binary (debug information).

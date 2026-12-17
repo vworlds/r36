@@ -1,8 +1,12 @@
 // Crate Tumble
-// Aim the cannon with up and down, hold A to charge a shot, let go to fire. Knock every crate off the cliff.
+// Slimes hide in buildings. Knock the buildings down with the cannon so the pieces fall on them: squash every slime
+// to finish the level. Left and right look around the level, up and down aim, hold A to charge, let go to fire,
+// X looks back at the cannon, B starts the level again.
 //   src/rules/  what happens (module `rules`, physics by Box2D): runs in the tests too (tests/, `r36 test`)
-//   this file   how it looks and sounds (module `looks`), and the screen it plays on
+//   this file   how it looks and sounds (module `looks`), the camera, and the screen it plays on
+//   art/        make_assets.sh draws the pieces and writes the levels (assets/levels/NN.tmj, Tiled maps)
 // Guides: r36 docs box2d, r36 docs ecs, r36 docs flecs.
+#include <cmath>
 #include <memory>
 
 #include "r36.h"
@@ -12,37 +16,142 @@ using namespace crates;
 
 namespace {
 
-const R36TextStyle HUD = {.size = 32, .color = WHITE, .outline = {30, 40, 70, 255}, .outlineWidth = 3};
-const R36TextStyle BIG = {.size = 64, .color = GOLD, .outline = {30, 40, 70, 255}, .outlineWidth = 5};
-std::unique_ptr<flecs::world> world;
-R36Text *scoreText, *winText;
+const Color INK = {30, 40, 70, 255};
+const R36TextStyle HUD = {.size = 30, .color = WHITE, .outline = INK, .outlineWidth = 3};
+const R36TextStyle HINT = {.size = 24, .color = WHITE, .outline = INK, .outlineWidth = 3};
+const R36TextStyle BIG = {.size = 64, .color = GOLD, .outline = INK, .outlineWidth = 5};
+const R36TextStyle TITLE = {.size = 56, .color = WHITE, .outline = INK, .outlineWidth = 5};
 
-// The power bar above the cannon while A is held.
-void DrawPower(R36Drawing *) {
+constexpr float kPanSpeed = 900;      // pixels per second, looking around
+constexpr float kIntroHold = 1.2f;    // seconds looking at the buildings when a level starts
+constexpr float kIntroGlide = 1.8f;   // seconds gliding back to the cannon
+
+std::unique_ptr<flecs::world> world;
+int levelNumber = 1;                  // the level being played (saved as "level" when one is won)
+R36Text *countText, *hintText, *bigText, *subText, *titleText;
+
+// --- The camera: looks at the buildings first, then glides to the cannon; follows a fired ball; left and right
+// look around. It never leaves the map.
+enum class View { Intro, Free, Follow, Home };
+struct Camera {
+    View view = View::Intro;
+    float x = 0;                      // the screen's left edge in the world
+    float clock = 0;                  // seconds in the current view
+    float from = 0;                   // where a glide started
+    int shotsSeen = 0;
+} cam;
+
+float MaxCameraX() { return std::max(0.0f, world->get<Level>().width - R36_SCREEN_WIDTH); }
+
+// Where the camera looks at the cannon from (the cannon near the edge it shoots from).
+float HomeX() {
+    float x = 0;
+    world->query<const r36::Position, const Cannon>().each([&](const r36::Position &p, const Cannon &c) {
+        x = c.facing >= 0 ? p.x - 200 : p.x - (R36_SCREEN_WIDTH - 200);
+    });
+    return Clamp(x, 0, MaxCameraX());
+}
+
+// The newest ball still flying (its x), or false.
+bool NewestBall(float &x) {
+    flecs::entity_t newest = 0;
+    world->query<const r36::Position, const Ball>().each([&](flecs::entity e, const r36::Position &p, const Ball &) {
+        if (e.id() > newest) newest = e.id(), x = p.x;
+    });
+    return newest != 0;
+}
+
+void GoHome() {
+    cam.view = View::Home;
+    cam.clock = 0;
+    cam.from = cam.x;
+}
+
+void UpdateCamera(float dt) {
+    cam.clock += dt;
+    const float pan = R36Stick(0).x + R36Stick(1).x;   // (the left stick follows the d-pad too)
+    if (std::fabs(pan) > 0.25f) {
+        cam.view = View::Free;
+        cam.x += Clamp(pan, -1, 1) * kPanSpeed * dt;
+    }
+    if (R36ButtonPressed(R36_X)) GoHome();
+    const Level &level = world->get<Level>();
+    if (level.shots > cam.shotsSeen) {                 // a ball was fired: follow it
+        cam.shotsSeen = level.shots;
+        cam.view = View::Follow;
+    }
+    switch (cam.view) {
+        case View::Intro:
+            if (cam.clock > kIntroHold) GoHome();
+            else cam.x = MaxCameraX();
+            break;
+        case View::Home: {
+            const float t = std::min(1.0f, cam.clock / kIntroGlide);
+            const float ease = t * t * (3 - 2 * t);
+            cam.x = cam.from + (HomeX() - cam.from) * ease;
+            if (t >= 1) cam.view = View::Free;
+            break;
+        }
+        case View::Follow: {
+            float bx = 0;
+            if (NewestBall(bx)) cam.x += (bx - R36_SCREEN_WIDTH * 0.45f - cam.x) * std::min(1.0f, 6 * dt);
+            else cam.view = View::Free;
+            break;
+        }
+        case View::Free:
+            break;
+    }
+    cam.x = Clamp(cam.x, 0, MaxCameraX());
+    R36MainCamera()->x = std::round(cam.x);
+    R36MainCamera()->y = 0;
+}
+
+// --- Drawings in the world: the power bar above the cannon, and arrows at the screen's edges pointing at slimes
+// out of sight.
+void DrawWorldExtras(R36Drawing *) {
     world->query<const r36::Position, const Cannon>().each([](const r36::Position &p, const Cannon &c) {
         if (!c.charging) return;
         const float x = p.x - 40, y = p.y - 70;
         DrawRectangle((int)x, (int)y, 80, 12, Fade(BLACK, 0.5f));
         DrawRectangle((int)x + 2, (int)y + 2, (int)(76 * c.power), 8, c.power < 1 ? ORANGE : RED);
     });
+    const float left = cam.x, right = cam.x + R36_SCREEN_WIDTH;
+    world->query<const r36::Position, const Slime>().each([&](const r36::Position &p, const Slime &) {
+        if (p.x > left - 20 && p.x < right + 20) return;
+        const float y = Clamp(p.y, 60, R36_SCREEN_HEIGHT - 20);
+        if (p.x >= right) DrawTriangle({right - 6, y}, {right - 24, y - 12}, {right - 24, y + 12}, {120, 200, 60, 230});
+        else DrawTriangle({left + 6, y}, {left + 24, y + 12}, {left + 24, y - 12}, {120, 200, 60, 230});
+    });
 }
 
-// How things look and sound. Only in the game: the tests run the rules without it.
+// --- How things look and sound. Only in the game: the tests run the rules without it.
 struct looks {
     explicit looks(flecs::world &w) {
         w.module<looks>();
         w.import<r36::drawing>();
         w.import<rules>();
-        w.lookup("crate").set(r36::Sprite{.sheet = "crate", .depth = 2, .scaleX = kCrateSize / 70,
-                                          .scaleY = kCrateSize / 70});
+        w.lookup("wood").set(r36::Sprite{.sheet = "wood", .depth = 2});
+        w.lookup("stone").set(r36::Sprite{.sheet = "stone", .depth = 2});
+        w.lookup("crate").set(r36::Sprite{.sheet = "crate", .depth = 2});
+        w.lookup("slime").set(r36::Sprite{.sheet = "slime", .depth = 1});
+        w.lookup("squashed").set(r36::Sprite{.sheet = "slime", .frame = 2, .depth = 1});
         w.lookup("ball").set(r36::Sprite{.sheet = "ball", .depth = 3});
         w.lookup("cannon").set(r36::Sprite{.sheet = "barrel", .depth = 4});
 
-        // The barrel points where the cannon aims; hit crates warm up.
+        // Pieces are stretched to the size of their Tiled object; tall wood is a post.
+        w.system<const r36::ObjectSize, r36::Sprite>("FitPieces").kind(flecs::PreStore).with<Piece>()
+            .each([](const r36::ObjectSize &size, r36::Sprite &s) {
+                if (s.sheet && TextIsEqual(s.sheet, "wood") && size.h > size.w) s.sheet = "woodV";
+                float fw = 0, fh = 0;
+                if (!R36SheetFrameSize(s.sheet, &fw, &fh)) return;
+                s.scaleX = size.w / fw;
+                s.scaleY = size.h / fh;
+            });
+        // The barrel points where the cannon aims; hurt slimes look hurt.
         w.system<const Cannon, r36::Sprite>("PointBarrel").kind(flecs::PreStore)
-            .each([](const Cannon &c, r36::Sprite &s) { s.angle = c.aim; });
-        w.system<const Crate, r36::Sprite>("WarmCrates").kind(flecs::PreStore)
-            .each([](const Crate &c, r36::Sprite &s) { s.tint = c.hit ? Color{255, 210, 170, 255} : WHITE; });
+            .each([](const Cannon &c, r36::Sprite &s) { s.angle = AimAngle(c); });
+        w.system<const Slime, r36::Sprite>("HurtSlimes").kind(flecs::PreStore)
+            .each([](const Slime &slime, r36::Sprite &s) { s.frame = slime.health < kSlimeHealth ? 1 : 0; });
 
         // Sounds and buzzes.
         w.system<const r36::Events<Fired>>("ShotSounds").kind(flecs::OnStore)
@@ -51,21 +160,28 @@ struct looks {
                 R36PlaySfx(R36_SFX_EXPLOSION);
                 R36Vibrate(0.12f);
             });
-        w.system<const r36::Events<CrateDown>>("CrateSounds").kind(flecs::OnStore)
-            .each([](const r36::Events<CrateDown> &ev) {
-                for (size_t i = 0; i < ev.items.size(); i++) R36PlaySfx(R36_SFX_COIN);
+        w.system<const r36::Events<Crash>>("CrashSounds").kind(flecs::OnStore)
+            .each([](const r36::Events<Crash> &ev) {
+                if (!ev.items.empty()) R36PlaySfx(R36_SFX_BLIP);
             });
-        w.system<const r36::Events<TowerDown>, const Level>("WinSound").kind(flecs::OnStore)
-            .each([](const r36::Events<TowerDown> &ev, const Level &level) {
+        w.system<const r36::Events<SlimeHurt>>("HurtSounds").kind(flecs::OnStore)
+            .each([](const r36::Events<SlimeHurt> &ev) {
+                if (!ev.items.empty()) R36PlaySfx(R36_SFX_HIT);
+            });
+        w.system<const r36::Events<SlimeSquashed>>("SquashSounds").kind(flecs::OnStore)
+            .each([](const r36::Events<SlimeSquashed> &ev) {
                 if (ev.items.empty()) return;
-                R36PlaySfx(R36_SFX_POWERUP);
-                R36SetText(winText, "Tower down in %d shots!", level.shots);
-                winText->visible = true;
+                R36PlaySfx(R36_SFX_COIN);
+                R36Vibrate(0.08f);
+            });
+        w.system<const r36::Events<LevelWon>>("WinSound").kind(flecs::OnStore)
+            .each([](const r36::Events<LevelWon> &ev) {
+                if (!ev.items.empty()) R36PlaySfx(R36_SFX_POWERUP);
             });
     }
 };
 
-// Pictures made in code (the crates and tiles are Kenney's, in assets/).
+// Pictures made in code (the pieces and slimes are in assets/, drawn by art/make_assets.sh).
 void MakePictures() {
     Image ball = GenImageColor((int)kBallSize, (int)kBallSize, BLANK);
     ImageDrawCircle(&ball, 14, 14, 13, {40, 44, 56, 255});
@@ -82,32 +198,73 @@ void MakePictures() {
     UnloadImage(barrel);
 }
 
+R36Text *ScreenText(float x, float y, const char *text, R36TextStyle style, float originX) {
+    R36Text *t = R36AddText(x, y, text, style);
+    t->originX = originX;
+    t->scrollFactorX = t->scrollFactorY = 0;   // fixed on the screen
+    t->depth = 100;
+    return t;
+}
+
 void PlayCreate() {
     R36MainCamera()->background = {150, 205, 240, 255};
-    scoreText = R36AddText(24, 20, "", HUD);
-    scoreText->depth = 100;
-    winText = R36AddText(R36_SCREEN_WIDTH / 2.0f, 260, "", BIG);
-    winText->originX = 0.5f;
-    winText->depth = 100;
-    winText->visible = false;
-    R36AddDrawing(50, DrawPower);
     world = std::make_unique<flecs::world>();
     world->import<looks>();   // (imports r36::sim, r36::box2d, r36::drawing and the rules)
-    StartLevel(*world);
+    if (!StartLevel(*world, levelNumber)) {
+        levelNumber = 1;
+        StartLevel(*world, levelNumber);
+    }
+    cam = Camera{};
+    cam.x = MaxCameraX();
+    const Level &level = world->get<Level>();
+    ScreenText(24, 18, TextFormat("Level %d", level.number), HUD, 0);
+    countText = ScreenText(R36_SCREEN_WIDTH - 24, 18, "", HUD, 1);
+    hintText = ScreenText(R36_SCREEN_WIDTH / 2.0f, R36_SCREEN_HEIGHT - 44,
+                          "LEFT/RIGHT look around   UP/DOWN aim   hold A to shoot   X: cannon", HINT, 0.5f);
+    titleText = ScreenText(R36_SCREEN_WIDTH / 2.0f, 200,
+                           TextFormat("Level %d: %s", level.number, level.title.c_str()), TITLE, 0.5f);
+    bigText = ScreenText(R36_SCREEN_WIDTH / 2.0f, 250, "", BIG, 0.5f);
+    subText = ScreenText(R36_SCREEN_WIDTH / 2.0f, 340, "", HUD, 0.5f);
+    bigText->visible = subText->visible = false;
+    R36TweenTo(&titleText->alpha, 0, 0.6f, R36_EASE_SINE_IN_OUT)->delay = 2.2f;
+    R36TweenTo(&hintText->alpha, 0, 1.0f, R36_EASE_SINE_IN_OUT)->delay = 8;
+    R36AddDrawing(50, DrawWorldExtras);
 }
 
 void PlayUpdate(float dt) {
     r36::Simulate(*world, dt);
+    UpdateCamera(dt);
     const Level &level = world->get<Level>();
-    R36SetText(scoreText, "crates down: %d / %d    shots: %d", level.knocked, level.crates, level.shots);
-    if (R36ButtonPressed(R36_B) || (level.won && R36ButtonPressed(R36_A))) R36RestartScene();
+    R36SetText(countText, "balls: %d    slimes: %d", level.BallsLeft(), level.slimes - level.squashed);
+    if (level.won && !bigText->visible) {
+        R36SaveNumber("level", LevelExists(level.number + 1) ? level.number + 1 : 1);
+        R36SetText(bigText, LevelExists(level.number + 1) ? "Level complete!" : "You beat every level!");
+        R36SetText(subText, level.shots == 1 ? "with 1 ball   A: next" : "with %d balls   A: next", level.shots);
+        bigText->visible = subText->visible = true;
+    } else if (level.lost && !bigText->visible) {
+        R36SetText(bigText, "Out of balls!");
+        R36SetText(subText, "A: try again");
+        bigText->visible = subText->visible = true;
+    }
+    if (level.won && R36ButtonPressed(R36_A)) {
+        levelNumber = LevelExists(level.number + 1) ? level.number + 1 : 1;
+        R36RestartScene();
+    } else if (R36ButtonPressed(R36_B) || (level.lost && R36ButtonPressed(R36_A))) {
+        R36RestartScene();
+    }
 }
 
 const R36Scene PlayScene = {"play", PlayCreate, PlayUpdate};
 
 void Init() {
     R36LoadSheet("crate", "assets/crate.png", 0, 0);
+    R36LoadSheet("wood", "assets/wood.png", 0, 0);
+    R36LoadSheet("woodV", "assets/woodV.png", 0, 0);
+    R36LoadSheet("stone", "assets/stone.png", 0, 0);
+    R36LoadSheet("slime", "assets/slime.png", 60, 40);
     MakePictures();
+    levelNumber = R36LoadNumber("level", 1);
+    if (!LevelExists(levelNumber)) levelNumber = 1;
     R36StartScene(&PlayScene, nullptr);
 }
 

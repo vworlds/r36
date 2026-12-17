@@ -133,6 +133,12 @@ struct Events {
 template <typename E>
 void RegisterEvent(flecs::world &world);
 
+// The size of the Tiled object an entity was made from (SpawnMapObjects; objects with a size). A Body or a
+// Box2D Collider without a size takes it, so one prefab makes planks, zones or doors of any size.
+struct ObjectSize {
+    float w = 0, h = 0;
+};
+
 // Removes the entity when the time runs out (shots, sparks, a squashed enemy).
 struct Lifetime {
     float seconds = 0;
@@ -172,7 +178,8 @@ void Step(flecs::world &world, int steps = 1);
 // Tiled maps: a tile layer as an entity named like the layer (TileLayer, plus TileCollider with collide; show:
 // drawn), and the map's objects as entities. For each object whose Class is the name of a prefab
 // (world.prefab("slime")...), an instance is made at the object's centre (Position), named like the object if
-// that name is unique. A Body with no size takes the object's size (zones: goals, doors). Custom properties
+// that name is unique. Objects with a size get ObjectSize; a Body (or a Box2D Collider) with no size takes it
+// (zones, goals, doors, planks of any length). Custom properties
 // named "Component.field" set that field (it needs reflection: .member(&Patrol::speed, "speed")). Returns how
 // many were made. Call these outside systems, after every module is imported (guide rule 3).
 flecs::entity SpawnTileLayer(flecs::world &world, R36Tilemap *map, const char *layer, bool collide,

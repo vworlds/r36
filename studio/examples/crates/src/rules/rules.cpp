@@ -1,16 +1,29 @@
 #include "rules.hpp"
 
 #include <cmath>
+#include <cstdio>
 
 namespace crates {
 
+namespace {
+
+void LevelPath(int number, char *out, size_t size) { std::snprintf(out, size, "assets/levels/%02d.tmj", number); }
+
+bool OffTheWorld(const r36::Position &p, const Level &level) {
+    return p.y > level.height + kMargin || p.x < -kMargin || p.x > level.width + kMargin;
+}
+
+}  // namespace
+
+float AimAngle(const Cannon &c) { return c.facing >= 0 ? -c.elevation : -180 + c.elevation; }
+
 Vector2 Muzzle(const r36::Position &p, const Cannon &c) {
-    const float a = c.aim * DEG2RAD;
+    const float a = AimAngle(c) * DEG2RAD;
     return {p.x + std::cos(a) * kMuzzle, p.y + std::sin(a) * kMuzzle};
 }
 
 Vector2 ShotVelocity(const Cannon &c) {
-    const float a = c.aim * DEG2RAD, speed = kSlowestShot + (kFastestShot - kSlowestShot) * c.power;
+    const float a = AimAngle(c) * DEG2RAD, speed = kSlowestShot + (kFastestShot - kSlowestShot) * c.power;
     return {std::cos(a) * speed, std::sin(a) * speed};
 }
 
@@ -18,42 +31,62 @@ rules::rules(flecs::world &world) {
     world.module<rules>();
     world.import<r36::box2d>();   // (imports r36::sim)
 
-    world.component<Crate>().member(&Crate::hit, "hit");
-    world.component<Ball>();
     world.component<Cannon>()
-        .member(&Cannon::aim, "aim").member(&Cannon::power, "power").member(&Cannon::charging, "charging");
+        .member(&Cannon::elevation, "elevation").member(&Cannon::facing, "facing")
+        .member(&Cannon::power, "power").member(&Cannon::charging, "charging");
+    world.component<Ball>().member(&Ball::still, "still");
+    world.component<Slime>().member(&Slime::health, "health");
+    world.component<Squashed>();
+    world.component<Piece>();
     world.component<Level>().add(flecs::Singleton);
     world.component<Level>()
-        .member(&Level::crates, "crates").member(&Level::knocked, "knocked")
-        .member(&Level::shots, "shots").member(&Level::won, "won");
+        .member(&Level::number, "number").member(&Level::balls, "balls").member(&Level::shots, "shots")
+        .member(&Level::slimes, "slimes").member(&Level::squashed, "squashed")
+        .member(&Level::width, "width").member(&Level::height, "height").member(&Level::waiting, "waiting")
+        .member(&Level::won, "won").member(&Level::lost, "lost");
     world.set(Level{});
     r36::RegisterEvent<Fired>(world);
-    r36::RegisterEvent<CrateDown>(world);
-    r36::RegisterEvent<TowerDown>(world);
+    r36::RegisterEvent<SlimeHurt>(world);
+    r36::RegisterEvent<SlimeSquashed>(world);
+    r36::RegisterEvent<Crash>(world);
+    r36::RegisterEvent<LevelWon>(world);
+    r36::RegisterEvent<LevelLost>(world);
 
-    // Prefabs (outside the module, so their names are plain: the Tiled objects' classes say "cannon", "crate").
+    // Prefabs (outside the module, so their names are plain: the Tiled objects' classes say "wood", "slime").
+    // Pieces and slimes take the size of their Tiled object (r36::ObjectSize).
     flecs::entity scope = world.set_scope(0);
     world.prefab("cannon").add<Cannon>();
-    world.prefab("crate").add<Crate>()
+    world.prefab("wood").add<Piece>()
         .set(r36::RigidBody{})
-        .set(r36::Collider{.w = kCrateSize, .h = kCrateSize, .density = 1, .friction = 0.7f});
-    world.prefab("ball").add<Ball>()
+        .set(r36::Collider{.density = 0.6f, .friction = 0.7f});
+    world.prefab("stone").add<Piece>()
+        .set(r36::RigidBody{})
+        .set(r36::Collider{.density = 2.5f, .friction = 0.8f});
+    world.prefab("crate").add<Piece>()
+        .set(r36::RigidBody{})
+        .set(r36::Collider{.density = 1, .friction = 0.7f});
+    world.prefab("slime").set(Slime{kSlimeHealth})
+        .set(r36::RigidBody{.angularDamping = 2})
+        .set(r36::Collider{.density = 0.8f, .friction = 0.9f});
+    world.prefab("squashed").add<Squashed>().set(r36::Lifetime{kSquashTime});
+    world.prefab("ball").set(Ball{})
         .set(r36::RigidBody{.bullet = true})
-        .set(r36::Lifetime{12})   // a ball resting somewhere goes after a while
+        .set(r36::Lifetime{15})
         .set(r36::Collider{.shape = r36::ColliderShape::Circle, .w = kBallSize, .density = kBallDensity,
                            .friction = 0.4f, .bounce = 0.3f});
     world.set_scope(scope);
 
-    // OnUpdate: up and down aim; holding A charges, letting go fires a ball.
+    // OnUpdate: up raises the barrel, down lowers it; holding A charges, letting go fires a ball.
     world.system<const r36::Position, Cannon, const r36::Pad, Level, r36::Events<Fired>>("Aim")
         .each([](flecs::iter &it, size_t, const r36::Position &p, Cannon &c, const r36::Pad &pad, Level &level,
                  r36::Events<Fired> &fired) {
             const float dt = (float)it.delta_time();
-            float turn = pad.stickY;
-            if (pad.Down(R36_UP)) turn = -1;
-            if (pad.Down(R36_DOWN)) turn = 1;
-            c.aim = Clamp(c.aim + turn * kAimSpeed * dt, kAimHighest, kAimLowest);
-            if (pad.Down(R36_A) && !level.won) {
+            float raise = -pad.stickY;
+            if (pad.Down(R36_UP)) raise = 1;
+            if (pad.Down(R36_DOWN)) raise = -1;
+            c.elevation = Clamp(c.elevation + raise * kAimSpeed * dt, kAimLowest, kAimHighest);
+            const bool canShoot = !level.won && !level.lost && level.BallsLeft() > 0;
+            if (pad.Down(R36_A) && canShoot) {
                 c.charging = true;
                 c.power = std::min(1.0f, c.power + dt / kChargeTime);
             } else if (c.charging) {
@@ -68,40 +101,91 @@ rules::rules(flecs::world &world) {
             }
         });
 
-    // PostUpdate: a crate a ball touches is hit (Box2D contacts come in r36::Contacts, like the basic physics').
-    world.system<const r36::Contacts>("Hits").kind(flecs::PostUpdate)
-        .each([](const r36::Contacts &contacts) {
-            for (const r36::Contact &c : contacts.Between<Crate, Ball>()) c.a.get_mut<Crate>().hit = true;
+    // PostUpdate: hard hits hurt slimes (balls, falling pieces, or the slime's own fall), and make pieces crash.
+    world.system<const r36::Impacts, r36::Events<SlimeHurt>, r36::Events<Crash>>("Hurt").kind(flecs::PostUpdate)
+        .each([](const r36::Impacts &impacts, r36::Events<SlimeHurt> &hurt, r36::Events<Crash> &crash) {
+            for (const r36::Impact &i : impacts.On<Slime>()) {
+                if (i.speed <= kHurtSpeed) continue;
+                i.a.get_mut<Slime>().health -= i.speed - kHurtSpeed;
+                hurt.items.push_back({i.x, i.y});
+            }
+            for (const r36::Impact &i : impacts.On<Piece>()) {
+                if (i.speed > 2 * kHurtSpeed && crash.items.size() < 4) crash.items.push_back({i.x, i.y, i.speed});
+            }
         });
 
-    // PostUpdate: what falls off the world is gone; the tower is down when every crate is.
-    world.system<const r36::Position, const Crate, Level, r36::Events<CrateDown>, r36::Events<TowerDown>>(
-            "CratesFall").kind(flecs::PostUpdate)
-        .each([](flecs::iter &it, size_t i, const r36::Position &p, const Crate &, Level &level,
-                 r36::Events<CrateDown> &down, r36::Events<TowerDown> &tower) {
-            if (p.y < kGone) return;
-            level.knocked++;
-            down.items.push_back({p.x});
-            if (level.knocked == level.crates && !level.won) {
-                level.won = true;
-                tower.items.push_back({});
-            }
+    // PostUpdate: a slime without health, or off the world, is squashed; the level is won when all are.
+    world.system<const r36::Position, const Slime, Level, r36::Events<SlimeSquashed>, r36::Events<LevelWon>>(
+            "Squash").kind(flecs::PostUpdate)
+        .each([](flecs::iter &it, size_t i, const r36::Position &p, const Slime &slime, Level &level,
+                 r36::Events<SlimeSquashed> &squashed, r36::Events<LevelWon> &won) {
+            if (slime.health > 0 && !OffTheWorld(p, level)) return;
+            it.stage().entity().is_a(it.world().lookup("squashed")).set(p);
             it.entity(i).destruct();
+            squashed.items.push_back({p.x, p.y});
+            level.squashed++;
+            if (level.squashed == level.slimes && !level.won && !level.lost) {
+                level.won = true;
+                won.items.push_back({});
+            }
         });
-    world.system<const r36::Position>("BallsFall").kind(flecs::PostUpdate).with<Ball>()
-        .each([](flecs::iter &it, size_t i, const r36::Position &p) {
-            if (p.y > kGone || p.x < -200 || p.x > R36_SCREEN_WIDTH + 200) it.entity(i).destruct();
+
+    // PostUpdate: pieces that fall off the world go; a ball slows down while it rolls (Box2D balls would roll on
+    // forever), and goes when it falls off or comes to rest.
+    world.system<const r36::Position, const Level>("PiecesFall").kind(flecs::PostUpdate).with<Piece>()
+        .each([](flecs::iter &it, size_t i, const r36::Position &p, const Level &level) {
+            if (OffTheWorld(p, level)) it.entity(i).destruct();
+        });
+    world.system<const r36::Position, const r36::RigidBody, Ball, const Level>("BallsRest").kind(flecs::PostUpdate)
+        .each([](flecs::iter &it, size_t i, const r36::Position &p, const r36::RigidBody &rb, Ball &ball,
+                 const Level &level) {
+            const float dt = (float)it.delta_time();
+            if (rb.onFloor) {
+                const float keep = std::max(0.0f, 1 - kBallRolling * dt);
+                r36::SetVelocity(it.entity(i), rb.vx * keep, rb.vy);
+            }
+            ball.still = std::hypot(rb.vx, rb.vy) < 30 ? ball.still + dt : 0;
+            if (OffTheWorld(p, level) || ball.still > kBallRests) it.entity(i).destruct();
+        });
+
+    // PostUpdate: no balls left and none flying: once things have settled, the level is lost.
+    flecs::query<const Ball> balls = world.query<const Ball>();
+    world.system<Level, r36::Events<LevelLost>>("OutOfBalls").kind(flecs::PostUpdate)
+        .each([balls](flecs::iter &it, size_t, Level &level, r36::Events<LevelLost> &lost) {
+            if (level.won || level.lost || level.BallsLeft() > 0 || balls.count() > 0) {
+                level.waiting = 0;
+                return;
+            }
+            level.waiting += (float)it.delta_time();
+            if (level.waiting > kSettleTime) {
+                level.lost = true;
+                lost.items.push_back({});
+            }
         });
 }
 
-bool StartLevel(flecs::world &world, const char *path) {
+bool LevelExists(int number) {
+    char path[64];
+    LevelPath(number, path, sizeof path);
+    return FileExists(path);
+}
+
+bool StartLevel(flecs::world &world, int number) {
+    char path[64];
+    LevelPath(number, path, sizeof path);
     R36Tilemap *map = R36LoadTilemap(path);
     if (!map) return false;
     world.set(r36::Gravity{0, kGravity});
-    world.set(Level{});
+    Level level;
+    level.number = number;
+    level.title = R36PropString(R36MapProps(map), "title", "");
+    level.balls = R36PropInt(R36MapProps(map), "balls", 4);
+    level.width = (float)(map->width * map->tileWidth);
+    level.height = (float)(map->height * map->tileHeight);
+    world.set(level);
     r36::SpawnTileLayer(world, map, "ground", true);
     r36::SpawnMapObjects(world, map, "objects");
-    world.get_mut<Level>().crates = world.query<const Crate>().count();   // (queries skip the prefab)
+    world.get_mut<Level>().slimes = world.query<const Slime>().count();   // (queries skip the prefab)
     return true;
 }
 

@@ -29,10 +29,14 @@ vphysics::BodyType TypeOf(BodyKind kind) {
     return vphysics::BodyType::DYNAMIC;
 }
 
-// The collider's size: its own, or the Sprite frame's (scaled), at least one pixel.
-void ColliderSize(const Collider &c, const Sprite *sprite, float &w, float &h) {
+// The collider's size: its own, or its Tiled object's, or the Sprite frame's (scaled), at least one pixel.
+void ColliderSize(const Collider &c, const ObjectSize *object, const Sprite *sprite, float &w, float &h) {
     w = c.w;
     h = c.h;
+    if (object) {
+        if (w <= 0) w = object->w;
+        if (h <= 0) h = object->h;
+    }
     if ((w <= 0 || h <= 0) && sprite && sprite->sheet) {
         float fw = 0, fh = 0;
         if (R36SheetFrameSize(sprite->sheet, &fw, &fh)) {
@@ -44,8 +48,8 @@ void ColliderSize(const Collider &c, const Sprite *sprite, float &w, float &h) {
     h = std::max(h, 1.0f);
 }
 
-void MakeBody(flecs::entity e, const Position &p, const RigidBody &rb, const Collider &c, const Sprite *sprite,
-              double ppm) {
+void MakeBody(flecs::entity e, const Position &p, const RigidBody &rb, const Collider &c, const ObjectSize *object,
+              const Sprite *sprite, double ppm) {
     vphysics::create_body(e, {.type = TypeOf(rb.kind),
                               .position = {p.x / ppm, p.y / ppm},
                               .angle = rb.angle / kDegrees,
@@ -62,9 +66,10 @@ void MakeBody(flecs::entity e, const Position &p, const RigidBody &rb, const Col
                                  .friction = c.friction,
                                  .restitution = c.bounce,
                                  .sensor = c.sensor,
-                                 .sensor_events = true};
+                                 .sensor_events = true,
+                                 .hit_events = !c.sensor};
     float w = 0, h = 0;
-    ColliderSize(c, sprite, w, h);
+    ColliderSize(c, object, sprite, w, h);
     const vphysics::Vec2 centre{c.offsetX / ppm, c.offsetY / ppm};
     switch (c.shape) {
         case ColliderShape::Circle:
@@ -212,6 +217,8 @@ box2d::box2d(flecs::world &world) {
     world.component<BodyKind>();
     world.component<ColliderShape>();
     world.component<PhysicsScale>().add(flecs::Singleton);
+    world.component<Impacts>().add(flecs::Singleton);
+    world.set(Impacts{});
     world.component<PhysicsScale>().member(&PhysicsScale::pixelsPerMetre, "pixelsPerMetre");
     if (!world.has<PhysicsScale>()) world.set(PhysicsScale{});
     world.component<RigidBody>()
@@ -254,11 +261,13 @@ box2d::box2d(flecs::world &world) {
         });
 
     // New entities get their bodies before the rules run (OnUpdate), so rules can push them at once.
-    world.system<const Position, const RigidBody, const Collider, const Sprite *>("MakeBodies")
+    world.system<const Position, const RigidBody, const Collider, const ObjectSize *, const Sprite *>("MakeBodies")
         .kind(flecs::PreUpdate)
         .without<vphysics::Body>()
         .each([](flecs::iter &it, size_t i, const Position &p, const RigidBody &rb, const Collider &c,
-                 const Sprite *sprite) { MakeBody(it.entity(i), p, rb, c, sprite, Ppm(it.world())); });
+                 const ObjectSize *object, const Sprite *sprite) {
+            MakeBody(it.entity(i), p, rb, c, object, sprite, Ppm(it.world()));
+        });
     world.system<const TileLayer>("MakeTileBodies")
         .kind(flecs::PreUpdate)
         .with<TileCollider>()
@@ -312,6 +321,20 @@ box2d::box2d(flecs::world &world) {
                         contacts.items.push_back({e, flecs::entity(w, t.other), SideOf(t.normal)});
                     }
                 }
+            }
+        });
+
+    // The step's hard hits, in pixels.
+    world.system<const vphysics::StepEvents, Impacts>("BoxImpacts")
+        .kind(flecs::OnValidate)
+        .each([](flecs::iter &it, size_t, const vphysics::StepEvents &events, Impacts &impacts) {
+            const flecs::world w = it.world().get_world();
+            const double ppm = Ppm(w);
+            impacts.items.clear();
+            for (const vphysics::Hit &h : events.hits) {
+                if (!h.a || !h.b || !w.is_alive(h.a) || !w.is_alive(h.b)) continue;
+                impacts.items.push_back({flecs::entity(w, h.a), flecs::entity(w, h.b), (float)(h.point.x * ppm),
+                                         (float)(h.point.y * ppm), (float)(h.speed * ppm)});
             }
         });
 

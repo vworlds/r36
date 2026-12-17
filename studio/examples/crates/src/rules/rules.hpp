@@ -1,55 +1,82 @@
 // The rules of Crate Tumble: what happens. No drawing or sounds here: the tests (tests/) run these without a
 // window. Physics: Box2D through r36_box2d.hpp (r36 docs box2d). Follow the Flecs guide (r36 docs flecs).
+//
+// Slimes hide in buildings of wood, stone and crates. The player has a few cannon balls per level: knock the
+// buildings down so their pieces fall on the slimes. A slime hit hard enough (by a ball, a falling piece, or by
+// falling itself) is squashed; the level is won when every slime is. Levels: assets/levels/NN.tmj.
 #pragma once
+#include <string>
+
 #include "r36_box2d.hpp"
 
 namespace crates {
 
-// Tags and components
-struct Crate {
-    bool hit = false;                 // a ball has touched it
-};
-struct Ball {};
+// Components
 struct Cannon {
-    float aim = -35;                  // degrees: 0 points right, -90 straight up
+    float elevation = 35;             // degrees above the ground
+    int facing = 1;                   // 1: shoots to the right, -1: to the left (Tiled: Cannon.facing)
     float power = 0;                  // 0..1 while A is held
     bool charging = false;
 };
+struct Ball {
+    float still = 0;                  // seconds it has hardly moved (then it goes)
+};
+struct Slime {
+    float health = 100;
+};
+struct Squashed {};                   // a slime that lost: it shows squashed a moment, then goes
+struct Piece {};                      // a piece of a building (wood, stone, crate)
 
 // The level (a singleton).
 struct Level {
-    int crates = 0;                   // crates at the start
-    int knocked = 0;                  // crates knocked off the cliff
+    int number = 1;
+    std::string title;
+    int balls = 4;                    // cannon balls the level gives
     int shots = 0;
-    bool won = false;
+    int slimes = 0;                   // slimes at the start
+    int squashed = 0;
+    float width = R36_SCREEN_WIDTH, height = R36_SCREEN_HEIGHT;   // the map, in pixels
+    float waiting = 0;                // seconds since the last ball stopped, with no balls left
+    bool won = false, lost = false;
+    int BallsLeft() const { return balls - shots; }
 };
 
 // The tuning, in one place.
 constexpr float kGravity = 600;       // pixels/s²
-constexpr float kAimSpeed = 60;       // degrees per second
-constexpr float kAimHighest = -80, kAimLowest = -5;
+constexpr float kAimSpeed = 50;       // degrees per second
+constexpr float kAimLowest = 5, kAimHighest = 85;
 constexpr float kChargeTime = 1.2f;   // seconds of A for a full-power shot
 constexpr float kSlowestShot = 450, kFastestShot = 1300;   // pixels per second
 constexpr float kBallSize = 28;       // pixels across
-constexpr float kBallDensity = 6;     // heavier than a crate (1): it knocks them over
-constexpr float kCrateSize = 48;
+constexpr float kBallDensity = 6;     // heavier than wood (0.6): it knocks buildings over
 constexpr float kMuzzle = 44;         // the ball leaves the cannon this far from its centre
-constexpr float kGone = R36_SCREEN_HEIGHT + 120;   // below this, crates and balls have fallen off the world
+constexpr float kSlimeHealth = 100;
+constexpr float kHurtSpeed = 140;     // hits slower than this (pixels/s) do not hurt a slime
+constexpr float kSquashTime = 0.8f;   // seconds a squashed slime stays
+constexpr float kBallRests = 1.0f;    // a ball that hardly moves this long goes
+constexpr float kBallRolling = 2.5f;  // a ball rolling on something slows down this fast (1/s)
+constexpr float kSettleTime = 3.0f;   // seconds to wait after the last ball, before the level is lost
+constexpr float kMargin = 150;        // things this far outside the map have fallen off the world
 
 // Events (r36::Events<T> buffers) for the looks and sounds.
 struct Fired { float x, y; };
-struct CrateDown { float x; };
-struct TowerDown {};
+struct SlimeHurt { float x, y; };
+struct SlimeSquashed { float x, y; };
+struct Crash { float x, y, speed; };  // a piece hit something hard
+struct LevelWon {};
+struct LevelLost {};
 
 // The rules: components, prefabs and systems.
 struct rules {
     explicit rules(flecs::world &world);
 };
 
-// Loads the level (a Tiled map: the ground and cliff tiles, the cannon and the crates as objects).
-bool StartLevel(flecs::world &world, const char *path = "assets/level.tmj");
+// Loads level `number` (assets/levels/NN.tmj). False when there is no such level.
+bool StartLevel(flecs::world &world, int number);
+bool LevelExists(int number);
 
-// Where a shot of the cannon leaves it, and how fast (pixels/s): for the looks and the tests.
+// Where a shot of the cannon leaves it, its direction (degrees on the screen) and speed: for looks and tests.
+float AimAngle(const Cannon &c);
 Vector2 Muzzle(const r36::Position &p, const Cannon &c);
 Vector2 ShotVelocity(const Cannon &c);
 

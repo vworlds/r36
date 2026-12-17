@@ -64,7 +64,7 @@ enum class ColliderShape : uint8_t {
 };
 
 // The shape of the body, centred on the Position moved by (offsetX, offsetY). w = 0 (and h = 0) take the size of
-// the entity's Sprite frame.
+// the Tiled object it was made from (ObjectSize: planks of any length from one prefab), or else of its Sprite frame.
 struct Collider {
     ColliderShape shape = ColliderShape::Box;
     float w = 0, h = 0;
@@ -75,6 +75,25 @@ struct Collider {
     bool sensor = false;             // reports contacts, never collides (coins, zones, triggers)
     uint64_t category = 1;           // collision filter: two colliders touch when each one's category is in
     uint64_t mask = ~uint64_t{0};    //   the other's mask (bits named by the game: 1, 2, 4...)
+};
+
+// Hard hits in the last step (a singleton, refilled every step): two bodies that met faster than 32 pixels/s.
+// `speed` is how fast they came together (pixels/s), so it says how hard: a crate dropped from 1 tile hits at
+// about 200, a cannon ball at 1000. Rules read it in PostUpdate (enemies hurt by falling things, glass that
+// breaks, crash sounds). Hits with a tile layer name the layer's entity.
+struct Impact {
+    flecs::entity a, b;
+    float x, y;                      // where (pixels)
+    float speed;                     // pixels per second
+};
+struct Impacts {
+    std::vector<Impact> items;
+    // The hits where one entity has A and the other has B, ordered so that a has A.
+    template <typename A, typename B>
+    std::vector<Impact> Between() const;
+    // The hits on an entity with A, ordered so that a has A (b: what hit it, any entity).
+    template <typename A>
+    std::vector<Impact> On() const;
 };
 
 // The module: Box2D for the world (vphysics), bodies from RigidBody + Collider, tile layers, poses, contacts.
@@ -96,5 +115,29 @@ float Mass(flecs::entity e);                            // kilograms (density x 
 // Between pixels and Box2D's metres, for the vphysics API (joints, queries, forces in newtons).
 vphysics::Vec2 ToMetres(const flecs::world &world, float x, float y);
 Vector2 ToPixels(const flecs::world &world, vphysics::Vec2 metres);
+
+// --- inline
+
+template <typename A, typename B>
+std::vector<Impact> Impacts::Between() const {
+    std::vector<Impact> out;
+    for (const Impact &i : items) {
+        if (!i.a.is_alive() || !i.b.is_alive()) continue;
+        if (i.a.has<A>() && i.b.has<B>()) out.push_back(i);
+        else if (i.b.has<A>() && i.a.has<B>()) out.push_back({i.b, i.a, i.x, i.y, i.speed});
+    }
+    return out;
+}
+
+template <typename A>
+std::vector<Impact> Impacts::On() const {
+    std::vector<Impact> out;
+    for (const Impact &i : items) {
+        if (!i.a.is_alive() || !i.b.is_alive()) continue;
+        if (i.a.has<A>()) out.push_back(i);
+        if (i.b.has<A>()) out.push_back({i.b, i.a, i.x, i.y, i.speed});
+    }
+    return out;
+}
 
 }  // namespace r36
