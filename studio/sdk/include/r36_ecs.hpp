@@ -133,10 +133,13 @@ struct Events {
 template <typename E>
 void RegisterEvent(flecs::world &world);
 
-// The size of the Tiled object an entity was made from (SpawnMapObjects; objects with a size). A Body or a
-// Box2D Collider without a size takes it, so one prefab makes planks, zones or doors of any size.
+// The size and turn of the Tiled object an entity was made from (SpawnMapObjects; objects with a size). A Body or
+// a Box2D Collider without a size takes it, so one prefab makes planks, zones or doors of any size. `angle` is the
+// object's rotation in Tiled (degrees, clockwise, around its centre, the Position): a Sprite is drawn turned by it
+// and a Box2D body starts turned by it (Body, the simple physics, stays upright).
 struct ObjectSize {
     float w = 0, h = 0;
+    float angle = 0;
 };
 
 // Removes the entity when the time runs out (shots, sparks, a squashed enemy).

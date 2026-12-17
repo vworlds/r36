@@ -18,7 +18,7 @@ and OpenCode both work.
 | `sdk/include/r36_box2d.hpp` | Module `r36::box2d`: Box2D bodies (vphysics) in pixels from `RigidBody` + `Collider`, contacts into `r36::Contacts`, Tiled layers as chains plus per-tile collision shapes; `src/box2d.cpp`; guide `docs/box2d.md` |
 | `sdk/src/` | `r36.c` (loop, canvas, input, debug hooks, saves, stats), `skin.c` (console drawing + touch), `batch.c` (instanced 3D), `sfx.c` (built-in sounds), `synth.c` (the sound-recipe synthesizer, plain C) and `sounds.c` (a game's `assets/sounds.ini`, `R36PlaySound`), `vibrate.c`, `world2d.c` (2D layer: objects, physics, tweens, camera, renderer), `tilemap.c` (Tiled JSON maps) |
 | `sdk/sounds/`, `sdk/tools/r36sfx.c` | Sound palettes (`arcade.ini`, the starter pack `r36 sound new` copies) and the laptop side of `r36 sound` (checks, WAVs, pictures; built by the CLI in Docker into `~/.cache/r36/bin`). Guide: `docs/sound.md` |
-| `sdk/tests/` | The SDK's own tests (`r36 test sdk/tests`), built like a game's: `worlds_test.cpp` (many Flecs worlds in one program, as in games' tests). Add a test here with every SDK fix |
+| `sdk/tests/` | The SDK's own tests (`r36 test sdk/tests`), built like a game's: `worlds_test.cpp` (many Flecs worlds in one program, as in games' tests), `sound_test.cpp`, `tiled_test.cpp` (turned Tiled objects). Add a test here with every SDK fix |
 | `sdk/cmake/` | `r36.cmake` (`r36_game()`), `raylib.cmake` (per-target flags), `toolchain-r36.cmake` |
 | `sdk/third_party/raylib/` | raylib 6.2 `src/`, vendored and patched: see its `PATCHES.md` |
 | `sdk/third_party/cjson/` | cJSON 1.7 (MIT), for Tiled maps |

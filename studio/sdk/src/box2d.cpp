@@ -48,11 +48,21 @@ void ColliderSize(const Collider &c, const ObjectSize *object, const Sprite *spr
     h = std::max(h, 1.0f);
 }
 
+struct TiledTurnApplied {};   // the Tiled object's rotation is in RigidBody.angle (added once, not on a remake)
+
 void MakeBody(flecs::entity e, const Position &p, const RigidBody &rb, const Collider &c, const ObjectSize *object,
               const Sprite *sprite, double ppm) {
+    float angle = rb.angle;
+    if (object && object->angle != 0 && !e.has<TiledTurnApplied>()) {   // turned in Tiled: starts turned
+        angle += object->angle;
+        RigidBody turned = rb;
+        turned.angle = angle;
+        e.set(turned);
+        e.add<TiledTurnApplied>();
+    }
     vphysics::create_body(e, {.type = TypeOf(rb.kind),
                               .position = {p.x / ppm, p.y / ppm},
-                              .angle = rb.angle / kDegrees,
+                              .angle = angle / kDegrees,
                               .velocity = {rb.vx / ppm, rb.vy / ppm},
                               .angular_velocity = rb.spin / kDegrees,
                               .linear_damping = rb.linearDamping,

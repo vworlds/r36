@@ -325,7 +325,8 @@ sim::sim(flecs::world &world) {
     world.component<TileCollider>().member(&TileCollider::all, "all");
     world.component<Contacts>().add(flecs::Singleton);
     world.component<Lifetime>().member(&Lifetime::seconds, "seconds");
-    world.component<ObjectSize>().member(&ObjectSize::w, "w").member(&ObjectSize::h, "h");
+    world.component<ObjectSize>().member(&ObjectSize::w, "w").member(&ObjectSize::h, "h")
+        .member(&ObjectSize::angle, "angle");
     world.component<Pad>().add(flecs::Singleton);
     world.component<Pad>().member(&Pad::stickX, "stickX").member(&Pad::stickY, "stickY");
     world.component<Clock>().add(flecs::Singleton);
@@ -415,7 +416,14 @@ int SpawnMapObjects(flecs::world &world, R36Tilemap *map, const char *objectLaye
         flecs::entity e = world.entity().is_a(prefab);
         if (o.name[0] && !world.lookup(o.name)) e.set_name(o.name);
         e.set(Position{o.x + o.width / 2, o.y + o.height / 2});
-        if (o.width > 0 && o.height > 0) e.set(ObjectSize{o.width, o.height});
+        if (o.width > 0 && o.height > 0) e.set(ObjectSize{o.width, o.height, o.rotation});
+        if (o.rotation != 0) {
+            if (const Sprite *s = e.try_get<Sprite>()) {   // drawn turned, like in Tiled
+                Sprite turned = *s;
+                turned.angle = o.rotation;
+                e.set(turned);
+            }
+        }
         if (const Body *b = e.try_get<Body>(); b && b->w == 0 && b->h == 0 && o.width > 0 && o.height > 0) {
             Body sized = *b;
             sized.w = o.width;

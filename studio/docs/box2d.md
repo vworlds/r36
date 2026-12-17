@@ -128,7 +128,9 @@ an A and a B. A thing resting on another does not hit it again: only the moment 
   polygon's convex hull, at most 8 points). Then only those shapes collide. Use them for slopes, half tiles,
   thin bridges, round rocks. `R36TileShapes()` reads them (with the tile's flips applied).
 - Objects of the map get `r36::ObjectSize` (their size in Tiled), and a Collider without a size takes it: one
-  prefab ("wood") makes planks and posts of any length. Example: `examples/slime-smash/art/make_levels.py`.
+  prefab ("wood") makes planks and posts of any length. Turn an object in Tiled and its body starts turned
+  (`ObjectSize.angle`, added to the prefab's `RigidBody.angle`), its Sprite too: slanted planks, ramps, a zone or a
+  fan's wind aimed diagonally (read `ObjectSize.angle` for the direction). Example: `examples/slime-smash/art/make_levels.py`.
 - The body is made once, when the layer appears. After changing tiles (`R36SetTile`), remove
   `vphysics::Body` from the layer's entity to make it again.
 

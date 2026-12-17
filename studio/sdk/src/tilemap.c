@@ -224,7 +224,16 @@ static void ReadLayers(TilemapImpl *m, const cJSON *layers, float ox, float oy) 
                 else if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "ellipse"))) mo->shape = R36_SHAPE_ELLIPSE;
                 else if (cJSON_GetObjectItemCaseSensitive(o, "polygon") || cJSON_GetObjectItemCaseSensitive(o, "polyline"))
                     mo->shape = R36_SHAPE_POLYGON;
-                if (Num(o, "gid", 0) > 0) mo->y -= mo->height;   // tile objects: Tiled stores their bottom-left
+                // Tiled turns an object around its origin: the top-left, or the bottom-left for tile objects
+                // (gid). Keep the box around the turned object's centre, so x + width/2 is the centre either way.
+                mo->rotation = (float)Num(o, "rotation", 0);
+                if (mo->shape == R36_SHAPE_RECT || mo->shape == R36_SHAPE_ELLIPSE) {
+                    float a = mo->rotation * DEG2RAD, c = cosf(a), s = sinf(a);
+                    float hx = mo->width / 2, hy = Num(o, "gid", 0) > 0 ? -mo->height / 2 : mo->height / 2;
+                    float cx = mo->x + hx * c - hy * s, cy = mo->y + hx * s + hy * c;
+                    mo->x = cx - mo->width / 2;
+                    mo->y = cy - mo->height / 2;
+                }
             }
         }
     }

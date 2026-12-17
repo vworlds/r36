@@ -253,7 +253,9 @@ typedef struct R36MapObject {   // from an object layer: where the player starts
     char name[64];
     char className[64];         // Tiled's "Class" (older maps: "Type")
     R36MapShape shape;
-    float x, y, width, height;  // top-left and size (points: width = height = 0)
+    float x, y, width, height;  // the box before rotation: top-left and size (points: width = height = 0)
+    float rotation;             // degrees, clockwise (Tiled's rotation), around the box's centre: the centre is
+                                // always (x + width/2, y + height/2), turned or not. Polygons: around (x, y)
     int id;
     const void *props;          // its custom properties: read them with R36PropString/Int/...
 } R36MapObject;
