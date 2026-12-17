@@ -16,6 +16,13 @@ void R36SkinDrawHelp(void);                      // keyboard help line
 
 // r36.c
 bool R36InternalSkinEnabled(void);
+bool R36InternalPixelArt(void);
+
+// world2d.c: the 2D layer, run by R36Run every frame (after the game's update; drawn before the game's draw)
+void R36World2DUpdate(float dt);
+void R36World2DDraw(void);
+bool R36World2DActive(void);
+void R36World2DStats(float *screens, int *objects);
 
 // vibrate.c
 bool R36InternalVibrating(void);

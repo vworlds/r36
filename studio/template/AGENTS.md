@@ -25,6 +25,12 @@ the code and change numbers themselves.
     `while` loop: r36 runs the frames (it has to, for the browser).
   - `update(dt)`: move things using `dt` (seconds since the last frame), so speed is the same on every machine.
   - `draw()`: start with `ClearBackground`. The screen is 1024x768; (0,0) is the top left.
+  - **2D games: use the 2D layer** (`r36 docs 2d`), which works like Phaser: scenes, sprite sheets and
+    animations, Tiled maps, a camera that follows the player, physics with gravity and collisions, tweens,
+    timers, text and particles. You add objects once and change their fields; r36 moves and draws them, and it
+    draws much faster on the console than drawing everything yourself in `draw()`. With it, `draw()` is not
+    needed (if you keep one, it draws on top of the world: no `ClearBackground` there). Example:
+    `examples/platformer` in the studio.
   - Buttons: `R36ButtonPressed(R36_A)`, `R36ButtonDown(R36_LEFT)`, `R36Stick(0)` (the left stick also follows
     the d-pad). Buttons: UP DOWN LEFT RIGHT A B X Y L1 R1 L2 R2 SELECT START L3 R3. START+SELECT held for one
     second is reserved: it goes back to the console's menu.
@@ -50,7 +56,8 @@ small Mali GPU) and in web browsers. So:
 
 - No threads, no `sleep`, no waiting loops, no reading the keyboard or files directly (use r36 buttons, assets
   and `R36SaveNumber`). No other libraries unless they are plain C added to this folder.
-- Aim for 60 frames per second on the console. 2D: a few thousand sprites/shapes per frame is fine. 3D: draw many
+- Aim for 60 frames per second on the console. 2D: use the 2D layer (`r36 docs 2d` explains what is expensive:
+  `screens=` in `r36 status` near 2-3 is fine), or with plain raylib a few thousand sprites/shapes. 3D: draw many
   copies of the same thing with an `R36Batch` (see r36.h), not one `DrawModel`/`DrawCube` each; keep scenes
   under about 100,000 vertices; set `.width = 640, .height = 480` in `R36Game` for 3D games (the HUD stays sharp
   in `drawHud`). Keep textures at 1024x1024 or smaller.
@@ -78,7 +85,8 @@ The `r36` command builds and runs everything (in Docker; the first build takes a
    `git add -A && git commit -m "The bat can jump now"`. This makes "undo" easy: `git log --oneline`, then
    `git revert` or `git checkout <commit> -- .` to go back.
 4. When they want it on the console: `r36 push` (builds, copies and starts it), then `r36 shot` and `r36 logs`
-   to check it there. `r36 press a` presses buttons on the console.
+   to check it there. `r36 press a` presses buttons on the console. `r36 status` shows the fps; if it is under
+   60, `r36 bench "press a 0.2"` shows what a frame really costs (16.7 ms is the limit).
 5. To share it as a web page (computer or phone): `r36 web` (stops with Ctrl+C).
 
 ## When something goes wrong

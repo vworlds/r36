@@ -12,6 +12,7 @@ raylib 6.2 plus the `r36` library, and one source builds for all three.
 | Make and test a game day to day | [template/AGENTS.md](template/AGENTS.md) (`r36 docs game`), copied into every new game |
 | Port an existing game (e.g. TypeScript) | [docs/porting.md](docs/porting.md) (`r36 docs porting`) |
 | Look up the API | [sdk/include/r36.h](sdk/include/r36.h) (`r36 docs api`) and the raylib cheatsheet |
+| Make a 2D game (Phaser-like sprites, maps, physics) | [docs/2d.md](docs/2d.md) and [sdk/include/r36_2d.h](sdk/include/r36_2d.h) (`r36 docs 2d`) |
 | Work on the studio itself | [AGENTS.md](AGENTS.md) |
 
 In short:

@@ -1,0 +1,5 @@
+title = "Hill Hopper"
+author = "R36 Studio"
+version = "1.0"
+description = "A small platformer made with the r36 2D layer: a Tiled map, slimes, coins and parallax hills."
+exec = "game"

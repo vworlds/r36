@@ -13,17 +13,20 @@ and OpenCode both work.
 | Path | What |
 |---|---|
 | `sdk/include/r36.h` | The public API, documented for game authors. Change it carefully: games depend on it. |
-| `sdk/src/` | `r36.c` (loop, canvas, input, debug hooks, saves), `skin.c` (console drawing + touch), `batch.c` (instanced 3D), `sfx.c` (synthesized sounds) |
+| `sdk/include/r36_2d.h` | The 2D layer's API (Phaser-like), included by `r36.h`; its guide is `docs/2d.md` |
+| `sdk/src/` | `r36.c` (loop, canvas, input, debug hooks, saves, stats), `skin.c` (console drawing + touch), `batch.c` (instanced 3D), `sfx.c` (synthesized sounds), `vibrate.c`, `world2d.c` (2D layer: objects, physics, tweens, camera, renderer), `tilemap.c` (Tiled JSON maps) |
 | `sdk/cmake/` | `r36.cmake` (`r36_game()`), `raylib.cmake` (per-target flags), `toolchain-r36.cmake` |
 | `sdk/third_party/raylib/` | raylib 6.2 `src/`, vendored and patched: see its `PATCHES.md` |
+| `sdk/third_party/cjson/` | cJSON 1.7 (MIT), for Tiled maps |
 | `sdk/web/shell.html` | Page for browser builds |
 | `docker/` | `r36-sdk:1` (desktop + aarch64 cross, Debian 12 = the console's glibc 2.36), `r36-sdk-web:1` (emsdk 7.0.5) |
 | `tools/r36` | The CLI (bash). `tools/webdrive.py` drives a page in Chrome for browser tests |
 | `launcher/` | The boot menu, a normal r36 game |
 | `console/` | `r36-session` (launcher ↔ game loop), `r36-run`, `r36-stop`, systemd unit for the image |
 | `template/` | What `r36 new` copies, including the game AGENTS.md |
-| `docs/` | `getting-started.md` (setup, new games), `porting.md` (porting existing games). Shown by `r36 docs` |
-| `games/stars/` | 2D demo. `examples/football/` | 3D batch benchmark |
+| `docs/` | `getting-started.md` (setup, new games), `2d.md` (the 2D layer), `porting.md` (porting existing games). Shown by `r36 docs` |
+| `games/stars/` | 2D demo in plain raylib |
+| `examples/` | `platformer` (the 2D layer; `art/make_assets.py` makes its art and Tiled map), `football` (3D batch benchmark), `buttons` (input test) |
 
 ## Building and testing
 
@@ -42,8 +45,13 @@ the playable result is in `build/<target>/dist`.
   `r36-session.service` as `dev` (units in `console/systemd/`, installed by `../linux/stage.sh` or
   `r36 console-setup`); the launcher's Terminal entry (`console/system/terminal`) opens the text console. `/storage` is the only writable persistent partition (the
   root filesystem is a read-only squashfs built by `../linux/stage.sh`).
-- Benchmarks on the console: pause the session (`r36 console-stop`), run the game directly over SSH with
-  `R36_NOVSYNC=1` to see uncapped fps, then `r36 console-start`. Results so far: `../spikes/SPIKES.md`.
+- After changing the 2D layer, also run `examples/platformer` on the laptop and the console.
+- Benchmarks on the console: `tools/r36 bench <game> ["press a 0.2" ...]` pauses the session, runs the game
+  without vsync (`R36_NOVSYNC=1`), prints fps, ms and `r36 status` numbers every second, and resumes. Results so
+  far: `../spikes/SPIKES.md`.
+- 2D renderer design (`world2d.c`, from the S11 spike): a solid pass (opaque cells of cached scenery, front to
+  back, depth write, no blending) then a blended pass (everything else, back to front, depth test). All textures
+  are premultiplied. Layers and tile layers are cached as 256x256 pieces in shared atlas pages.
 
 ## Rules
 

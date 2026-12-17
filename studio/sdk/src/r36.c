@@ -53,7 +53,7 @@ static bool shotPending, windowShotPending NATIVE_ONLY;
 #define BATCH_QUADS 512
 static rlRenderBatch batch;
 extern int rlR36FlushCount, rlR36DrawCallCount;   // counted in rlgl.h (R36 patch)
-static int flushesPerFrame NATIVE_ONLY, drawCallsPerFrame NATIVE_ONLY;   // averaged over the last second, for `r36 status`
+static int flushesPerFrameAll, drawCallsPerFrameAll;   // averaged over the last second, for `r36 status`
 static char volumeText[32];          // shown for a moment when the volume keys are used (r36-volumed)
 static double volumeShownUntil;
 static long volumeStamp NATIVE_ONLY = -1;
@@ -119,6 +119,32 @@ R36Platform R36GetPlatform(void) {
 }
 
 int R36CanvasWidth(void) { return canvasW; }
+bool R36InternalPixelArt(void) { return G.pixelArt; }
+
+// ---------------------------------------------------------------------------------------------------------------
+// Where the time goes (R36GetStats, `r36 status`), averaged over 60 frames. The console's GPU cannot time
+// itself (its timer queries return nonsense), and the wait for a free screen buffer lands in whichever GL
+// call comes first, so on the console drawMs includes that wait: `r36 bench` runs without vsync for real costs.
+
+static double statUpdate, statDraw;
+static int statFrames;
+static R36Stats stats;
+
+static void AddStats(double update, double draw) {
+    statUpdate += update;
+    statDraw += draw;
+    if (++statFrames < 60) return;
+    stats.fps = (float)GetFPS();
+    stats.updateMs = (float)(statUpdate / statFrames * 1000);
+    stats.drawMs = (float)(statDraw / statFrames * 1000);
+    R36World2DStats(&stats.screens, &stats.objects);
+    stats.drawCalls = drawCallsPerFrameAll;
+    stats.flushes = flushesPerFrameAll;
+    statUpdate = statDraw = 0;
+    statFrames = 0;
+}
+
+R36Stats R36GetStats(void) { return stats; }
 int R36CanvasHeight(void) { return canvasH; }
 long R36FrameCount(void) { return frames; }
 bool R36InternalSkinEnabled(void) { return skin; }
@@ -338,9 +364,11 @@ static void PollHooks(void) {
         RunPath(path, sizeof path, "status");
         FILE *f = fopen(path, "w");
         if (f) {
-            fprintf(f, "title=%s\nframe=%ld\nfps=%d\ncanvas=%dx%d\npid=%d\nvibrations=%ld\nflushes=%d\ndrawcalls=%d\n",
+            fprintf(f, "title=%s\nframe=%ld\nfps=%d\ncanvas=%dx%d\npid=%d\nvibrations=%ld\nflushes=%d\ndrawcalls=%d\n"
+                       "update_ms=%.2f\ndraw_ms=%.2f\nscreens=%.2f\nobjects=%d\n",
                     G.title ? G.title : "", frames, GetFPS(), canvasW, canvasH, (int)getpid(),
-                    R36InternalVibrationCount(), flushesPerFrame, drawCallsPerFrame);
+                    R36InternalVibrationCount(), flushesPerFrameAll, drawCallsPerFrameAll, stats.updateMs, stats.drawMs,
+                    stats.screens, stats.objects);
             fclose(f);
         }
     }
@@ -492,8 +520,14 @@ static void DrawCanvas(Rectangle dest) {
     float w = canvasW * scale, h = canvasH * scale;
     Rectangle fit = {dest.x + (dest.width - w) / 2, dest.y + (dest.height - h) / 2, w, h};
     if (fit.width < dest.width - 0.5f || fit.height < dest.height - 0.5f) DrawRectangleRec(dest, BLACK);
+    // The canvas is the finished picture: copy it opaque. Blended, its alpha (below 255 wherever see-through
+    // shapes were drawn) let the background through and made the laptop and browser darker than the console.
+    rlDrawRenderBatchActive();
+    rlDisableColorBlend();
     DrawTexturePro(canvas.texture, (Rectangle){0, 0, (float)canvasW, -(float)canvasH}, fit, (Vector2){0, 0}, 0,
                    WHITE);
+    rlDrawRenderBatchActive();
+    rlEnableColorBlend();
 }
 
 // Draws the HUD layer (game HUD, exit hint, fps) in 1024x768 coordinates mapped onto `screen`.
@@ -560,10 +594,15 @@ static void Frame(void) {
 #endif
     if (skin && IsWindowResized()) R36SkinLayout(GetScreenWidth(), GetScreenHeight());
 
+    double tUpdate = GetTime();
     if (G.update) G.update(dt);
+    R36World2DUpdate(dt);
+    double tDraw = GetTime();
 
+    bool world = R36World2DActive();
     if (useCanvas) {
         BeginTextureMode(canvas);
+        if (world) R36World2DDraw();
         if (G.draw) G.draw();
         EndTextureMode();
         if (shotPending) {
@@ -579,7 +618,10 @@ static void Frame(void) {
     else if (useCanvas) ClearBackground(BLACK);
 
     if (useCanvas) DrawCanvas(screen);
-    else if (G.draw) G.draw();
+    else {
+        if (world) R36World2DDraw();
+        if (G.draw) G.draw();
+    }
 
     if (skin) BeginScissorMode((int)screen.x, (int)screen.y, (int)screen.width, (int)screen.height);
     DrawHud(screen);
@@ -607,15 +649,16 @@ static void Frame(void) {
         windowShotPending = false;
     }
 #endif
+    rlDrawRenderBatchActive();
+    double tEnd = GetTime();
     EndDrawing();
     frames++;
-#if !defined(R36_TARGET_WEB)
+    AddStats(tDraw - tUpdate, tEnd - tDraw);
     if (frames % 60 == 0) {   // flushes and draw calls per frame, averaged over 60 frames (`r36 status`)
-        flushesPerFrame = (rlR36FlushCount + 30) / 60;
-        drawCallsPerFrame = (rlR36DrawCallCount + 30) / 60;
+        flushesPerFrameAll = (rlR36FlushCount + 30) / 60;
+        drawCallsPerFrameAll = (rlR36DrawCallCount + 30) / 60;
         rlR36FlushCount = rlR36DrawCallCount = 0;
     }
-#endif
 }
 
 // ---------------------------------------------------------------------------------------------------------------

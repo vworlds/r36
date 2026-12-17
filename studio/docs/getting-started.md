@@ -16,6 +16,7 @@ There are three guides:
 |---|---|
 | This file (`r36 docs start`) | Setting up a laptop and a console, and making a new game from scratch |
 | `r36 docs game` | Making and testing a game day to day (the `AGENTS.md` every game gets) |
+| `r36 docs 2d` | The 2D layer (like Phaser): sprites, animations, Tiled maps, camera, physics, tweens |
 | `r36 docs porting` | Porting an existing game (e.g. TypeScript) to the stack |
 
 ## 1. Set up the laptop (once)
@@ -117,7 +118,9 @@ int main(void) {
 - Everything in raylib works for drawing, text, textures, sound and 3D. The r36 extras: `R36PlaySfx` (sounds
   without files), `R36Vibrate` (the console's vibration motor), `R36SaveNumber`/`R36LoadNumber` (high scores), `R36Batch` (fast 3D), a smaller canvas for heavy
   games (`.width = 640, .height = 480`), `.pixelArt = true`, and `drawHud` for sharp text on top.
-- See `r36 docs api` for everything, and the examples in the studio: `games/stars` (a complete 2D game),
+- 2D games: the 2D layer (`r36 docs 2d`) works like Phaser (scenes, sprites, Tiled maps, camera, physics).
+- See `r36 docs api` for everything, and the examples in the studio: `examples/platformer` (the 2D layer),
+  `games/stars` (a complete 2D game in plain raylib),
   `examples/football` (3D with batches), `examples/buttons` (all the inputs).
 
 ### Debugging (also on the console)

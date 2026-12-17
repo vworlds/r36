@@ -26,7 +26,12 @@ assumes nothing else: read it from top to bottom before writing code.
   console), the R36 (aarch64) and the web (Emscripten/WebGL 2, phones too).
 - **The `r36` command** (on the PATH; `r36 help`) does everything in Docker: `build`, `run`, `push`, `web`,
   `shot`, `press`, `logs`, `status`. The studio itself is at the path `r36 docs` prints; its examples are worth
-  reading: `games/stars` (a complete small 2D game) and `examples/buttons`.
+  reading: `examples/platformer` (2D layer), `games/stars` (a complete small 2D game in plain raylib) and
+  `examples/buttons`.
+- **Phaser games**: the r36 2D layer (`r36 docs 2d`) has the same concepts (scenes, sprite sheets, animations,
+  Arcade physics, colliders, Tiled maps, camera follow, tweens, timers, particles) and a Phaser-to-r36 table.
+  Use it for any 2D game: it is also the fast way to draw on the console. Games with their own engine (their own
+  physics and entities) can use it just to draw: see "Just the renderer" there.
 
 Check the setup first: `r36 docs` must work, and `r36 status` must answer (otherwise the console is off or not on
 the network: you can still port and test on the laptop, and push later).
@@ -91,6 +96,9 @@ Read the whole original and write down (in the port's commit message or a short 
 | `navigator.vibrate(ms)`, gamepad haptics | `R36Vibrate(seconds)`: the console's motor (on/off), phones in browsers, a shake on the laptop |
 
 ### 4.2 Drawing (Canvas 2D → raylib)
+
+Phaser, or a game made of sprites and tiles: use the 2D layer (`r36 docs 2d`) instead of this table. Plain
+Canvas 2D drawing maps to raylib like this:
 
 Keep the original's coordinates: set the canvas to the original's logical size, e.g.
 `R36Run({.title = "X", .width = 800, .height = 600, ...})`. r36 scales it to the screen; another shape (16:9) gets
@@ -200,7 +208,9 @@ The game stays on the console and appears in its menu (title and icon from `game
 SELECT goes back to the menu. `r36 push` again replaces it. `r36 list` shows the console's games and
 `r36 remove <id>` deletes one.
 
-If it is slow on the console (under 60 fps), check `flushes=` in `r36 status` first: on the R36 batch flushes
+If it is slow on the console (under 60 fps), `r36 bench` shows the real cost of a frame, and `r36 status` where
+it goes. With the 2D layer, `screens=` above 3 means too many see-through pixels (`r36 docs 2d`, "Speed on the
+console"). Check `flushes=` too: on the R36 batch flushes
 (each camera, blend mode, scissor, render texture or shader block) cost far more than drawing; more than about 16
 per frame slows the game down. Group draws by camera and blend mode, put sprites in one sprite sheet, never load
 textures or render textures every frame, cache static parts in a `RenderTexture`, and measure again. The game

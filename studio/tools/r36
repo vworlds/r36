@@ -43,11 +43,14 @@ Debugging (add --sim to talk to the game running on the laptop instead of the co
                               "stick right 1 0 0.8" (stick left|right, x y from -1 to 1, seconds)
   r36 logs [--sim] [-f] [game]   show the log of the running (or named) game
   r36 addr2line <desktop|r36> [offsets]    function and line of a crash (no offsets: the last crash.log; in the game folder)
-  r36 status [--sim]          what is running, frame count and fps
+  r36 status [--sim]          what is running, fps, and where the time goes (update/draw ms, screens drawn)
+  r36 bench [game] [--seconds N] ["press a 0.2" ...]   how fast the game really is on the console: runs it
+                              without vsync and prints fps and ms per frame (input lines get past a title)
   r36 stop [--sim]            stop the game (on the console: back to the launcher)
 
 Reference
-  r36 docs [start|api|game|porting]   guides: setup and new games, the API, making a game, porting a game
+  r36 docs [start|api|2d|game|porting]   guides: setup and new games, the API, the 2D layer (Phaser-like),
+                              making a game, porting a game
 
 Setup
   r36 setup                   put r36 on the PATH (~/.local/bin) and build the Docker images
@@ -199,16 +202,53 @@ cmd_web() {
     exec python3 -m http.server "$port" --bind "${R36_WEB_BIND:-0.0.0.0}" -d "$dir/build/web/dist"
 }
 
+copy_to_console() {   # $1 = game folder, $2 = id
+    build r36 "$1"
+    ssh_console "mkdir -p $CONSOLE_GAMES/$2" || die "cannot create $CONSOLE_GAMES/$2 on $HOST"
+    # assets/ is replaced whole (deleted or renamed files must not linger); save.txt (high scores) stays
+    tar -C "$1/build/r36/dist" -cf - . | ssh_console "rm -rf $CONSOLE_GAMES/$2/assets && tar -xf - -C $CONSOLE_GAMES/$2"
+    say "copied to $HOST:$CONSOLE_GAMES/$2"
+}
+
 cmd_push() {
     local dir id
     dir=$(game_dir "${1:-.}")
     id=$(game_id "$dir")
-    build r36 "$dir"
-    ssh_console "mkdir -p $CONSOLE_GAMES/$id" || die "cannot create $CONSOLE_GAMES/$id on $HOST"
-    # assets/ is replaced whole (deleted or renamed files must not linger); save.txt (high scores) stays
-    tar -C "$dir/build/r36/dist" -cf - . | ssh_console "rm -rf $CONSOLE_GAMES/$id/assets && tar -xf - -C $CONSOLE_GAMES/$id"
-    say "copied to $HOST:$CONSOLE_GAMES/$id"
+    copy_to_console "$dir" "$id"
     ssh_console "$CONSOLE_HOME/bin/r36-run $id" || say "not started: run 'r36 console-start' first"
+}
+
+cmd_bench() {
+    # How fast a game really is on the console: runs it without waiting for the screen (vsync off), so the fps
+    # shows how many frames it could draw per second; 1000 / fps is the cost of a frame (16.7 ms is the limit
+    # for 60 fps). Input lines (as for r36 input) are played from the start, e.g. to get past a title screen.
+    local secs=15 dir=. lines=()
+    while [[ $# -gt 0 ]]; do
+        case $1 in
+            --seconds) secs=$2; shift ;;
+            press\ *|hold\ *|wait\ *|stick\ *) lines+=("$1") ;;
+            *) dir=$1 ;;
+        esac
+        shift
+    done
+    local id
+    dir=$(game_dir "$dir")
+    id=$(game_id "$dir")
+    copy_to_console "$dir" "$id"
+    cmd_console_stop >/dev/null
+    say "running $id for ${secs}s without vsync..."
+    printf '%s\n' "${lines[@]}" | ssh_console "B=/tmp/r36-bench; rm -rf \$B; mkdir -p \$B; cat > \$B/input.pending
+        cd $CONSOLE_GAMES/$id || exit 1
+        R36_NOVSYNC=1 R36_RUN=\$B ./game > \$B/log 2>&1 &
+        pid=\$!; sleep 1; mv \$B/input.pending \$B/input
+        i=0; while [ \$i -lt $secs ] && kill -0 \$pid 2>/dev/null; do sleep 1; i=\$((i+1))
+            awk -F= -v t=\$i '{v[\$1]=\$2} END {printf \"%3ds  fps %4s  update %5s ms  draw %5s ms  screens %4s  objects %4s  drawcalls %3s  flushes %2s\\n\", t, v[\"fps\"], v[\"update_ms\"], v[\"draw_ms\"], v[\"screens\"], v[\"objects\"], v[\"drawcalls\"], v[\"flushes\"]}' \$B/status 2>/dev/null
+        done
+        kill \$pid 2>/dev/null; wait \$pid 2>/dev/null; grep -E 'CRASH|2d:' \$B/log | head -5" | tee /tmp/r36-bench.$$ || true
+    awk '$1+0 > 3 && $3+0 > 0 { s += $3; n++; if (min == "" || $3 < min) min = $3 }
+         END { if (n) printf "r36: average %.0f fps = %.1f ms a frame (slowest second %d fps = %.1f ms); 16.7 ms is the limit for 60 fps\n", s/n, 1000*n/s, min, 1000/min }' /tmp/r36-bench.$$ >&2
+    rm -f /tmp/r36-bench.$$
+    cmd_console_start >/dev/null
 }
 
 # Builds what the console runs besides the games (launcher, volume-key service) into console/build/r36:
@@ -365,6 +405,7 @@ cmd_docs() {
     case "${1:-}" in
         start) cat "$STUDIO/docs/getting-started.md" ;;
         api) cat "$SDK/include/r36.h" ;;
+        2d) cat "$STUDIO/docs/2d.md"; echo; echo "---------------- r36_2d.h"; cat "$SDK/include/r36_2d.h" ;;
         game) cat "$STUDIO/template/AGENTS.md" ;;
         porting) cat "$STUDIO/docs/porting.md" ;;
         "")
@@ -372,11 +413,14 @@ cmd_docs() {
             echo
             echo "  r36 docs start     setting up the laptop and the console, and making a new game from scratch"
             echo "  r36 docs api       the r36 C API (r36.h), on top of raylib: https://www.raylib.com/cheatsheet/cheatsheet.html"
+            echo "  r36 docs 2d        the 2D layer, like Phaser: scenes, sprites, animations, Tiled maps, camera, physics,"
+            echo "                     tweens, particles (the fast way to draw 2D on the console)"
             echo "  r36 docs game      how to make, test and push a game (the AGENTS.md every game gets)"
             echo "  r36 docs porting   how to port an existing game (e.g. TypeScript/JavaScript) to the r36 stack"
             echo
-            echo "Examples: $STUDIO/games/stars (2D), $STUDIO/examples/football (3D), $STUDIO/examples/buttons (input)." ;;
-        *) die "unknown guide '$1' (use start, api, game or porting)" ;;
+            echo "Examples: $STUDIO/examples/platformer (2D layer), $STUDIO/games/stars (2D, plain raylib),"
+            echo "          $STUDIO/examples/football (3D), $STUDIO/examples/buttons (input)." ;;
+        *) die "unknown guide '$1' (use start, api, 2d, game or porting)" ;;
     esac
 }
 
@@ -399,6 +443,7 @@ main() {
         addr2line) cmd_addr2line "$@" ;;
         web) cmd_web "$@" ;;
         push) cmd_push "$@" ;;
+        bench) cmd_bench "$@" ;;
         launcher) cmd_launcher ;;
         new) cmd_new "$@" ;;
         clean) rm -rf "$(game_dir "${1:-.}")/build" ;;
