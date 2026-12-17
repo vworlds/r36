@@ -65,9 +65,10 @@ constexpr float kAimLowest = 5, kAimHighest = 85;
 constexpr float kChargeTime = 1.2f;   // seconds of A for a full-power shot
 constexpr float kSlowestShot = 450, kFastestShot = 1300;   // pixels per second
 constexpr float kBallSize = 28;       // pixels across
-constexpr float kBallDensity = 6;     // heavier than wood (0.6): it knocks buildings over
+constexpr float kBallDensity = 12;    // much heavier than wood (0.6): it knocks buildings over
 constexpr float kMuzzle = 44;         // the ball leaves the cannon this far from its centre
 constexpr float kHurtSpeed = 140;     // hits slower than this (pixels/s) do not hurt a slime
+constexpr float kThroughSpeed = 300;  // a ball landing on a piece this fast also hits the slimes under it
 constexpr float kArmorSafe = 1.0f;    // seconds after losing a piece of armor before it can lose another
 constexpr float kSquashTime = 0.8f;   // seconds a squashed slime stays
 constexpr float kBallRests = 1.0f;    // a ball that hardly moves this long goes

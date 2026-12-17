@@ -190,7 +190,7 @@ TEST(SlimeSmash, AShortFallDoesNotBreakAPlankButACannonBallDoes) {
         .set(r36::Position{kOpenField - 200, kGround - 30}).set(r36::RigidBody{.bullet = true, .vx = 1100});
     g.Steps(60);
     EXPECT_FALSE(plank.is_alive());
-    EXPECT_EQ(g.broken, 1);
+    EXPECT_GE(g.broken, 1) << "(the ball may go on to break the level's own pieces)";
 }
 
 // Explosions: TNT goes off when knocked hard; the blast breaks, throws and hits what is near.
@@ -230,6 +230,19 @@ TEST(SlimeSmash, LevelThreeHasGlassAndTnt) {
     EXPECT_EQ(glass, 2);
     EXPECT_EQ(tnt, 3);
     EXPECT_EQ(g.Lv().slimes, 3);
+}
+
+// A plank lying on a slime does not hurt it, but a ball landing hard on the plank does: the blow goes through.
+TEST(SlimeSmash, ABallLandingOnARoofHitsTheSlimeUnderIt) {
+    Game g;
+    flecs::entity slime = g.Spawn("helmet_slime", kOpenField, kGround, 44, 30);
+    g.Spawn("stone", kOpenField, kGround - 30, 120, 30);   // a heavy slab resting on the slime: it never breaks
+    g.Steps(60);
+    ASSERT_EQ(slime.get<Slime>().armor, 1) << "resting on it does not hurt";
+    g.world.entity().is_a(g.world.lookup("ball"))
+        .set(r36::Position{kOpenField, kGround - 400}).set(r36::RigidBody{.bullet = true, .vy = 300});
+    g.Steps(60);
+    EXPECT_EQ(g.armorLost, 1) << "the ball's blow knocked the helmet off through the slab";
 }
 
 TEST(SlimeSmash, AFallFromHighSquashesTheSlimeItself) {

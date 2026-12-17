@@ -142,10 +142,20 @@ rules::rules(flecs::world &world) {
     // smashes a slime that has none left. Pieces crash.
     world.system<Slime>("ArmorWearsOff").kind(flecs::PostUpdate)
         .each([](flecs::iter &it, size_t, Slime &s) { s.safe = std::max(0.0f, s.safe - (float)it.delta_time()); });
-    world.system<const r36::Impacts, r36::Events<ArmorLost>, r36::Events<Crash>>("Hurt").kind(flecs::PostUpdate)
-        .each([](const r36::Impacts &impacts, r36::Events<ArmorLost> &lost, r36::Events<Crash> &crash) {
+    world.system<const r36::Impacts, const r36::Contacts, r36::Events<ArmorLost>, r36::Events<Crash>>("Hurt")
+        .kind(flecs::PostUpdate)
+        .each([](const r36::Impacts &impacts, const r36::Contacts &contacts, r36::Events<ArmorLost> &lost,
+                 r36::Events<Crash> &crash) {
             for (const r36::Impact &i : impacts.On<Slime>()) {
                 if (i.speed > kHurtSpeed) HitSlime(i.a.get_mut<Slime>(), i.a.get<r36::Position>(), lost);
+            }
+            // A ball landing hard on a piece: the blow goes through it to the slimes it lies on (a roof, a pile
+            // of planks: resting pieces would never hit them again by themselves).
+            for (const r36::Impact &i : impacts.Between<Ball, Piece>()) {
+                if (i.speed <= kThroughSpeed) continue;
+                for (const r36::Contact &c : contacts.Between<Slime, Piece>()) {
+                    if (c.b == i.b) HitSlime(c.a.get_mut<Slime>(), c.a.get<r36::Position>(), lost);
+                }
             }
             for (const r36::Impact &i : impacts.On<Piece>()) {
                 if (i.speed > 2 * kHurtSpeed && crash.items.size() < 4) crash.items.push_back({i.x, i.y, i.speed});
