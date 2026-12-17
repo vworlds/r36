@@ -1,0 +1,238 @@
+#!/usr/bin/env python3
+"""lease: timed, renewable leases on shared devices (the laptop simulator, the R36 console), so agent sessions
+working on this machine take turns without messaging each other.
+
+  lease status                         who holds what, and until when
+  lease take <res> --as NAME [--for 15m] [--note TEXT]
+                                       take it if free (or expired, or already yours); exit 1 if busy
+  lease wait <res> --as NAME [--for 15m] [--note TEXT] [--timeout 30m]
+                                       wait until it is free, then take it (exit 1 on timeout)
+  lease renew <res> --as NAME [--for 15m]
+                                       extend your lease (from now); exit 1 if it is not yours any more
+  lease release <res> --as NAME        give it back (do it as soon as you are done)
+  lease log [N]                        the last N takes, renewals and releases (default 20)
+
+Resources: `sim` (the laptop simulator: r36 run/shot/press/input/stop --sim) and `console` (the R36: r36 push,
+shot, press, logs, bench, console-*). Any other name works too.
+NAME is your session's name (as other sessions see it), or set LEASE_AS once instead of --as.
+Times: 90s, 15m, 1h; at most 60m at a time (renew to keep it longer). A lease that is not renewed expires by
+itself, so a session that ends or forgets never blocks the others for long.
+For people, not agents: `lease release <res> --force` clears someone else's lease.
+State: $XDG_STATE_HOME/r36-lease (default ~/.local/state/r36-lease): leases.json and log.
+"""
+import argparse
+import fcntl
+import json
+import os
+import sys
+import time
+from contextlib import contextmanager
+from datetime import datetime
+
+STATE = os.path.join(os.environ.get('XDG_STATE_HOME') or os.path.expanduser('~/.local/state'), 'r36-lease')
+LEASES = os.path.join(STATE, 'leases.json')
+LOCK = os.path.join(STATE, 'lock')
+LOG = os.path.join(STATE, 'log')
+DEFAULT = 15 * 60
+LONGEST = 60 * 60
+POLL = 5
+
+
+def seconds(text):
+    text = text.strip().lower()
+    units = {'s': 1, 'm': 60, 'h': 3600}
+    try:
+        if text[-1] in units:
+            return int(float(text[:-1]) * units[text[-1]])
+        return int(float(text) * 60)   # a bare number: minutes
+    except (ValueError, IndexError):
+        raise argparse.ArgumentTypeError(f'not a time: {text!r} (use 90s, 15m, 1h)')
+
+
+def clock(t):
+    return datetime.fromtimestamp(t).strftime('%H:%M:%S')
+
+
+def left(t):
+    s = max(0, int(t - time.time()))
+    return f'{s // 60}m{s % 60:02d}s' if s >= 60 else f'{s}s'
+
+
+@contextmanager
+def locked():
+    os.makedirs(STATE, exist_ok=True)
+    with open(LOCK, 'a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            leases = json.load(open(LEASES)) if os.path.exists(LEASES) else {}
+        except (OSError, ValueError):
+            leases = {}
+        now = time.time()
+        leases = {r: l for r, l in leases.items() if l.get('until', 0) > now}   # expired leases are free
+        yield leases
+        tmp = LEASES + '.tmp'
+        with open(tmp, 'w') as f:
+            json.dump(leases, f, indent=1)
+        os.replace(tmp, LEASES)
+
+
+def log(event, res, who, extra=''):
+    os.makedirs(STATE, exist_ok=True)
+    with open(LOG, 'a') as f:
+        f.write(f'{datetime.now():%Y-%m-%d %H:%M:%S}  {event:<8} {res:<8} {who}{"  " + extra if extra else ""}\n')
+
+
+def describe(res, l):
+    note = f'  ({l["note"]})' if l.get('note') else ''
+    return f'{res}: held by {l["who"]} until {clock(l["until"])} ({left(l["until"])} left){note}'
+
+
+def who_of(args):
+    who = args.who or os.environ.get('LEASE_AS', '')
+    if not who:
+        sys.exit('lease: say who you are: --as "your session name" (or set LEASE_AS)')
+    return who
+
+
+def duration(args):
+    return min(args.duration or DEFAULT, LONGEST)
+
+
+def try_take(res, who, length, note):
+    """Takes the lease if free, expired or ours. Returns (taken, lease)."""
+    with locked() as leases:
+        l = leases.get(res)
+        if l and l['who'] != who:
+            return False, l
+        renewing = l is not None
+        l = {'who': who, 'since': l['since'] if l else time.time(), 'until': time.time() + length,
+             'note': note if note is not None else (l or {}).get('note', '')}
+        leases[res] = l
+    log('renew' if renewing else 'take', res, who, l['note'])
+    return True, l
+
+
+def cmd_status(args):
+    with locked() as leases:
+        pass
+    names = [args.res] if args.res else sorted(set(leases) | {'sim', 'console'})
+    for res in names:
+        print(describe(res, leases[res]) if res in leases else f'{res}: free')
+
+
+def cmd_take(args):
+    who = who_of(args)
+    ok, l = try_take(args.res, who, duration(args), args.note)
+    if ok:
+        print(f'taken: {args.res} by {who} until {clock(l["until"])} (renew with: lease renew {args.res} --as "{who}")')
+        return 0
+    print('busy: ' + describe(args.res, l) + f'   (wait for it: lease wait {args.res} --as "{who}")')
+    return 1
+
+
+def cmd_wait(args):
+    who = who_of(args)
+    deadline = time.time() + (args.timeout or 30 * 60)
+    shown = None
+    while True:
+        ok, l = try_take(args.res, who, duration(args), args.note)
+        if ok:
+            print(f'taken: {args.res} by {who} until {clock(l["until"])}')
+            return 0
+        if time.time() >= deadline:
+            print('timeout: ' + describe(args.res, l))
+            return 1
+        if shown != l['who']:
+            print('waiting: ' + describe(args.res, l), flush=True)
+            shown = l['who']
+        time.sleep(POLL)
+
+
+def cmd_renew(args):
+    who = who_of(args)
+    with locked() as leases:
+        l = leases.get(args.res)
+        if not l or l['who'] != who:
+            mine = False
+        else:
+            l['until'] = time.time() + duration(args)
+            mine = True
+    if not mine:
+        print(f'not yours: {args.res} is free (take it again)' if not l else 'not yours: ' + describe(args.res, l))
+        return 1
+    log('renew', args.res, who)
+    print(f'renewed: {args.res} by {who} until {clock(l["until"])}')
+    return 0
+
+
+def cmd_release(args):
+    who = who_of(args) if not args.force else (args.who or os.environ.get('LEASE_AS') or 'someone (forced)')
+    with locked() as leases:
+        l = leases.get(args.res)
+        if l and (l['who'] == who or args.force):
+            del leases[args.res]
+            freed = True
+        else:
+            freed = False
+    if freed:
+        log('release' if l['who'] == who else 'force', args.res, who, '' if l['who'] == who else f'was {l["who"]}')
+        print(f'released: {args.res}')
+        return 0
+    if not l:
+        print(f'{args.res}: already free')
+        return 0
+    print(f'not yours: {describe(args.res, l)}   (people can clear it with --force)')
+    return 1
+
+
+def cmd_log(args):
+    if not os.path.exists(LOG):
+        print('(no history yet)')
+        return 0
+    lines = open(LOG).read().splitlines()
+    print('\n'.join(lines[-args.n:]))
+    return 0
+
+
+def main():
+    p = argparse.ArgumentParser(prog='lease', description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = p.add_subparsers(dest='cmd', required=True)
+
+    def resource(sp, optional=False):
+        sp.add_argument('res', nargs='?' if optional else None, help='sim, console, ...')
+
+    def person(sp):
+        sp.add_argument('--as', dest='who', help='your session name (or LEASE_AS)')
+
+    s = sub.add_parser('status', help='who holds what')
+    resource(s, optional=True)
+    s.set_defaults(fn=cmd_status)
+    for name, fn in (('take', cmd_take), ('wait', cmd_wait)):
+        s = sub.add_parser(name)
+        resource(s)
+        person(s)
+        s.add_argument('--for', dest='duration', type=seconds, help='how long (default 15m, at most 60m)')
+        s.add_argument('--note', help='what for, shown to others')
+        if name == 'wait':
+            s.add_argument('--timeout', type=seconds, help='give up after (default 30m)')
+        s.set_defaults(fn=fn)
+    s = sub.add_parser('renew')
+    resource(s)
+    person(s)
+    s.add_argument('--for', dest='duration', type=seconds)
+    s.set_defaults(fn=cmd_renew)
+    s = sub.add_parser('release')
+    resource(s)
+    person(s)
+    s.add_argument('--force', action='store_true', help='(people only) clear someone else\'s lease')
+    s.set_defaults(fn=cmd_release)
+    s = sub.add_parser('log')
+    s.add_argument('n', nargs='?', type=int, default=20)
+    s.set_defaults(fn=cmd_log)
+
+    args = p.parse_args()
+    sys.exit(args.fn(args) or 0)
+
+
+if __name__ == '__main__':
+    main()
