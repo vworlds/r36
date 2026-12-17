@@ -1,0 +1,8 @@
+# The r36 SDK's own tests (Flecs modules, Box2D): `r36 test sdk/tests` from studio/. Built like a game's tests,
+# so they check the SDK the way games use it. src/main.cpp is only there because r36_game() needs a game.
+cmake_minimum_required(VERSION 3.20)
+project(sdk_tests C CXX)
+include(${R36_SDK}/cmake/r36.cmake)
+r36_game(ECS BOX2D
+  SOURCES src/main.cpp
+  TESTS worlds_test.cpp)

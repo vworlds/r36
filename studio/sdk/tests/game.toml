@@ -1,0 +1,5 @@
+title = "SDK tests"
+author = "R36 Studio"
+version = "1.0"
+description = "Not a game: the r36 SDK's own tests (run: r36 test sdk/tests)."
+exec = "game"

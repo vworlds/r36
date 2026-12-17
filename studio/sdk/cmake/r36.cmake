@@ -52,9 +52,11 @@ function(_r36_ecs_library)
   add_library(r36_flecs STATIC "${R36_SDK_DIR}/third_party/flecs/flecs.c")
   target_include_directories(r36_flecs SYSTEM PUBLIC "${R36_SDK_DIR}/third_party/flecs")
   # Only the addons games use: no REST server, HTTP, scripts, stats or alerts (smaller, and no sockets).
+  # FLECS_MULTI_WORLD: C++ component ids are kept per world, so worlds that import modules in different orders can
+  # live in one program (tests make a world each; without it the second world can give two types the same id).
   target_compile_definitions(r36_flecs PUBLIC FLECS_CUSTOM_BUILD FLECS_CPP FLECS_MODULE FLECS_SYSTEM
     FLECS_PIPELINE FLECS_PREFAB FLECS_CACHED_QUERIES FLECS_CONSTRAINT_TRAITS FLECS_LOG FLECS_OS_API_IMPL FLECS_META FLECS_JSON
-    FLECS_QUERY_DSL FLECS_TIMER FLECS_DOC "ecs_ftime_t=double")
+    FLECS_QUERY_DSL FLECS_TIMER FLECS_DOC FLECS_MULTI_WORLD "ecs_ftime_t=double")
   target_compile_definitions(r36_flecs PRIVATE FLECS_KEEP_ASSERT)
   set_target_properties(r36_flecs PROPERTIES C_STANDARD 99 C_EXTENSIONS ON)
   target_compile_options(r36_flecs PRIVATE -w)

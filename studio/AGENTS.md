@@ -17,6 +17,7 @@ and OpenCode both work.
 | `sdk/include/r36_ecs.hpp` | Flecs modules `r36::sim` (physics, contacts, events, pad) and `r36::drawing` (Sprite/Label/CameraTarget on the 2D layer), `src/ecs.cpp`; guide `docs/ecs.md`. It follows the Flecs guide in `docs/flecs/` (keep both in step) |
 | `sdk/include/r36_box2d.hpp` | Module `r36::box2d`: Box2D bodies (vphysics) in pixels from `RigidBody` + `Collider`, contacts into `r36::Contacts`, Tiled layers as chains plus per-tile collision shapes; `src/box2d.cpp`; guide `docs/box2d.md` |
 | `sdk/src/` | `r36.c` (loop, canvas, input, debug hooks, saves, stats), `skin.c` (console drawing + touch), `batch.c` (instanced 3D), `sfx.c` (synthesized sounds), `vibrate.c`, `world2d.c` (2D layer: objects, physics, tweens, camera, renderer), `tilemap.c` (Tiled JSON maps) |
+| `sdk/tests/` | The SDK's own tests (`r36 test sdk/tests`), built like a game's: `worlds_test.cpp` (many Flecs worlds in one program, as in games' tests). Add a test here with every SDK fix |
 | `sdk/cmake/` | `r36.cmake` (`r36_game()`), `raylib.cmake` (per-target flags), `toolchain-r36.cmake` |
 | `sdk/third_party/raylib/` | raylib 6.2 `src/`, vendored and patched: see its `PATCHES.md` |
 | `sdk/third_party/cjson/` | cJSON 1.7 (MIT), for Tiled maps |
@@ -30,14 +31,15 @@ and OpenCode both work.
 | `template/` | What `r36 new` copies, including the game AGENTS.md; `template-ecs/` replaces its source for `r36 new --ecs` |
 | `docs/` | `getting-started.md` (setup, new games), `2d.md` (the 2D layer), `porting.md` (porting existing games), `ecs.md` (Flecs games), `box2d.md` (Box2D physics), `flecs/` (the Flecs guide: rules and patterns for every Flecs game). Shown by `r36 docs` |
 | `games/stars/` | 2D demo in plain raylib |
-| `examples/` | `platformer` (Hill Hopper: the 2D layer and Flecs, with rule tests; `art/make_assets.sh` makes its sheets and Tiled map from Kenney's CC0 art in `art/kenney/`), `crates` (Slime Smash: Box2D physics, Flecs and Tiled levels wider than the screen, with a per-tile collision shape and rule tests; `art/make_assets.sh` draws its pieces and writes its levels), `football` (3D batch benchmark), `buttons` (input test) |
+| `examples/` | `platformer` (Hill Hopper: the 2D layer and Flecs, with rule tests; `art/make_assets.sh` makes its sheets and Tiled map from Kenney's CC0 art in `art/kenney/`), `slime-smash` (Slime Smash: Box2D physics, Flecs and Tiled levels wider than the screen, with a per-tile collision shape and rule tests; `art/make_assets.sh` draws its pieces and writes its levels), `football` (3D batch benchmark), `buttons` (input test) |
 
 ## Building and testing
 
 Everything builds in Docker through the CLI (`tools/r36 help`). The build folder is `<game>/build/<target>`, and
 the playable result is in `build/<target>/dist`.
 
-- After changing the SDK, build `games/stars` for all three targets and check for warnings:
+- After changing the SDK, run `tools/r36 test sdk/tests`, and build `games/stars` for all three targets and check
+  for warnings:
   `for t in desktop r36 web; do tools/r36 build $t games/stars; done`.
 - Laptop: `tools/r36 run games/stars &`, then `tools/r36 shot --sim`, `press --sim`, `logs --sim`, `stop --sim`.
 - Launcher on the laptop: `tools/r36 launcher` (builds everything in `games/` and runs `r36-session` locally).
