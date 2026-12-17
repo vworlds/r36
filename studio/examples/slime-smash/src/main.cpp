@@ -18,10 +18,13 @@ using namespace smash;
 namespace {
 
 const Color INK = {30, 40, 70, 255};
-const R36TextStyle HUD = {.size = 30, .color = WHITE, .outline = INK, .outlineWidth = 3};
-const R36TextStyle HINT = {.size = 24, .color = WHITE, .outline = INK, .outlineWidth = 3};
-const R36TextStyle BIG = {.size = 64, .color = GOLD, .outline = INK, .outlineWidth = 5};
-const R36TextStyle TITLE = {.size = 56, .color = WHITE, .outline = INK, .outlineWidth = 5};
+// Sizes are multiples of 8 (the studio's pixel font is sharp at those); big text shrinks to fit (FitStyle).
+const R36TextStyle HUD = {.size = 24, .color = WHITE, .outline = INK, .outlineWidth = 3};
+const R36TextStyle BIG = {.size = 48, .color = GOLD, .outline = INK, .outlineWidth = 5};
+const R36TextStyle TITLE = {.size = 40, .color = WHITE, .outline = INK, .outlineWidth = 5};
+constexpr int kTextRoom = R36_SCREEN_WIDTH - 64;   // the widest a line of text may be
+constexpr int kHintSize = 16;
+constexpr const char *kHint = "{LEFT}{RIGHT} look around  {UP}{DOWN} aim  hold {A} to shoot  {X} cannon";
 
 constexpr float kPanSpeed = 900;      // pixels per second, looking around
 constexpr float kIntroHold = 1.2f;    // seconds looking at the buildings when a level starts
@@ -31,7 +34,9 @@ constexpr float kQuickGlide = 0.6f;   // seconds gliding back when A is pressed 
 
 std::unique_ptr<flecs::world> world;
 int levelNumber = 1;                  // the level being played (saved as "level" when one is won)
-R36Text *countText, *hintText, *bigText, *subText, *titleText;
+R36Text *countText, *bigText, *subText, *titleText;
+float hintAlpha = 1;            // the controls hint fades out after a while
+const char *prompt = nullptr;   // a button prompt under the win/lose text ("{A} next"), or none
 
 // --- The camera: looks at the buildings first, then glides to the cannon; follows a fired ball, looks at the
 // damage a moment and glides back to the cannon for the next shot. Left and right look around (and stop the
@@ -260,42 +265,49 @@ struct looks {
                 s.angle += f.spin * dt;
             });
 
-        // Sounds and buzzes.
+        // Sounds (assets/sounds.ini, chosen on the sound board) and buzzes.
         w.system<const r36::Events<Fired>>("ShotSounds").kind(flecs::OnStore)
             .each([](const r36::Events<Fired> &ev) {
                 if (ev.items.empty()) return;
-                R36PlaySfx(R36_SFX_EXPLOSION);
+                R36PlaySound("fire");
                 R36Vibrate(0.12f);
             });
         w.system<const r36::Events<Crash>>("CrashSounds").kind(flecs::OnStore)
             .each([](const r36::Events<Crash> &ev) {
-                if (!ev.items.empty()) R36PlaySfx(R36_SFX_BLIP);
+                if (!ev.items.empty()) R36PlaySound("crash");
             });
         w.system<const r36::Events<ArmorLost>>("ArmorSounds").kind(flecs::OnStore)
             .each([](const r36::Events<ArmorLost> &ev) {
                 if (ev.items.empty()) return;
-                R36PlaySfx(R36_SFX_HIT);
+                R36PlaySound("armor");
                 R36Vibrate(0.06f);
             });
         w.system<const r36::Events<SlimeSquashed>>("SquashSounds").kind(flecs::OnStore)
             .each([](const r36::Events<SlimeSquashed> &ev) {
                 if (ev.items.empty()) return;
-                R36PlaySfx(R36_SFX_COIN);
+                R36PlaySound("squash");
                 R36Vibrate(0.08f);
             });
         w.system<const r36::Events<PieceBroken>>("BreakSounds").kind(flecs::OnStore)
             .each([](const r36::Events<PieceBroken> &ev) {
-                if (!ev.items.empty()) R36PlaySfx(R36_SFX_HIT);
+                bool glass = false, other = false;   // (one of each a step, however many break)
+                for (const PieceBroken &b : ev.items) (b.material == PieceKind::Glass ? glass : other) = true;
+                if (glass) R36PlaySound("shatter");
+                if (other) R36PlaySound("break");
             });
         w.system<const r36::Events<Exploded>>("BoomSounds").kind(flecs::OnStore)
             .each([](const r36::Events<Exploded> &ev) {
                 if (ev.items.empty()) return;
-                R36PlaySfx(R36_SFX_EXPLOSION);
+                R36PlaySound("explode");
                 R36Vibrate(0.3f);
             });
         w.system<const r36::Events<LevelWon>>("WinSound").kind(flecs::OnStore)
             .each([](const r36::Events<LevelWon> &ev) {
-                if (!ev.items.empty()) R36PlaySfx(R36_SFX_POWERUP);
+                if (!ev.items.empty()) R36PlaySound("win");
+            });
+        w.system<const r36::Events<LevelLost>>("LoseSound").kind(flecs::OnStore)
+            .each([](const r36::Events<LevelLost> &ev) {
+                if (!ev.items.empty()) R36PlaySound("lose");
             });
     }
 };
@@ -330,6 +342,25 @@ void MakePictures() {
     UnloadImage(boom);
 }
 
+R36TextStyle FitStyle(R36TextStyle style, const char *text) {
+    style.size = (float)R36FitText(text, (int)style.size, kTextRoom);
+    return style;
+}
+
+// The controls hint and the win/lose prompt, with the console's button glyphs (on the screen, not the world).
+void DrawPrompts(R36Drawing *) {
+    if (hintAlpha > 0.01f) {
+        const int w = R36MeasureHint(kHint, kHintSize), x = (R36_SCREEN_WIDTH - w) / 2, y = R36_SCREEN_HEIGHT - 44;
+        DrawRectangleRounded({(float)x - 14, (float)y - 12, (float)w + 28, kHintSize + 24.0f}, 0.4f, 6,
+                             Fade(INK, 0.55f * hintAlpha));
+        R36DrawHint(kHint, (float)x, (float)y, kHintSize, Fade(WHITE, hintAlpha));
+    }
+    if (prompt) {
+        const int w = R36MeasureHint(prompt, 24);
+        R36DrawHint(prompt, (R36_SCREEN_WIDTH - w) / 2.0f, 390, 24, WHITE);
+    }
+}
+
 R36Text *ScreenText(float x, float y, const char *text, R36TextStyle style, float originX) {
     R36Text *t = R36AddText(x, y, text, style);
     t->originX = originX;
@@ -351,16 +382,16 @@ void PlayCreate() {
     const Level &level = world->get<Level>();
     ScreenText(24, 18, TextFormat("Level %d", level.number), HUD, 0);
     countText = ScreenText(R36_SCREEN_WIDTH - 24, 18, "", HUD, 1);
-    hintText = ScreenText(R36_SCREEN_WIDTH / 2.0f, R36_SCREEN_HEIGHT - 44,
-                          "LEFT/RIGHT look around   UP/DOWN aim   hold A to shoot   X: cannon", HINT, 0.5f);
-    titleText = ScreenText(R36_SCREEN_WIDTH / 2.0f, 200,
-                           TextFormat("Level %d: %s", level.number, level.title.c_str()), TITLE, 0.5f);
-    bigText = ScreenText(R36_SCREEN_WIDTH / 2.0f, 250, "", BIG, 0.5f);
-    subText = ScreenText(R36_SCREEN_WIDTH / 2.0f, 340, "", HUD, 0.5f);
-    bigText->visible = subText->visible = false;
+    const char *title = TextFormat("Level %d: %s", level.number, level.title.c_str());
+    titleText = ScreenText(R36_SCREEN_WIDTH / 2.0f, 200, title, FitStyle(TITLE, title), 0.5f);
+    bigText = subText = nullptr;   // made when the level is won or lost
+    prompt = nullptr;
+    hintAlpha = 1;
     R36TweenTo(&titleText->alpha, 0, 0.6f, R36_EASE_SINE_IN_OUT)->delay = 2.2f;
-    R36TweenTo(&hintText->alpha, 0, 1.0f, R36_EASE_SINE_IN_OUT)->delay = 8;
+    R36TweenTo(&hintAlpha, 0, 1.0f, R36_EASE_SINE_IN_OUT)->delay = 8;
     R36AddDrawing(50, DrawWorldExtras);
+    R36Drawing *prompts = R36AddDrawing(101, DrawPrompts);
+    prompts->scrollFactorX = prompts->scrollFactorY = 0;
 }
 
 void PlayUpdate(float dt) {
@@ -372,15 +403,16 @@ void PlayUpdate(float dt) {
     UpdateCamera(dt);
     const Level &level = world->get<Level>();
     R36SetText(countText, "balls: %d    slimes: %d", level.BallsLeft(), level.slimes - level.squashed);
-    if (level.won && !bigText->visible) {
+    if (level.won && !bigText) {
         R36SaveNumber("level", LevelExists(level.number + 1) ? level.number + 1 : 1);
-        R36SetText(bigText, LevelExists(level.number + 1) ? "Level complete!" : "You beat every level!");
-        R36SetText(subText, level.shots == 1 ? "with 1 ball   A: next" : "with %d balls   A: next", level.shots);
-        bigText->visible = subText->visible = true;
-    } else if (level.lost && !bigText->visible) {
-        R36SetText(bigText, "Out of balls!");
-        R36SetText(subText, "A: try again");
-        bigText->visible = subText->visible = true;
+        const char *big = LevelExists(level.number + 1) ? "Level complete!" : "You beat every level!";
+        bigText = ScreenText(R36_SCREEN_WIDTH / 2.0f, 250, big, FitStyle(BIG, big), 0.5f);
+        subText = ScreenText(R36_SCREEN_WIDTH / 2.0f, 330,
+                             level.shots == 1 ? "with 1 ball" : TextFormat("with %d balls", level.shots), HUD, 0.5f);
+        prompt = "{A} next";
+    } else if (level.lost && !bigText) {
+        bigText = ScreenText(R36_SCREEN_WIDTH / 2.0f, 250, "Out of balls!", BIG, 0.5f);
+        prompt = "{A} try again";
     }
     if (R36ButtonDown(R36_L1) && R36ButtonPressed(R36_R1)) {   // the testing cheat: skip this level
         levelNumber = LevelExists(level.number + 1) ? level.number + 1 : 1;
