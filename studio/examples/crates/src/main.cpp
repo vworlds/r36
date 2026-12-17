@@ -1,7 +1,7 @@
 // Crate Tumble
 // Slimes hide in buildings. Knock the buildings down with the cannon so the pieces fall on them: squash every slime
 // to finish the level. Left and right look around the level, up and down aim, hold A to charge, let go to fire,
-// X looks back at the cannon, B starts the level again.
+// X looks back at the cannon (the camera also goes back by itself after each shot), B starts the level again.
 //   src/rules/  what happens (module `rules`, physics by Box2D): runs in the tests too (tests/, `r36 test`)
 //   this file   how it looks and sounds (module `looks`), the camera, and the screen it plays on
 //   art/        make_assets.sh draws the pieces and writes the levels (assets/levels/NN.tmj, Tiled maps)
@@ -25,19 +25,23 @@ const R36TextStyle TITLE = {.size = 56, .color = WHITE, .outline = INK, .outline
 constexpr float kPanSpeed = 900;      // pixels per second, looking around
 constexpr float kIntroHold = 1.2f;    // seconds looking at the buildings when a level starts
 constexpr float kIntroGlide = 1.8f;   // seconds gliding back to the cannon
+constexpr float kAfterShot = 1.0f;    // seconds looking at the damage after a shot, before going back
+constexpr float kQuickGlide = 0.6f;   // seconds gliding back when A is pressed with the cannon out of sight
 
 std::unique_ptr<flecs::world> world;
 int levelNumber = 1;                  // the level being played (saved as "level" when one is won)
 R36Text *countText, *hintText, *bigText, *subText, *titleText;
 
-// --- The camera: looks at the buildings first, then glides to the cannon; follows a fired ball; left and right
-// look around. It never leaves the map.
-enum class View { Intro, Free, Follow, Home };
+// --- The camera: looks at the buildings first, then glides to the cannon; follows a fired ball, looks at the
+// damage a moment and glides back to the cannon for the next shot. Left and right look around (and stop the
+// glide); A with the cannon out of sight goes back at once. It never leaves the map.
+enum class View { Intro, Free, Follow, Watch, Home };
 struct Camera {
     View view = View::Intro;
     float x = 0;                      // the screen's left edge in the world
     float clock = 0;                  // seconds in the current view
     float from = 0;                   // where a glide started
+    float glide = kIntroGlide;        // how long it takes
     int shotsSeen = 0;
 } cam;
 
@@ -61,10 +65,19 @@ bool NewestBall(float &x) {
     return newest != 0;
 }
 
-void GoHome() {
+bool CannonInSight() {
+    bool seen = false;
+    world->query<const r36::Position, const Cannon>().each([&](const r36::Position &p, const Cannon &) {
+        seen = p.x > cam.x + 40 && p.x < cam.x + R36_SCREEN_WIDTH - 40;
+    });
+    return seen;
+}
+
+void GoHome(float seconds) {
     cam.view = View::Home;
     cam.clock = 0;
     cam.from = cam.x;
+    cam.glide = seconds;
 }
 
 void UpdateCamera(float dt) {
@@ -74,7 +87,7 @@ void UpdateCamera(float dt) {
         cam.view = View::Free;
         cam.x += Clamp(pan, -1, 1) * kPanSpeed * dt;
     }
-    if (R36ButtonPressed(R36_X)) GoHome();
+    if (R36ButtonPressed(R36_X)) GoHome(kIntroGlide);
     const Level &level = world->get<Level>();
     if (level.shots > cam.shotsSeen) {                 // a ball was fired: follow it
         cam.shotsSeen = level.shots;
@@ -82,11 +95,11 @@ void UpdateCamera(float dt) {
     }
     switch (cam.view) {
         case View::Intro:
-            if (cam.clock > kIntroHold) GoHome();
+            if (cam.clock > kIntroHold) GoHome(kIntroGlide);
             else cam.x = MaxCameraX();
             break;
         case View::Home: {
-            const float t = std::min(1.0f, cam.clock / kIntroGlide);
+            const float t = std::min(1.0f, cam.clock / cam.glide);
             const float ease = t * t * (3 - 2 * t);
             cam.x = cam.from + (HomeX() - cam.from) * ease;
             if (t >= 1) cam.view = View::Free;
@@ -95,9 +108,12 @@ void UpdateCamera(float dt) {
         case View::Follow: {
             float bx = 0;
             if (NewestBall(bx)) cam.x += (bx - R36_SCREEN_WIDTH * 0.45f - cam.x) * std::min(1.0f, 6 * dt);
-            else cam.view = View::Free;
+            else cam.view = View::Watch, cam.clock = 0;   // the ball came to rest or fell off
             break;
         }
+        case View::Watch:
+            if (cam.clock > kAfterShot && !level.won && !level.lost) GoHome(kIntroGlide);
+            break;
         case View::Free:
             break;
     }
@@ -232,6 +248,10 @@ void PlayCreate() {
 }
 
 void PlayUpdate(float dt) {
+    if (R36ButtonPressed(R36_A) && !CannonInSight()) {   // this press only brings the cannon into view
+        GoHome(kQuickGlide);
+        world->query<Cannon>().each([](Cannon &c) { c.waitForRelease = true; });
+    }
     r36::Simulate(*world, dt);
     UpdateCamera(dt);
     const Level &level = world->get<Level>();

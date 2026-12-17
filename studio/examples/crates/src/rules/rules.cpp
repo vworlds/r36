@@ -33,7 +33,8 @@ rules::rules(flecs::world &world) {
 
     world.component<Cannon>()
         .member(&Cannon::elevation, "elevation").member(&Cannon::facing, "facing")
-        .member(&Cannon::power, "power").member(&Cannon::charging, "charging");
+        .member(&Cannon::power, "power").member(&Cannon::charging, "charging")
+        .member(&Cannon::waitForRelease, "waitForRelease");
     world.component<Ball>().member(&Ball::still, "still");
     world.component<Slime>().member(&Slime::health, "health");
     world.component<Squashed>();
@@ -86,7 +87,9 @@ rules::rules(flecs::world &world) {
             if (pad.Down(R36_DOWN)) raise = -1;
             c.elevation = Clamp(c.elevation + raise * kAimSpeed * dt, kAimLowest, kAimHighest);
             const bool canShoot = !level.won && !level.lost && level.BallsLeft() > 0;
-            if (pad.Down(R36_A) && canShoot) {
+            if (c.waitForRelease) {
+                c.waitForRelease = pad.Down(R36_A);
+            } else if (pad.Down(R36_A) && canShoot) {
                 c.charging = true;
                 c.power = std::min(1.0f, c.power + dt / kChargeTime);
             } else if (c.charging) {

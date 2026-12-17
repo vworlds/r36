@@ -257,3 +257,19 @@ TEST(CrateTumble, DISABLED_FindShots) {
         if (best == 0) break;
     }
 }
+
+// The game sets waitForRelease when A only brought the cannon into view: that press does not shoot.
+TEST(CrateTumble, APressThatOnlyBringsTheCannonIntoViewDoesNotShoot) {
+    Game g;
+    g.CannonEntity().get_mut<Cannon>().waitForRelease = true;
+    g.Hold(R36_A);
+    g.Steps(20);
+    g.Hold(R36_A, false);
+    g.Steps(2);
+    EXPECT_EQ(g.fired, 0);
+    g.Hold(R36_A);   // the next press does
+    g.Steps(20);
+    g.Hold(R36_A, false);
+    g.Steps(2);
+    EXPECT_EQ(g.fired, 1);
+}

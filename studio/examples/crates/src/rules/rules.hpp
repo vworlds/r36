@@ -17,6 +17,8 @@ struct Cannon {
     int facing = 1;                   // 1: shoots to the right, -1: to the left (Tiled: Cannon.facing)
     float power = 0;                  // 0..1 while A is held
     bool charging = false;
+    bool waitForRelease = false;      // ignore A until it is let go (the game sets it: that press only brought
+                                      // the cannon into view)
 };
 struct Ball {
     float still = 0;                  // seconds it has hardly moved (then it goes)
