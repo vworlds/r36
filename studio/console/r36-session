@@ -9,9 +9,11 @@
 #   <id>.log      output of each game           current.log   link to the running game's log
 #   last-exit     "<id> <exit code>" of the last game (the launcher shows a message when it is not 0)
 #   session.pid   this script's process id
+#   paused        while it exists, nothing is started (`r36 console-stop`; benchmarks use the screen directly)
 R36_HOME=${R36_HOME:-/storage/r36}
 export R36_RUN=${R36_RUN:-/tmp/r36}
 export R36_GAMES=${R36_GAMES:-/storage/games}
+export R36_SYSTEM=${R36_SYSTEM:-$R36_HOME/system}   # the launcher's extra entries (Terminal)
 LAUNCHER=${R36_LAUNCHER:-$R36_HOME/launcher/game}
 mkdir -p "$R36_RUN"
 echo $$ > "$R36_RUN/session.pid"
@@ -22,7 +24,8 @@ if [ -x "$VOLUMED" ]; then
     "$VOLUMED" > "$R36_RUN/volumed.log" 2>&1 &
     volumed_pid=$!
 fi
-trap 'kill $(cat "$R36_RUN/current.pid" 2>/dev/null) $volumed_pid 2>/dev/null; rm -f "$R36_RUN/session.pid" "$R36_RUN/current.pid"; exit 0' INT TERM
+trap 'kill $(cat "$R36_RUN/current.pid" 2>/dev/null) $volumed_pid 2>/dev/null; rm -f "$R36_RUN/session.pid" "$R36_RUN/current.pid" "$R36_RUN/current"; exit 0' INT TERM
+rm -f "$R36_RUN/current" "$R36_RUN/current.pid"   # left over when a previous session was killed
 
 exec_name() {   # the `exec = "..."` value of a game.toml, or "game"
     e=$(sed -n 's/^[[:space:]]*exec[[:space:]]*=[[:space:]]*"\{0,1\}\([^"#]*\)"\{0,1\}.*/\1/p' "$1/game.toml" | head -n 1)
@@ -30,6 +33,7 @@ exec_name() {   # the `exec = "..."` value of a game.toml, or "game"
 }
 
 while :; do
+    while [ -f "$R36_RUN/paused" ] && [ ! -f "$R36_RUN/launch-next" ]; do sleep 1; done
     if [ -f "$R36_RUN/launch-next" ]; then
         dir=$(cat "$R36_RUN/launch-next")
         rm -f "$R36_RUN/launch-next"

@@ -1,0 +1,18 @@
+# The console's main program: the launcher, and the games started from it (console/r36-session), as user dev.
+# Started at boot. Uses the copy in /storage/r36 (updated by `r36 console-install`) or else the image's.
+[Unit]
+Description=R36 launcher and games
+Requires=home.mount
+After=home.mount systemd-udev-trigger.service sound.target systemd-logind.service
+
+[Service]
+User=dev
+Group=dev
+SupplementaryGroups=video render input audio
+Environment=R36_RUN=/tmp/r36 R36_GAMES=/storage/games HOME=/home/dev
+ExecStart=/bin/sh -c 'h=/storage/r36; [ -x "$$h/bin/r36-session" ] || h=/usr/lib/r36; R36_HOME=$$h exec "$$h/bin/r36-session"'
+Restart=always
+RestartSec=1
+
+[Install]
+WantedBy=multi-user.target

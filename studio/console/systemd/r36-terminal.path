@@ -1,0 +1,10 @@
+# The launcher's "Terminal" entry writes /tmp/r36/terminal.request; this opens the text console for it.
+[Unit]
+Description=Open the R36 text console when the launcher asks
+
+[Path]
+PathExists=/tmp/r36/terminal.request
+Unit=r36-login.service
+
+[Install]
+WantedBy=multi-user.target

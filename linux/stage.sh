@@ -115,9 +115,24 @@ cat > "$U/connman.service.d/r36.conf" <<'EOF'
 Requires=var-lib-connman.mount
 After=var-lib-connman.mount
 EOF
-# On-screen login on tty1 through kmscon (in the vendor system): a text console with a usable font on the panel.
-install -m644 "$LINUX/r36-login.service" "$U/r36-login.service"
-ln -sfn ../r36-login.service "$U/multi-user.target.wants/r36-login.service"
+# R36 Studio (../studio): the console boots into the game launcher (r36-session.service, as dev). Its Terminal
+# entry opens the text console on the panel (kmscon, in the vendor system), already logged in as dev
+# (r36-terminal.path starts r36-login.service); `exit` goes back to the launcher. The studio's files go to
+# /usr/lib/r36; `r36 console-install` puts newer copies in /storage/r36, which are used instead.
+STUDIO=$LINUX/../studio
+"$STUDIO/tools/r36" console-files
+"$STUDIO/tools/r36" build r36 "$STUDIO/games/stars"
+mkdir -p "$R/usr/lib/r36"
+cp -r "$STUDIO/console/build/r36/." "$R/usr/lib/r36/"
+for f in r36-session.service r36-terminal.path r36-login.service; do
+  install -m644 "$STUDIO/console/systemd/$f" "$U/$f"
+done
+ln -sfn ../r36-session.service "$U/multi-user.target.wants/r36-session.service"
+ln -sfn ../r36-terminal.path "$U/multi-user.target.wants/r36-terminal.path"
+# /storage: writable by dev (upload without root); the demo game is there from the start
+mkdir -p "$P/games/stars" "$P/r36" "$P/roms"
+cp -r "$STUDIO/games/stars/build/r36/dist/." "$P/games/stars/"
+chmod -R u=rwX,go=rX "$R/usr/lib/r36" "$P/games" "$P/r36" "$P/roms"
 
 cat > "$R/etc/ssh/sshd_config" <<'EOF'
 HostKey /storage/.cache/ssh/ssh_host_ed25519_key
@@ -206,12 +221,15 @@ fakeroot -- bash -eu -c '
   chown 0:81 "$1/usr/lib/dbus/dbus-daemon-launch-helper"
   chmod 4750 "$1/usr/lib/dbus/dbus-daemon-launch-helper"
   chmod 4755 "$1/usr/bin/sudo" "$1/usr/bin/busybox"
-  chmod 0755 "$1" "$1/home" "$2" "$2/home"
-  chown -hR 1000:1000 "$2/home/dev"
+  chmod 0755 "$1" "$1/home" "$2/home"
+  chown -hR 1000:1000 "$2/home/dev" "$2/games" "$2/r36" "$2/roms"
   mksquashfs "$1" "$4/image-boot/SYSTEM" -noappend -comp lzo -processors 6 -no-progress -quiet
   rm -f "$4/storage.ext4"
   truncate -s 768M "$4/storage.ext4"
   mkfs.ext4 -q -F -O ^orphan_file -m 0 -L STORAGE -U "$3" -d "$2" "$4/storage.ext4"
+  # mkfs -d does not copy the top folder'"'"'s owner and mode: /storage is root:dev, writable by dev
+  debugfs -w -R "sif / gid 1000" "$4/storage.ext4" >/dev/null 2>&1
+  debugfs -w -R "sif / mode 040775" "$4/storage.ext4" >/dev/null 2>&1
 ' bash "$R" "$P" "$data_id" "$BUILD"
 (cd "$BUILD/image-boot" && md5sum KERNEL > KERNEL.md5 && md5sum SYSTEM > SYSTEM.md5)
 rm -f "$BUILD/boot.fat"

@@ -1,0 +1,23 @@
+#!/bin/sh
+# r36-root-setup: the root part of setting up a console that runs the R36 image (run by `r36 console-setup`
+# with sudo; safe to run again). Images made by a current linux/stage.sh already have all of this.
+#   - /storage belongs to root:dev and is writable by dev; the games and studio folders belong to dev
+#   - the launcher starts at boot (r36-session.service), the Terminal entry opens the text console
+set -eu
+here=$(dirname "$0")
+chown root:dev /storage && chmod 0775 /storage
+for d in /storage/games /storage/r36 /storage/roms; do mkdir -p "$d"; chown -R dev:dev "$d"; done
+u=/storage/.config/system.d
+mkdir -p "$u/multi-user.target.wants"
+for f in r36-session.service r36-terminal.path r36-login.service; do install -m 0644 "$here/$f" "$u/$f"; done
+ln -sfn ../r36-session.service "$u/multi-user.target.wants/r36-session.service"
+ln -sfn ../r36-terminal.path "$u/multi-user.target.wants/r36-terminal.path"
+systemctl daemon-reload
+# a session started by hand (old `r36 console-start`) and the old login screen make way for the service
+pid=$(cat /tmp/r36/session.pid 2>/dev/null || true)
+[ -n "$pid" ] && kill "$pid" 2>/dev/null || true
+systemctl stop r36-login.service || true
+sleep 1
+systemctl start r36-terminal.path
+systemctl restart r36-session.service
+echo "r36-root-setup: done (storage writable by dev; the launcher starts at boot)"

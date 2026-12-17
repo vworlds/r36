@@ -56,16 +56,21 @@ again, run `prepare.sh` again first (`stage.sh` changes the unpacked system in p
   and an ext4 `STORAGE` partition (768 MB).
 
 The system partition is read-only (squashfs). Everything that changes lives in `/storage`: home folders, Wi-Fi,
-SSH host keys, and R36 Studio's launcher (`/storage/r36`) and games (`/storage/games`).
+SSH host keys, and R36 Studio's launcher (`/storage/r36`) and games (`/storage/games`). `/storage` belongs to
+`root:dev` and is writable by `dev`, so files can be uploaded without root.
+
+The console boots into R36 Studio's game launcher (`r36-session.service`, running as `dev`; the files come from
+`../studio`, which `stage.sh` builds with Docker, so the studio's Docker images are needed too). Star Catcher is
+preinstalled. The launcher's **Terminal** entry opens the text console on the screen, already logged in as
+`dev`; `exit` goes back to the launcher.
 
 ## After the first boot
 
-- Connect it to Wi-Fi (log in on the screen as `dev`, then `connmanctl`), find its address (`ip addr`, or your
-  router) and check `ssh dev@<address>` from the laptop.
-- Install the game launcher from the studio: `cd ../studio && R36_HOST=dev@<address> tools/r36 console-install`,
-  then `r36 console-start`. See `../studio/docs/getting-started.md`.
+- Connect it to Wi-Fi (open Terminal in the launcher, then `connmanctl`), find its address (the launcher shows
+  it, or `ip addr`) and check `ssh dev@<address>` from the laptop.
+- Newer launcher and scripts from the studio: `cd ../studio && R36_HOST=dev@<address> tools/r36 console-install`.
+  See `../studio/docs/getting-started.md`.
 
 ## Not done yet
 
-- The launcher is installed over SSH; it should be part of the image and start at boot instead of the login.
 - The console currently in use runs an image from before `r36-login.service` gained the Spanish keyboard layout.

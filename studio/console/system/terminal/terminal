@@ -1,0 +1,6 @@
+#!/bin/sh
+# Asks for the text console (r36-terminal.path opens it and stops the launcher). On the laptop nothing answers:
+# the launcher comes back after a moment.
+touch "${R36_RUN:-/tmp/r36}/terminal.request"
+sleep 4
+rm -f "${R36_RUN:-/tmp/r36}/terminal.request"

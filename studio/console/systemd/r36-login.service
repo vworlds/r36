@@ -1,0 +1,17 @@
+# The text console (kmscon on the panel), already logged in as dev. Opened from the launcher's "Terminal"
+# entry (r36-terminal.path); typing `exit` closes it and the launcher comes back.
+[Unit]
+Description=R36 text console (logged in as dev)
+Requires=home.mount systemd-logind.service
+After=home.mount systemd-logind.service systemd-udev-trigger.service
+ConditionPathExists=/dev/tty1
+ConditionPathExists=/tmp/r36/terminal.request
+
+[Service]
+Type=simple
+ExecStartPre=-/bin/rm -f /tmp/r36/terminal.request
+ExecStartPre=/bin/systemctl stop r36-session.service
+ExecStart=/usr/bin/kmscon --vt=1 --seats=seat0 --no-hwaccel --font-engine=unifont --xkb-layout=es --login -- /bin/sh -c '/bin/login -f dev; /bin/systemctl --no-block stop r36-login.service'
+ExecStopPost=/bin/systemctl --no-block start r36-session.service
+StandardOutput=journal
+StandardError=truncate:/storage/.cache/r36-console.log

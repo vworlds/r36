@@ -40,16 +40,17 @@ software is part of that image, install it over SSH:
 1. Put the console on the Wi-Fi and find its address (the launcher also shows it at the bottom of its screen).
 2. Make sure `ssh dev@<address>` works **without a password** (copy your key: `ssh-copy-id dev@<address>`).
    The `r36` command talks to `dev@r36-dev.local` unless you set `R36_HOST=dev@<address>` in your shell profile.
-3. The game folders must exist and belong to `dev` (once, needs the console's sudo password):
-   `ssh -t dev@<address> 'sudo install -d -o dev -g dev /storage/r36 /storage/games'`.
-4. Install and start the launcher:
+3. Consoles flashed with a current image (`../linux`) boot into the game launcher already. On an older one,
+   run `r36 console-setup` once (it asks for the console's sudo password): the launcher then starts at boot,
+   gets a Terminal entry, and `/storage` becomes writable by `dev`.
+4. Install the newest launcher and session scripts from this studio:
    ```
-   r36 console-install   # builds the launcher and the volume-key service, copies them and the session scripts
-   r36 console-start     # the console shows its game menu
+   r36 console-install   # builds the launcher and the volume-key service, copies them, restarts the launcher
    r36 status            # check: "running: launcher or nothing"
    ```
-   `r36 console-stop` gives the screen back to the console's text console. After a reboot, run `r36 console-start`
-   again (until the image starts it by itself).
+   `r36 console-stop` pauses the launcher so programs run over SSH can use the screen; `r36 console-start`,
+   `r36 push` or a reboot bring it back. The launcher's **Terminal** entry opens the text console, logged in as
+   `dev`; typing `exit` returns to the launcher.
 
 What runs where on the console: games in `/storage/games/<id>`, the launcher and scripts in `/storage/r36`,
 logs, screenshots and status files in `/tmp/r36`. `/storage` is the only place that is writable and survives a

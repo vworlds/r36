@@ -11,6 +11,7 @@ if [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null; then
     echo "r36-run: r36-session is not running" >&2
     exit 1
 fi
+rm -f "$R36_RUN/paused"   # a paused session (r36 console-stop) starts again for this
 echo "$dir" > "$R36_RUN/launch-next"
 current=$(cat "$R36_RUN/current.pid" 2>/dev/null)
 [ -n "$current" ] && kill "$current" 2>/dev/null

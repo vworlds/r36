@@ -53,9 +53,11 @@ Setup
   r36 setup                   put r36 on the PATH (~/.local/bin) and build the Docker images
 
 Console setup
-  r36 console-install         build the launcher for the console and copy it with the session scripts
-  r36 console-start           start the launcher on the console (r36-session)
-  r36 console-stop            stop the launcher and any game on the console
+  r36 console-setup           once per console (asks for its sudo password): launcher at boot, Terminal entry,
+                              /storage writable by dev. New images already have it.
+  r36 console-install         build the launcher and session scripts and copy them to the console
+  r36 console-start           resume the launcher after console-stop
+  r36 console-stop            pause the launcher and games: the screen is free for programs run over SSH
 
 [game] is a game folder (default: the current folder). The console is $HOST (set R36_HOST to change it).
 EOF
@@ -209,25 +211,55 @@ cmd_push() {
     ssh_console "$CONSOLE_HOME/bin/r36-run $id" || say "not started: run 'r36 console-start' first"
 }
 
-cmd_console_install() {
+# Builds what the console runs besides the games (launcher, volume-key service) into console/build/r36:
+# bin/ (session scripts), launcher/, system/ (the launcher's Terminal entry). Also used by linux/stage.sh.
+build_console_files() {
     build r36 "$STUDIO/launcher"
     ensure_image "$IMAGE" Dockerfile
     mkdir -p "$STUDIO/console/build"
     docker run --rm -u "$(id -u):$(id -g)" -v "$STUDIO/console:/src" -w /src "$IMAGE" \
         aarch64-linux-gnu-gcc -O2 -Wall -Wextra -o build/r36-volumed r36-volumed.c || die "r36-volumed did not build"
-    ssh_console "mkdir -p $CONSOLE_HOME/bin $CONSOLE_HOME/launcher $CONSOLE_GAMES" || die "cannot create $CONSOLE_HOME and $CONSOLE_GAMES on $HOST (they must exist and belong to its user: see AGENTS.md)"
-    tar -C "$STUDIO/launcher/build/r36/dist" -cf - . | ssh_console "tar -xf - -C $CONSOLE_HOME/launcher"
-    tar -C "$STUDIO/console" -cf - r36-session r36-run r36-stop -C build r36-volumed | ssh_console "tar -xf - -C $CONSOLE_HOME/bin && chmod +x $CONSOLE_HOME/bin/*"
+    local out="$STUDIO/console/build/r36"
+    rm -rf "$out" && mkdir -p "$out/bin" "$out/launcher"
+    cp "$STUDIO/console/r36-session" "$STUDIO/console/r36-run" "$STUDIO/console/r36-stop" "$STUDIO/console/build/r36-volumed" "$out/bin/"
+    chmod 755 "$out"/bin/*
+    cp -r "$STUDIO/launcher/build/r36/dist/." "$out/launcher/"
+    cp -r "$STUDIO/console/system" "$out/system"
+}
+
+cmd_console_install() {
+    build_console_files
+    ssh_console "mkdir -p $CONSOLE_HOME $CONSOLE_GAMES" || die "cannot create $CONSOLE_HOME and $CONSOLE_GAMES on $HOST (run r36 console-setup once)"
+    tar -C "$STUDIO/console/build/r36" -cf - . | ssh_console "rm -rf $CONSOLE_HOME/launcher $CONSOLE_HOME/system && tar -xf - -C $CONSOLE_HOME"
     say "installed the launcher and session scripts in $HOST:$CONSOLE_HOME"
+    # restart the session with the new files: under systemd (r36 console-setup) it comes back by itself
+    ssh_console "pid=\$(cat $CONSOLE_RUN/session.pid 2>/dev/null); [ -n \"\$pid\" ] && kill \$pid 2>/dev/null; true"
+    sleep 2
+    cmd_console_start >/dev/null
+}
+
+cmd_console_setup() {
+    # The root part, once per console (images from a current linux/stage.sh already have it): asks for the
+    # console's sudo password.
+    local tmp=/tmp/r36-setup
+    ssh_console "rm -rf $tmp && mkdir -p $tmp" || die "cannot reach the console at $HOST"
+    tar -C "$STUDIO/console" -cf - r36-root-setup -C systemd . | ssh_console "tar -xf - -C $tmp"
+    ssh -t -x "$HOST" "sudo sh $tmp/r36-root-setup; rm -rf $tmp"
 }
 
 cmd_console_start() {
-    ssh_console "pid=\$(cat $CONSOLE_RUN/session.pid 2>/dev/null); if [ -n \"\$pid\" ] && kill -0 \$pid 2>/dev/null; then echo 'already running'; exit 0; fi
+    # resumes a paused session; without the boot service (no console-setup yet) starts one by hand
+    ssh_console "rm -f $CONSOLE_RUN/paused; pid=\$(cat $CONSOLE_RUN/session.pid 2>/dev/null)
+        if [ -n \"\$pid\" ] && kill -0 \$pid 2>/dev/null; then echo 'the launcher is running'; exit 0; fi
+        if systemctl -q is-enabled r36-session.service 2>/dev/null; then sleep 2; echo 'the launcher is starting'; exit 0; fi
         mkdir -p $CONSOLE_RUN; nohup $CONSOLE_HOME/bin/r36-session > $CONSOLE_RUN/session.log 2>&1 < /dev/null & echo started"
 }
 
 cmd_console_stop() {
-    ssh_console "pid=\$(cat $CONSOLE_RUN/session.pid 2>/dev/null); [ -n \"\$pid\" ] && kill \$pid 2>/dev/null && echo stopped || echo 'not running'"
+    # pauses the session (the boot service would restart a killed one): the screen is free for programs run
+    # over SSH, such as benchmarks. r36 console-start, r36 push or a reboot bring the launcher back.
+    ssh_console "mkdir -p $CONSOLE_RUN; touch $CONSOLE_RUN/paused; pid=\$(cat $CONSOLE_RUN/current.pid 2>/dev/null)
+        [ -n \"\$pid\" ] && kill \$pid 2>/dev/null; sleep 1; echo 'paused: the screen is free (r36 console-start to resume)'"
 }
 
 cmd_launcher() {
@@ -240,7 +272,7 @@ cmd_launcher() {
         build desktop "$g"
         cp -r "$g/build/desktop/dist" "$stage/$(game_id "$g")"
     done
-    R36_RUN=$SIM_RUN R36_GAMES=$stage R36_LAUNCHER="$STUDIO/launcher/build/desktop/dist/game" R36_SESSION_ONCE=1 \
+    R36_RUN=$SIM_RUN R36_GAMES=$stage R36_SYSTEM="$STUDIO/console/system" R36_LAUNCHER="$STUDIO/launcher/build/desktop/dist/game" R36_SESSION_ONCE=1 \
         exec "$STUDIO/console/r36-session"
 }
 
@@ -384,6 +416,8 @@ main() {
         list) ssh_console "ls $CONSOLE_GAMES" ;;
         remove) cmd_remove "$@" ;;
         setup) cmd_setup ;;
+        console-setup) cmd_console_setup ;;
+        console-files) build_console_files; say "built $STUDIO/console/build/r36" ;;
         console-install) cmd_console_install ;;
         console-start) cmd_console_start ;;
         console-stop) cmd_console_stop ;;

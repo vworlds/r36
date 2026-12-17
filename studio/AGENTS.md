@@ -38,9 +38,11 @@ the playable result is in `build/<target>/dist`.
   --window-size=680,1000 'http://127.0.0.1:PORT/?shot'`, then `tools/webdrive.py shot x.png tap 596 638 log`.
 - Console (`dev@r36-dev.local`, override with `R36_HOST`): `tools/r36 console-install`, `console-start`,
   `push <game>`, `shot`, `press`, `logs`, `status`. Games live in `/storage/games/<id>`, the launcher and scripts
-  in `/storage/r36`, runtime files in `/tmp/r36`. `/storage` is the only writable persistent partition (the
+  in `/storage/r36` (or the image's copy in `/usr/lib/r36`), runtime files in `/tmp/r36`. At boot systemd runs
+  `r36-session.service` as `dev` (units in `console/systemd/`, installed by `../linux/stage.sh` or
+  `r36 console-setup`); the launcher's Terminal entry (`console/system/terminal`) opens the text console. `/storage` is the only writable persistent partition (the
   root filesystem is a read-only squashfs built by `../linux/stage.sh`).
-- Benchmarks on the console: stop the session (`r36 console-stop`), run the game directly over SSH with
+- Benchmarks on the console: pause the session (`r36 console-stop`), run the game directly over SSH with
   `R36_NOVSYNC=1` to see uncapped fps, then `r36 console-start`. Results so far: `../spikes/SPIKES.md`.
 
 ## Rules

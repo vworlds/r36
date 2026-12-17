@@ -70,6 +70,10 @@ static void Init(void) {
     const char *gamesDir = getenv("R36_GAMES");
     if (!gamesDir || !*gamesDir) gamesDir = "/storage/games";
     gameCount = LoadGames(gamesDir, games, MAX_GAMES);
+    // after the games: the console's own entries (Terminal), from $R36_SYSTEM (set by r36-session)
+    const char *systemDir = getenv("R36_SYSTEM");
+    if (systemDir && *systemDir && DirectoryExists(systemDir))
+        gameCount += LoadGames(systemDir, games + gameCount, MAX_GAMES - gameCount);
     ReadLastExit();
     scroll = (float)selected;
     FindAddress();

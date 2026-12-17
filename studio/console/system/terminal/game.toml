@@ -1,0 +1,4 @@
+title = "Terminal"
+author = "R36"
+description = "The text console, logged in as dev. Type exit to come back here."
+exec = "terminal"
