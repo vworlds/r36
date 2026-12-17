@@ -1,0 +1,5 @@
+title = "Crate Tumble"
+author = "R36 Studio"
+version = "1.0"
+description = "Aim the cannon, charge a shot and knock the crate tower off the cliff. Made with Box2D physics and Flecs, with tests."
+exec = "game"

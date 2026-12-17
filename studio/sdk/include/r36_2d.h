@@ -265,6 +265,16 @@ int R36GetTile(const R36TileLayer *layer, int col, int row);           // tile n
 void R36SetTile(R36TileLayer *layer, int col, int row, int tile);
 int R36TileAt(const R36TileLayer *layer, float worldX, float worldY);  // the tile under a world position
 bool R36TileSolid(const R36TileLayer *layer, int col, int row);       // stops bodies (`collides`, or all)
+// A tile's own collision shape, drawn in Tiled's tile collision editor (in the tileset). A solid tile (`collides`)
+// without shapes collides as its whole square. In the tile's pixels (0,0: its top-left), its flips applied.
+#define R36_TILE_SHAPE_POINTS 8
+typedef struct R36TileShape {
+    R36MapShape shape;          // RECT, ELLIPSE or POLYGON
+    float x, y, width, height;  // the bounds: the rectangle or ellipse itself
+    int pointCount;             // POLYGON: its points (Box2D uses their convex hull)
+    Vector2 points[R36_TILE_SHAPE_POINTS];
+} R36TileShape;
+int R36TileShapes(const R36TileLayer *layer, int col, int row, R36TileShape *out, int max);   // how many (0: the square)
 int R36MapObjects(const R36Tilemap *map, const char *layerName, R36MapObject *out, int max);
 bool R36FindMapObject(const R36Tilemap *map, const char *name, R36MapObject *out);
 // Custom properties of a map object, or of the map itself (R36MapProps(map)); `fallback` when missing.

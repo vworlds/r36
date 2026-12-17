@@ -117,6 +117,7 @@ static bool LoadTileset(Tileset *ts, const cJSON *j, const char *folder) {
     if (ts->count <= 0) ts->count = ts->columns * ((img.height - 2 * ts->margin + ts->spacing) / (ts->tileH + ts->spacing));
     ts->opaque = calloc((size_t)ts->count, 1);
     ts->collides = calloc((size_t)ts->count, 1);
+    ts->shapes = calloc((size_t)ts->count, sizeof(void *));
     const unsigned char *px = img.data;
     for (int t = 0; t < ts->count; t++) {   // a tile is opaque when every pixel is
         int sx = ts->margin + (t % ts->columns) * (ts->tileW + ts->spacing);
@@ -129,7 +130,12 @@ static bool LoadTileset(Tileset *ts, const cJSON *j, const char *folder) {
     const cJSON *tiles = cJSON_GetObjectItemCaseSensitive(j, "tiles"), *tile;
     cJSON_ArrayForEach(tile, tiles) {
         int id = (int)Num(tile, "id", -1);
-        if (id >= 0 && id < ts->count) ts->collides[id] = R36PropBool(cJSON_GetObjectItemCaseSensitive(tile, "properties"), "collides", false);
+        if (id < 0 || id >= ts->count) continue;
+        ts->collides[id] = R36PropBool(cJSON_GetObjectItemCaseSensitive(tile, "properties"), "collides", false);
+        // Shapes drawn in Tiled's tile collision editor (the map's JSON stays loaded: they point into it).
+        const cJSON *group = cJSON_GetObjectItemCaseSensitive(tile, "objectgroup");
+        const cJSON *objects = cJSON_GetObjectItemCaseSensitive(group, "objects");
+        if (cJSON_GetArraySize(objects) > 0) ts->shapes[id] = objects;
     }
     if (IsWindowReady()) {
         ImageAlphaPremultiply(&img);
@@ -326,6 +332,65 @@ bool R36TileSolid(const R36TileLayer *lp, int col, int row) {
     return TileCollides(l, l->gids[row * lp->map->width + col]);
 }
 
+// A point of a tile shape, with the tile's flips (diagonal first, as Tiled applies them).
+static Vector2 FlipPoint(float x, float y, unsigned gid, float w, float h) {
+    if (gid & GID_FLIP_D) {
+        float t = x;
+        x = y;
+        y = t;
+    }
+    if (gid & GID_FLIP_H) x = w - x;
+    if (gid & GID_FLIP_V) y = h - y;
+    return (Vector2){x, y};
+}
+
+int R36TileShapes(const R36TileLayer *lp, int col, int row, R36TileShape *out, int max) {
+    const TileLayerImpl *l = (const TileLayerImpl *)lp;
+    if (!l || col < 0 || row < 0 || col >= lp->map->width || row >= lp->map->height) return 0;
+    const unsigned gid = (unsigned)l->gids[row * lp->map->width + col];
+    int local;
+    const Tileset *ts = TilesetFor((const TilemapImpl *)lp->map, (int)(gid & GID_MASK), &local);
+    if (!ts || !ts->shapes || !ts->shapes[local]) return 0;
+    const float w = (float)ts->tileW, h = (float)ts->tileH;
+    int n = 0;
+    const cJSON *o;
+    cJSON_ArrayForEach(o, (const cJSON *)ts->shapes[local]) {
+        if (n >= max) break;
+        if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "point"))) continue;
+        if (Num(o, "rotation", 0) != 0) R36Log("2d: a rotated tile collision shape is used unrotated (tile %d)", local);
+        R36TileShape *s = &out[n];
+        memset(s, 0, sizeof *s);
+        const float x = (float)Num(o, "x", 0), y = (float)Num(o, "y", 0);
+        const cJSON *poly = cJSON_GetObjectItemCaseSensitive(o, "polygon"), *p;
+        if (cJSON_IsArray(poly)) {
+            s->shape = R36_SHAPE_POLYGON;
+            cJSON_ArrayForEach(p, poly) {
+                if (s->pointCount >= R36_TILE_SHAPE_POINTS) break;
+                s->points[s->pointCount++] = FlipPoint(x + (float)Num(p, "x", 0), y + (float)Num(p, "y", 0), gid, w, h);
+            }
+            if (s->pointCount < 3) continue;
+        } else {
+            s->shape = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "ellipse")) ? R36_SHAPE_ELLIPSE : R36_SHAPE_RECT;
+            const float ow = (float)Num(o, "width", 0), oh = (float)Num(o, "height", 0);
+            if (ow <= 0 || oh <= 0) continue;
+            s->pointCount = 4;
+            s->points[0] = FlipPoint(x, y, gid, w, h);
+            s->points[1] = FlipPoint(x + ow, y, gid, w, h);
+            s->points[2] = FlipPoint(x + ow, y + oh, gid, w, h);
+            s->points[3] = FlipPoint(x, y + oh, gid, w, h);
+        }
+        float x0 = s->points[0].x, y0 = s->points[0].y, x1 = x0, y1 = y0;
+        for (int i = 1; i < s->pointCount; i++) {
+            x0 = fminf(x0, s->points[i].x), x1 = fmaxf(x1, s->points[i].x);
+            y0 = fminf(y0, s->points[i].y), y1 = fmaxf(y1, s->points[i].y);
+        }
+        s->x = x0, s->y = y0, s->width = x1 - x0, s->height = y1 - y0;
+        if (s->shape != R36_SHAPE_POLYGON) s->pointCount = 0;
+        n++;
+    }
+    return n;
+}
+
 void R36SetTileCollision(R36TileLayer *l, bool all) { if (l) ((TileLayerImpl *)l)->collideAll = all; }
 
 int R36GetTile(const R36TileLayer *lp, int col, int row) {
@@ -381,6 +446,7 @@ void TilemapFree(TilemapImpl *m) {
         if (m->tilesets[i].texture.id) UnloadTexture(m->tilesets[i].texture);
         free(m->tilesets[i].opaque);
         free(m->tilesets[i].collides);
+        free(m->tilesets[i].shapes);
     }
     for (int i = 0; i < m->layerCount; i++) free(m->layers[i].gids);
     for (int i = 0; i < m->objectLayerCount; i++) free(m->objectLayers[i].objects);

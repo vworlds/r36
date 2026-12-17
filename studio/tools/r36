@@ -452,6 +452,12 @@ cmd_docs() {
         game) cat "$STUDIO/template/AGENTS.md" ;;
         porting) cat "$STUDIO/docs/porting.md" ;;
         ecs) cat "$STUDIO/docs/ecs.md"; echo; echo "---------------- r36_ecs.hpp"; cat "$SDK/include/r36_ecs.hpp" ;;
+        box2d) cat "$STUDIO/docs/box2d.md"; echo; echo "---------------- r36_box2d.hpp"; cat "$SDK/include/r36_box2d.hpp" ;;
+        vphysics)
+            cat "$SDK/third_party/vphysics/docs/physics.md"
+            for h in bodies components queries snapshot; do
+                echo; echo "---------------- vphysics/$h.h"; cat "$SDK/third_party/vphysics/include/vphysics/$h.h"
+            done ;;
         flecs)
             if [[ -z "${2:-}" ]]; then
                 cat "$STUDIO/docs/flecs/README.md"
@@ -471,11 +477,14 @@ cmd_docs() {
             echo "  r36 docs porting   how to port an existing game (e.g. TypeScript/JavaScript) to the r36 stack"
             echo "  r36 docs ecs       games as Flecs worlds (C++): r36's modules, physics, contacts, events, tests"
             echo "  r36 docs flecs     the Flecs guide: rules and patterns every ECS game follows (then: r36 docs flecs <file>)"
+            echo "  r36 docs box2d     Box2D physics for Flecs games: bodies that tumble, stack, roll and bounce; Tiled shapes"
+            echo "  r36 docs vphysics  the Box2D-for-Flecs library under it: joints, ray casts, queries, events (metres)"
             echo
             echo "Examples: $STUDIO/examples/platformer (Hill Hopper: 2D layer + Flecs, with tests),"
+            echo "          $STUDIO/examples/crates (Crate Tumble: Box2D physics + Flecs + a Tiled map, with tests),"
             echo "          $STUDIO/games/stars (2D, plain raylib),"
             echo "          $STUDIO/examples/football (3D), $STUDIO/examples/buttons (input)." ;;
-        *) die "unknown guide '$1' (use start, api, 2d, game, porting, ecs or flecs)" ;;
+        *) die "unknown guide '$1' (use start, api, 2d, game, porting, ecs, flecs, box2d or vphysics)" ;;
     esac
 }
 

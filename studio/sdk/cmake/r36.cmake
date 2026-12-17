@@ -68,9 +68,41 @@ function(_r36_ecs_library)
   target_compile_options(r36_ecs PRIVATE -Wall -Wextra -Wno-missing-field-initializers -Wno-unused-parameter)
 endfunction()
 
-# r36_game([SOURCES files...] [ECS] [RULES files...] [TESTS files...]): the game executable (called `game`)
-# plus its data files in dist/.
+# Box2D physics (r36_box2d.hpp): Box2D v3 (C), vphysics (its Flecs module) and r36's layer in pixels, built
+# only for games that ask for it (r36_game BOX2D). Box2D and vphysics compile without multiply-add contraction,
+# so the laptop, the console and the browser compute the same results for the same steps.
+function(_r36_box2d_library)
+  if(TARGET r36_box2d)
+    return()
+  endif()
+  _r36_ecs_library()
+  set(b "${R36_SDK_DIR}/third_party/box2d")
+  file(GLOB _box2d_sources CONFIGURE_DEPENDS "${b}/src/*.c")
+  add_library(r36_box2d_c STATIC ${_box2d_sources})
+  target_include_directories(r36_box2d_c SYSTEM PUBLIC "${b}/include")
+  target_include_directories(r36_box2d_c PRIVATE "${b}/src")
+  set_target_properties(r36_box2d_c PROPERTIES C_STANDARD 17 C_EXTENSIONS ON)
+  target_compile_options(r36_box2d_c PRIVATE -ffp-contract=off -w)
+  if(R36_TARGET STREQUAL "web")
+    target_compile_options(r36_box2d_c PRIVATE -msimd128 -msse2)   # Box2D maps WebAssembly onto its SSE2 path
+  endif()
+  set(v "${R36_SDK_DIR}/third_party/vphysics")
+  add_library(r36_vphysics STATIC "${v}/src/bodies.cpp" "${v}/src/components.cpp" "${v}/src/extent.cpp"
+    "${v}/src/module.cpp" "${v}/src/queries.cpp" "${v}/src/snapshot.cpp")
+  target_include_directories(r36_vphysics PUBLIC "${v}/include" PRIVATE "${v}/src")
+  target_link_libraries(r36_vphysics PUBLIC r36_flecs PRIVATE r36_box2d_c)
+  set_target_properties(r36_vphysics PROPERTIES CXX_STANDARD 20)
+  target_compile_options(r36_vphysics PRIVATE -ffp-contract=off)
+  add_library(r36_box2d STATIC "${R36_SDK_DIR}/src/box2d.cpp")
+  target_link_libraries(r36_box2d PUBLIC r36_ecs r36_vphysics)
+  set_target_properties(r36_box2d PROPERTIES CXX_STANDARD 20)
+  target_compile_options(r36_box2d PRIVATE -Wall -Wextra -Wno-missing-field-initializers -Wno-unused-parameter)
+endfunction()
+
+# r36_game([SOURCES files...] [ECS] [BOX2D] [RULES files...] [TESTS files...]): the game executable (called
+# `game`) plus its data files in dist/.
 #   ECS    the game uses Flecs (r36_ecs.hpp)
+#   BOX2D  the game uses Box2D physics too (r36_box2d.hpp; implies ECS)
 #   RULES  sources of the game's rules (no drawing): built into the game and into the tests
 #   TESTS  GoogleTest files: with -DR36_TESTS=ON (desktop only, `r36 test`) they become the `tests` program,
 #          linked with the RULES and r36_ecs, run without a window from the game's folder (so assets/ load)
@@ -89,20 +121,27 @@ function(_r36_gtest_library)
 endfunction()
 
 function(r36_game)
-  cmake_parse_arguments(G "ECS" "" "SOURCES;RULES;TESTS" ${ARGN})
+  cmake_parse_arguments(G "ECS;BOX2D" "" "SOURCES;RULES;TESTS" ${ARGN})
   set(dist "${CMAKE_BINARY_DIR}/dist")
   add_executable(game ${G_SOURCES} ${G_RULES})
   target_link_libraries(game PRIVATE r36)
   target_include_directories(game PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")   # "rules/x.h", as in the tests
-  if(G_ECS OR G_RULES OR G_TESTS)
+  if(G_ECS OR G_RULES OR G_TESTS OR G_BOX2D)
     _r36_ecs_library()
     target_link_libraries(game PRIVATE r36_ecs)
+  endif()
+  if(G_BOX2D)
+    _r36_box2d_library()
+    target_link_libraries(game PRIVATE r36_box2d)
   endif()
   if(R36_TESTS AND G_TESTS AND R36_TARGET STREQUAL "desktop")
     _r36_gtest_library()
     add_executable(tests ${G_TESTS} ${G_RULES} "${R36_SDK_DIR}/src/test_main.cpp")
     target_compile_definitions(tests PRIVATE "R36_GAME_SOURCE_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}\"")
     target_link_libraries(tests PRIVATE r36_ecs r36_gtest)
+    if(G_BOX2D)
+      target_link_libraries(tests PRIVATE r36_box2d)
+    endif()
     target_include_directories(tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
     set_target_properties(tests PROPERTIES CXX_STANDARD 20 RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
     target_compile_options(tests PRIVATE -Wall -Wextra -Wno-missing-field-initializers -Wno-unused-parameter)

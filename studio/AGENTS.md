@@ -15,20 +15,22 @@ and OpenCode both work.
 | `sdk/include/r36.h` | The public API, documented for game authors. Change it carefully: games depend on it. |
 | `sdk/include/r36_2d.h` | The 2D layer's API (Phaser-like), included by `r36.h`; its guide is `docs/2d.md` |
 | `sdk/include/r36_ecs.hpp` | Flecs modules `r36::sim` (physics, contacts, events, pad) and `r36::drawing` (Sprite/Label/CameraTarget on the 2D layer), `src/ecs.cpp`; guide `docs/ecs.md`. It follows the Flecs guide in `docs/flecs/` (keep both in step) |
+| `sdk/include/r36_box2d.hpp` | Module `r36::box2d`: Box2D bodies (vphysics) in pixels from `RigidBody` + `Collider`, contacts into `r36::Contacts`, Tiled layers as chains plus per-tile collision shapes; `src/box2d.cpp`; guide `docs/box2d.md` |
 | `sdk/src/` | `r36.c` (loop, canvas, input, debug hooks, saves, stats), `skin.c` (console drawing + touch), `batch.c` (instanced 3D), `sfx.c` (synthesized sounds), `vibrate.c`, `world2d.c` (2D layer: objects, physics, tweens, camera, renderer), `tilemap.c` (Tiled JSON maps) |
 | `sdk/cmake/` | `r36.cmake` (`r36_game()`), `raylib.cmake` (per-target flags), `toolchain-r36.cmake` |
 | `sdk/third_party/raylib/` | raylib 6.2 `src/`, vendored and patched: see its `PATCHES.md` |
 | `sdk/third_party/cjson/` | cJSON 1.7 (MIT), for Tiled maps |
 | `sdk/third_party/flecs/`, `googletest/` | Flecs 4.2.0 (MIT, built with the addons listed in `r36.cmake`), GoogleTest 1.18 (BSD-3) for `r36 test` |
+| `sdk/third_party/box2d/`, `vphysics/` | Box2D v3.2.0 (MIT) and vphysics (MIT, github.com/vworlds/vphysics: Box2D as a Flecs module), for `r36_game(BOX2D)`. vphysics is its own repository: change it there (with its tests), then copy `include/`, `src/` and `docs/physics.md` here and update its `VERSION` |
 | `sdk/web/shell.html` | Page for browser builds |
 | `docker/` | `r36-sdk:1` (desktop + aarch64 cross, Debian 12 = the console's glibc 2.36), `r36-sdk-web:1` (emsdk 7.0.5) |
 | `tools/r36` | The CLI (bash). `tools/webdrive.py` drives a page in Chrome for browser tests |
 | `launcher/` | The boot menu, a normal r36 game |
 | `console/` | `r36-session` (launcher ↔ game loop), `r36-run`, `r36-stop`, systemd unit for the image |
 | `template/` | What `r36 new` copies, including the game AGENTS.md; `template-ecs/` replaces its source for `r36 new --ecs` |
-| `docs/` | `getting-started.md` (setup, new games), `2d.md` (the 2D layer), `porting.md` (porting existing games), `ecs.md` (Flecs games), `flecs/` (the Flecs guide: rules and patterns for every Flecs game). Shown by `r36 docs` |
+| `docs/` | `getting-started.md` (setup, new games), `2d.md` (the 2D layer), `porting.md` (porting existing games), `ecs.md` (Flecs games), `box2d.md` (Box2D physics), `flecs/` (the Flecs guide: rules and patterns for every Flecs game). Shown by `r36 docs` |
 | `games/stars/` | 2D demo in plain raylib |
-| `examples/` | `platformer` (Hill Hopper: the 2D layer and Flecs, with rule tests; `art/make_assets.sh` makes its sheets and Tiled map from Kenney's CC0 art in `art/kenney/`), `football` (3D batch benchmark), `buttons` (input test) |
+| `examples/` | `platformer` (Hill Hopper: the 2D layer and Flecs, with rule tests; `art/make_assets.sh` makes its sheets and Tiled map from Kenney's CC0 art in `art/kenney/`), `crates` (Crate Tumble: Box2D physics, Flecs and a Tiled map with a per-tile collision shape, with rule tests; `art/make_level.py` writes its map), `football` (3D batch benchmark), `buttons` (input test) |
 
 ## Building and testing
 
@@ -48,6 +50,7 @@ the playable result is in `build/<target>/dist`.
   `r36 console-setup`); the launcher's Terminal entry (`console/system/terminal`) opens the text console. `/storage` is the only writable persistent partition (the
   root filesystem is a read-only squashfs built by `../linux/stage.sh`).
 - After changing the 2D layer, also run `examples/platformer` on the laptop and the console.
+- After changing `r36_box2d` or vphysics: `r36 test` in `examples/crates`, then play it on the laptop and the console.
 - After changing `r36_ecs`: `r36 test` in `examples/platformer` and in a fresh `r36 new --ecs` game, then play
   Hill Hopper through a death and a restart (world teardown must not crash).
 - Benchmarks on the console: `tools/r36 bench <game> ["press a 0.2" ...]` pauses the session, runs the game

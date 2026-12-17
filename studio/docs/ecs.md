@@ -37,6 +37,7 @@ r36_game(ECS
 |---|---|---|
 | `r36::sim` | game and tests (first) | `Position`, `Body` (arcade physics), `TileLayer` + `TileCollider`, `Contacts`, `Events<E>`, `Lifetime`, singletons `Pad`, `Clock`, `Gravity`, `WorldBounds` |
 | `r36::drawing` | game only | `Sprite`, `Label`, `CameraTarget` become 2D-layer objects; removing the component or the entity removes them |
+| `r36::box2d` | game and tests, with `r36_game(BOX2D)` | Box2D bodies: `RigidBody`, `Collider`, `PhysicsScale`; contacts into `Contacts` (`r36 docs box2d`) |
 
 `r36::Simulate(world, dt)` (in the scene's update) reads the buttons into `Pad` and runs fixed steps of 1/60 s.
 Each step is one `world.progress(1/60)`, so systems always see `it.delta_time() == 1/60`. Tests call

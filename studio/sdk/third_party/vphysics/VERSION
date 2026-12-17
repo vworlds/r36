@@ -1,0 +1,2 @@
+vphysics (https://github.com/vworlds/vphysics, commit e87d06a): include/, src/ and docs/physics.md.
+To update: copy them from a newer vphysics checkout and change this commit.

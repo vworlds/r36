@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Draws the launcher icons (icon.png, 256x256) of the studio's demos and system entries. Needs Pillow: run
 tools/make_icons.sh (in Docker). Each icon is drawn at 4x and shrunk, with rounded corners like the launcher's
-cards. Hill Hopper's icon uses its Kenney art (examples/platformer/art/kenney, CC0)."""
+cards. Hill Hopper's and Crate Tumble's icons use Kenney's art (examples/platformer/art/kenney, CC0).
+Draw only some: make_icons.py crates platformer ..."""
 import math
 import os
 
@@ -119,6 +120,29 @@ def platformer_icon():
     save(im, 'examples/platformer')
 
 
+# ------------------------------------------------------------------------------------------------ Crate Tumble
+def crates_icon():
+    kenney = os.path.join(STUDIO, 'examples/platformer/art/kenney')
+    crate = Image.open(os.path.join(kenney, 'boxAlt.png')).convert('RGBA').resize((210, 210), Image.LANCZOS)
+    stone = Image.open(os.path.join(kenney, 'stoneMid.png')).convert('RGBA').resize((230, 230), Image.LANCZOS)
+    im = gradient((110, 186, 244), (200, 234, 252))
+    d = ImageDraw.Draw(im)
+    for x in range(430, S, 230):                       # the stone cliff
+        for y in range(640, S, 230):
+            im.alpha_composite(stone, (x, y))
+    for x, y, a in ((470, 430, 0), (680, 430, 0), (575, 222, 0), (790, 250, -32), (840, 40, -58)):
+        c = crate.rotate(a, resample=Image.BICUBIC, expand=True)   # the tower, its top crates toppling
+        im.alpha_composite(c, (x - (c.width - 210) // 2, y - (c.height - 210) // 2))
+    for i in range(6):                                 # the ball's trail
+        r = 18 + i * 9
+        cx, cy = 120 + i * 62, 600 - i * 52
+        d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(255, 255, 255, 70 + i * 20))
+    cx, cy, r = 530, 290, 82                           # the cannonball, hitting the tower
+    d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(40, 44, 56))
+    d.ellipse([cx - 46, cy - 50, cx - 6, cy - 10], fill=(120, 128, 150))
+    save(im, 'examples/crates')
+
+
 # ------------------------------------------------------------------------------------------------ Football 3D
 def football_icon():
     im = gradient((30, 40, 80), (20, 90, 60))
@@ -210,8 +234,8 @@ def terminal_icon():
 
 
 if __name__ == '__main__':
-    stars_icon()
-    platformer_icon()
-    football_icon()
-    buttons_icon()
-    terminal_icon()
+    import sys
+    icons = {'stars': stars_icon, 'platformer': platformer_icon, 'crates': crates_icon, 'football': football_icon,
+             'buttons': buttons_icon, 'terminal': terminal_icon}
+    for name in sys.argv[1:] or icons:
+        icons[name]()

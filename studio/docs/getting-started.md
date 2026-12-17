@@ -20,6 +20,7 @@ There are three guides:
 | `r36 docs porting` | Porting an existing game (e.g. TypeScript) to the stack |
 | `r36 docs ecs` | Games as Flecs worlds (C++): rules as systems with tests, r36's physics and drawing modules |
 | `r36 docs flecs` | The Flecs guide: the rules and patterns every Flecs game follows |
+| `r36 docs box2d` | Box2D physics for Flecs games (things that tumble, stack, roll), Tiled collision shapes |
 
 ## 1. Set up the laptop (once)
 
@@ -126,7 +127,7 @@ int main(void) {
 - 2D games: the 2D layer (`r36 docs 2d`) works like Phaser (scenes, sprites, Tiled maps, camera, physics).
 - Games that will grow: `r36 new <folder> --ecs` starts a Flecs game (rules, looks and tests apart); read
   `r36 docs ecs` and follow the Flecs guide (`r36 docs flecs`).
-- See `r36 docs api` for everything, and the examples in the studio: `examples/platformer` (the 2D layer and Flecs),
+- See `r36 docs api` for everything, and the examples in the studio: `examples/platformer` (the 2D layer and Flecs), `examples/crates` (Box2D physics),
   `games/stars` (a complete 2D game in plain raylib),
   `examples/football` (3D with batches), `examples/buttons` (all the inputs).
 

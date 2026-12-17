@@ -30,6 +30,7 @@ typedef struct Tileset {
     Texture2D texture;          // premultiplied alpha
     unsigned char *opaque;      // per tile: every pixel opaque (drawn in the solid pass)
     unsigned char *collides;    // per tile: custom property collides = true
+    const void **shapes;           // per tile: its collision shapes (Tiled's objectgroup objects), or NULL
 } Tileset;
 
 typedef struct TileLayerData {
