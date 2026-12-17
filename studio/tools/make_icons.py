@@ -262,9 +262,40 @@ def terminal_icon():
     save(im, 'console/system/terminal')
 
 
+# ---------------------------------------------------------------------------------------------------- Options
+def options_icon():
+    im = gradient((92, 100, 126), (40, 44, 60))
+    d = ImageDraw.Draw(im)
+    cx, cy, teeth = S / 2, S / 2, 8
+
+    def gear(r_out, r_in, hole, fill, dx=0, dy=0):   # a cogwheel: 8 teeth, a hole in the middle
+        pts = []
+        for i in range(teeth * 4):
+            a = math.radians(i * 360 / (teeth * 4) - 90 + 360 / (teeth * 8))
+            r = r_out if i % 4 in (1, 2) else r_in
+            pts.append((cx + dx + r * math.cos(a), cy + dy + r * math.sin(a)))
+        d.polygon(pts, fill=fill)
+        d.ellipse([cx + dx - r_in * 0.86, cy + dy - r_in * 0.86, cx + dx + r_in * 0.86, cy + dy + r_in * 0.86], fill=fill)
+        d.ellipse([cx + dx - hole, cy + dy - hole, cx + dx + hole, cy + dy + hole], fill=(0, 0, 0, 0))
+
+    shadow = Image.new('RGBA', (S, S))
+    sd = ImageDraw.Draw(shadow)
+    d_keep, d = d, sd
+    gear(380, 300, 0, (0, 0, 0, 110), 0, 24)
+    d = d_keep
+    im.alpha_composite(shadow.filter(ImageFilter.GaussianBlur(18)))
+    d = ImageDraw.Draw(im)
+    gear(380, 300, 0, (226, 230, 240))
+    gear(350, 270, 0, (196, 202, 218))
+    d.ellipse([cx - 120, cy - 120, cx + 120, cy + 120], fill=(56, 62, 82))   # the hole, dark
+    d.ellipse([cx - 120, cy - 120, cx + 120, cy + 120], outline=(150, 156, 176), width=14)
+    save(im, 'options')
+
+
 if __name__ == '__main__':
     import sys
     icons = {'stars': stars_icon, 'platformer': platformer_icon, 'slime-smash': slime_smash_icon, 'football': football_icon,
-             'buttons': buttons_icon, 'terminal': terminal_icon, 'soundboard': soundboard_icon}
+             'buttons': buttons_icon, 'terminal': terminal_icon, 'soundboard': soundboard_icon,
+             'options': options_icon}
     for name in sys.argv[1:] or icons:
         icons[name]()

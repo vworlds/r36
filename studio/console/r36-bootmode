@@ -1,0 +1,30 @@
+#!/bin/sh
+# r36-bootmode: restarts the console in a USB mode, for one boot (the Options app). It copies the mode's boot file
+# (/flash/extlinux/r36-usblink.conf or r36-usbdisk.conf) over extlinux.conf; in that boot, r36-usb-link puts the
+# normal one (r36.conf) back. The image lets dev run this file as root (`sudo -n /usr/lib/r36/bin/r36-bootmode`,
+# linux/stage.sh); it is on the read-only system partition.
+#   r36-bootmode link   USB link: the OTG port becomes a USB serial port, with SSH on it (`r36 --usb ...`)
+#   r36-bootmode disk   USB disk: the whole card is a USB drive, to write a new image (`r36 flash`)
+#   r36-bootmode status prints link, disk or normal: this boot's mode
+set -eu
+E=/flash/extlinux
+case "${1:-}" in
+link | disk) conf=$E/r36-usb$1.conf ;;
+status)
+    if grep -q "r36.usb=disk" /proc/cmdline; then echo disk
+    elif [ "$(tr -d '\0' < /proc/device-tree/usb@ff300000/dr_mode 2>/dev/null)" = otg ]; then echo link
+    else echo normal; fi
+    exit 0
+    ;;
+*)
+    echo "usage: r36-bootmode link | disk | status" >&2
+    exit 2
+    ;;
+esac
+[ -f "$conf" ] && [ -f $E/r36.conf ] || { printf 'error\tthis card is too old for USB modes: write a new image to it\n'; exit 1; }
+mount -o remount,rw /flash
+cp "$conf" $E/extlinux.conf
+sync
+mount -o remount,ro /flash || true
+printf 'ok\n'
+(sleep 1; systemctl reboot) > /dev/null 2>&1 &

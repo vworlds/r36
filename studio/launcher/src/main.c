@@ -74,6 +74,7 @@ static void Init(void) {
     const char *systemDir = getenv("R36_SYSTEM");
     if (systemDir && *systemDir && DirectoryExists(systemDir))
         gameCount += LoadGames(systemDir, games + gameCount, MAX_GAMES - gameCount);
+    MoveLastToEnd(games, gameCount);   // Options is always the last entry
     ReadLastExit();
     scroll = (float)selected;
     FindAddress();

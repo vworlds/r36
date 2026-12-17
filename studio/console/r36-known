@@ -1,0 +1,33 @@
+#!/bin/sh
+# r36-known: the saved Wi-Fi networks, for r36-net (the Options app). ConnMan's D-Bus API only shows networks in
+# range; the saved ones live in /var/lib/connman, which only root can read (the files hold the passwords). The
+# image lets dev run this file, and only this one, as root (`sudo -n /usr/lib/r36/bin/r36-known`, linux/stage.sh);
+# it is on the read-only system partition, so it cannot be changed. It never prints a password.
+#   r36-known list           known<TAB><id><TAB><name>, one line per saved Wi-Fi network
+#   r36-known forget <id>    deletes a saved network that is out of range (r36-net uses ConnMan for the others)
+set -eu
+dir=/var/lib/connman
+case "${1:-}" in
+list)
+    for d in "$dir"/wifi_*; do
+        [ -f "$d/settings" ] || continue
+        name=$(sed -n 's/^Name=//p' "$d/settings" | head -n 1 | tr '\t' ' ')
+        [ -n "$name" ] && printf 'known\t%s\t%s\n' "${d##*/}" "$name"
+    done
+    ;;
+forget)
+    id=${2:-}
+    case "$id" in
+    wifi_*) ;;
+    *) printf 'error\tnot a Wi-Fi network\n'; exit 1 ;;
+    esac
+    case "$id" in
+    *[!A-Za-z0-9_]*) printf 'error\tnot a Wi-Fi network\n'; exit 1 ;;
+    esac
+    rm -rf "${dir:?}/$id"
+    ;;
+*)
+    echo "usage: r36-known list | forget <id>" >&2
+    exit 2
+    ;;
+esac

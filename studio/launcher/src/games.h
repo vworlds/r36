@@ -15,10 +15,12 @@ typedef struct GameInfo {
     char exec[64];
     Texture2D icon;         // id 0 when the game has no icon.png
     Color color;            // for the drawn icon
+    bool last;              // `last = true`: always at the end of the list (the Options app)
 } GameInfo;
 
 // Reads every game folder in `gamesDir` into `games`, sorted by title. Returns how many were found.
 int LoadGames(const char *gamesDir, GameInfo *games, int max);
+void MoveLastToEnd(GameInfo *games, int count);   // `last = true` entries go to the end, keeping their order
 void UnloadGames(GameInfo *games, int count);
 
 // Finds a game by id. Returns its index or -1.

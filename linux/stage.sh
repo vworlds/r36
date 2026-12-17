@@ -83,7 +83,12 @@ account required pam_unix.so
 session required pam_permit.so
 EOF
 cp "$R/etc/pam.d/sudo" "$R/etc/pam.d/sudo-i"
-printf '%s\n' 'Defaults use_pty' 'root ALL=(ALL:ALL) ALL' 'dev ALL=(ALL:ALL) ALL' > "$R/etc/sudoers"
+# dev may run two things as root without a password, both for the Options app and both in the read-only system
+# partition: the list of saved Wi-Fi networks (r36-known; it never prints a password) and the restart into a USB
+# mode (r36-bootmode)
+printf '%s\n' 'Defaults use_pty' 'root ALL=(ALL:ALL) ALL' 'dev ALL=(ALL:ALL) ALL' \
+  'dev ALL=(root) NOPASSWD: /usr/lib/r36/bin/r36-known' \
+  'dev ALL=(root) NOPASSWD: /usr/lib/r36/bin/r36-bootmode' > "$R/etc/sudoers"
 chmod 0440 "$R/etc/sudoers"
 
 cat > "$U/home.mount" <<'EOF'
@@ -99,6 +104,164 @@ Options=bind
 EOF
 # ConnMan builds may use /var/lib directly; mount it explicitly on persistent storage.
 mkdir -p "$P/.cache/connman"
+# The Wi-Fi chip (Rockchip RK915) needs its driver loaded by hand: the vendor did it in emuelec_autostart.sh,
+# which is removed above. Without it ConnMan has no Wi-Fi device ("wifi is not available").
+cat > "$U/r36-wifi-driver.service" <<'UNIT'
+[Unit]
+Description=Wi-Fi driver (RK915)
+DefaultDependencies=no
+After=systemd-modules-load.service
+Before=connman.service network-pre.target
+Wants=network-pre.target
+RequiresMountsFor=/storage
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/r36-wifi-driver
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+ln -sfn ../r36-wifi-driver.service "$U/multi-user.target.wants/r36-wifi-driver.service"
+# The driver picks a random MAC address at every load (its mac_addr option is never read; the address it asks the
+# kernel for is not in this board's vendor storage), and ConnMan names saved networks after the MAC
+# (wifi_<mac>_<ssid>_<security>): they were forgotten at every boot. So wlan0 gets a fixed MAC, made from the
+# board's serial number (locally administered: 02:...), before ConnMan starts, and networks saved under an older MAC
+# are moved to it (the newest copy wins), so none is lost or listed twice.
+cat > "$R/usr/sbin/r36-wifi-driver" <<'SCRIPT'
+#!/bin/sh
+grep -q "^rk915 " /proc/modules || insmod /usr/lib/modules/rk915.ko || exit 1
+serial=$(sed -n 's/^Serial[[:space:]]*: //p' /proc/cpuinfo)
+[ -n "$serial" ] || exit 0
+mac=$(printf %s "$serial" | md5sum | sed 's/^\(..\)\(..\)\(..\)\(..\)\(..\).*/02:\1:\2:\3:\4:\5/')
+for i in $(seq 1 50); do [ -e /sys/class/net/wlan0 ] && break; sleep 0.1; done
+[ -e /sys/class/net/wlan0 ] || { echo "no wlan0"; exit 0; }
+if [ "$(cat /sys/class/net/wlan0/address)" != "$mac" ]; then
+  ip link set wlan0 down
+  ip link set wlan0 address "$mac" || exit 0
+fi
+C=/storage/.cache/connman
+new=$(echo "$mac" | tr -d :)
+for d in "$C"/wifi_*_*; do
+  [ -d "$d" ] || continue
+  id=${d##*/}; rest=${id#wifi_*_}; old=${id#wifi_}; old=${old%%_*}
+  [ "$old" = "$new" ] && continue
+  t="$C/wifi_${new}_$rest"
+  if [ -e "$t" ] && ! [ "$d/settings" -nt "$t/settings" ]; then rm -rf "$d"; continue; fi
+  rm -rf "$t"
+  sed -i "s/^\[wifi_${old}_/[wifi_${new}_/" "$d/settings"
+  mv "$d" "$t"
+  echo "moved $id to wifi_${new}_$rest"
+done
+exit 0
+SCRIPT
+chmod 755 "$R/usr/sbin/r36-wifi-driver"
+# USB modes, each for one boot, chosen in Options (r36-bootmode copies extlinux/r36-usblink.conf or r36-usbdisk.conf
+# over extlinux.conf and restarts). Their device tree lets the OTG port be a USB device (the vendor's is host only),
+# and this service puts extlinux.conf back first (so the next boot is normal), then:
+# - USB link: the port becomes a USB serial port with SSH on it, for `r36 --usb` on the laptop (no Wi-Fi needed).
+#   Serial, not a USB network: RNDIS stalled after a few packets from the laptop.
+# - USB disk (r36.usb=disk on the kernel command line): the launcher stops, the filesystems become read-only and the
+#   whole card is a USB drive, to write a new image (`r36 flash`). The kernel and the USB function run from memory,
+#   so writing over the card does not stop them. U-Boot's own `ums` did not show up on USB.
+cat > "$U/r36-usb-link.service" <<'UNIT'
+[Unit]
+Description=USB link or USB disk on the OTG port (only in those boots)
+After=sshd.service
+
+[Service]
+ExecStart=/usr/sbin/r36-usb-link
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+ln -sfn ../r36-usb-link.service "$U/multi-user.target.wants/r36-usb-link.service"
+cat > "$R/usr/sbin/r36-usb-link" <<'SCRIPT'
+#!/bin/sh
+[ "$(tr -d '\0' < /proc/device-tree/usb@ff300000/dr_mode 2>/dev/null)" = otg ] || exit 0
+E=/flash/extlinux
+if [ -f $E/r36.conf ] && ! cmp -s $E/r36.conf $E/extlinux.conf; then   # one boot only
+  mount -o remount,rw /flash && cp $E/r36.conf $E/extlinux.conf && sync
+  mount -o remount,ro /flash
+fi
+mode=link
+grep -q "r36.usb=disk" /proc/cmdline && mode=disk
+card=$(awk '$2 == "/flash" {print $1}' /proc/mounts | sed 's/p[0-9]*$//')   # the whole card: /dev/mmcblk1
+G=/sys/kernel/config/usb_gadget/r36
+grep -q " /sys/kernel/config " /proc/mounts || mount -t configfs none /sys/kernel/config
+if [ ! -d $G ]; then
+  serial=$(sed -n 's/^Serial[[:space:]]*: //p' /proc/cpuinfo)
+  mkdir -p $G/strings/0x409 $G/configs/c.1/strings/0x409
+  echo 0x1d6b > $G/idVendor; echo 0x0104 > $G/idProduct; echo 0x0200 > $G/bcdUSB
+  echo "$serial" > $G/strings/0x409/serialnumber
+  echo "R36 Studio" > $G/strings/0x409/manufacturer
+  echo "R36 USB $mode" > $G/strings/0x409/product
+  echo "$mode" > $G/configs/c.1/strings/0x409/configuration
+  echo 250 > $G/configs/c.1/MaxPower
+  if [ $mode = disk ]; then
+    systemctl stop r36-session
+    sync
+    for i in 1 2 3 4 5; do mount -o remount,ro /storage && break; sleep 1; done
+    mkdir -p $G/functions/mass_storage.usb0
+    echo 0 > $G/functions/mass_storage.usb0/lun.0/removable
+    printf '%-8s%-16s%-4s' R36 "Console card" 0100 > $G/functions/mass_storage.usb0/lun.0/inquiry_string
+    echo "$card" > $G/functions/mass_storage.usb0/lun.0/file
+    ln -s $G/functions/mass_storage.usb0 $G/configs/c.1/
+  else
+    mkdir -p $G/functions/acm.usb0
+    ln -s $G/functions/acm.usb0 $G/configs/c.1/
+  fi
+  echo peripheral > /sys/devices/platform/ff2c0000.syscon/ff2c0000.syscon:usb2-phy@100/otg_mode || true
+  echo ff300000.usb > $G/UDC
+fi
+if [ $mode = disk ]; then   # Options shows the USB disk screen in this boot; its A restarts the console
+  rm -f /tmp/r36/usbdisk.restart
+  mkdir -p /tmp/r36
+  while :; do
+    R36_RUN=/tmp/r36 R36_CARD=${card#/dev/} /usr/lib/r36/system/options/game > /run/r36-usbdisk.log 2>&1
+    [ -f /tmp/r36/usbdisk.restart ] && exec systemctl reboot
+    sleep 1
+  done
+fi
+for i in $(seq 1 50); do [ -e /dev/ttyGS0 ] && break; sleep 0.1; done
+# One SSH session at a time on the serial port
+while :; do
+  /usr/sbin/r36-usb-serve < /dev/ttyGS0 > /dev/ttyGS0 2>> /run/r36-usb-link.log
+  sleep 0.2
+done
+SCRIPT
+# A session: the port in raw mode (there is no stty here), then the laptop's handshake (studio/tools/r36-usb-proxy
+# sends R36SYNC until it reads R36OK, then R36GO), so bytes left on the port from an earlier session never reach
+# sshd, then sshd -i on the same port.
+cat > "$R/usr/sbin/r36-usb-serve" <<'SCRIPT'
+#!/usr/bin/env python3
+import os
+import sys
+import tty
+
+tty.setraw(0)
+
+
+def wait_for(word):
+    seen = b''
+    while not seen.endswith(word):
+        c = os.read(0, 1)
+        if not c:
+            sys.exit(1)
+        seen = (seen + c)[-16:]
+
+
+wait_for(b'R36SYNC\n')
+os.write(1, b'R36OK\n')
+wait_for(b'R36GO\n')
+os.execv('/usr/sbin/sshd', ['sshd', '-i', '-e'])
+SCRIPT
+chmod 755 "$R/usr/sbin/r36-usb-link" "$R/usr/sbin/r36-usb-serve"
+# A new card starts with Wi-Fi on (ConnMan's own default is off, with only wired networking enabled)
+printf '%s\n' '[global]' 'OfflineMode=false' '' '[WiFi]' 'Enable=true' 'Tethering=false' > "$P/.cache/connman/settings"
 cat > "$U/var-lib-connman.mount" <<'EOF'
 [Unit]
 Description=Persistent Wi-Fi settings
@@ -130,6 +293,8 @@ for f in r36-session.service r36-terminal.path r36-login.service; do
 done
 ln -sfn ../r36-session.service "$U/multi-user.target.wants/r36-session.service"
 ln -sfn ../r36-terminal.path "$U/multi-user.target.wants/r36-terminal.path"
+# the Options app (as dev) manages the network through ConnMan: airplane mode, Wi-Fi scans, connecting
+install -m644 "$STUDIO/console/r36-connman.conf" "$R/etc/dbus-1/system.d/r36-connman.conf"
 # /storage: writable by dev (upload without root); the demo game is there from the start
 mkdir -p "$P/games/stars" "$P/r36" "$P/roms"
 cp -r "$STUDIO/games/stars/build/r36/dist/." "$P/games/stars/"
@@ -207,9 +372,11 @@ install -m755 "$BUILD/sdl3-smoke" "$P/home/dev/sdl3-smoke"
 # Build artifacts from regular files. Retain the vendor Rockchip raw boot stages.
 rm -rf "$BUILD/image-boot"
 mkdir -p "$BUILD/image-boot"
-for f in KERNEL rk3326-evb-lp3-v12-linux.dtb boot.ini; do
+for f in KERNEL rk3326-evb-lp3-v12-linux.dtb; do
   cp "$B/$f" "$BUILD/image-boot/"
 done
+# The USB modes boot a device tree whose OTG controller may be a USB device (the vendor's is host only)
+"$LINUX/r36-boot.py" dtb-otg "$B/rk3326-evb-lp3-v12-linux.dtb" "$BUILD/image-boot/r36-usblink.dtb"
 cp "$B"/*.bmp "$BUILD/image-boot/"
 if [[ -n ${BOOT_LOGO:-} ]]; then   # our boot picture instead of the vendor's
   [[ $(stat -c %s "$BOOT_LOGO") == 2359350 ]] || { echo "BOOT_LOGO must be a 1024x768 24-bit BMP (./boot-logo.sh)" >&2; exit 1; }
@@ -219,9 +386,17 @@ fi
 mkdir -p "$BUILD/image-boot/extlinux"
 fat_id=$(openssl rand -hex 4 | tr '[:lower:]' '[:upper:]')
 data_id=$(cat /proc/sys/kernel/random/uuid)
-for conf in "$B"/extlinux/*.conf; do
-  sed -E "s/LABEL EmuELEC/LABEL R36 Dev/; s/boot=UUID=[^ ]+/boot=UUID=${fat_id:0:4}-${fat_id:4:4}/; s/disk=UUID=[^ ]+/disk=UUID=$data_id/; s/ quiet / /" "$conf" > "$BUILD/image-boot/extlinux/$(basename "$conf")"
-done
+# U-Boot boots extlinux.conf (it cannot run a boot script: it has no `load` command). r36.conf is a copy of the
+# normal one; r36-usblink.conf and r36-usbdisk.conf are the USB modes, which r36-bootmode copies over extlinux.conf
+# for one boot (r36-usb-link puts r36.conf back)
+X=$BUILD/image-boot/extlinux
+sed -E "s/LABEL EmuELEC/LABEL R36 Dev/; s/boot=UUID=[^ ]+/boot=UUID=${fat_id:0:4}-${fat_id:4:4}/; s/disk=UUID=[^ ]+/disk=UUID=$data_id/; s/ quiet / /" \
+  "$B/extlinux/extlinux.conf" > "$X/extlinux.conf"
+cp "$X/extlinux.conf" "$X/r36.conf"
+sed -E "s/^LABEL .*/LABEL R36 USB link/; s|FDT /rk3326-evb-lp3-v12-linux.dtb|FDT /r36-usblink.dtb|" "$X/r36.conf" > "$X/r36-usblink.conf"
+sed -E "s/^LABEL .*/LABEL R36 USB disk/; s/^(  APPEND .*)$/\1 r36.usb=disk/" "$X/r36-usblink.conf" > "$X/r36-usbdisk.conf"
+grep -q "FDT /r36-usblink.dtb" "$X/r36-usblink.conf" && grep -q "r36.usb=disk" "$X/r36-usbdisk.conf" \
+  || { echo "the USB mode boot files are wrong" >&2; exit 1; }
 fakeroot -- bash -eu -c '
   chown -hR 0:0 "$1" "$2"
   chown 0:81 "$1/usr/lib/dbus/dbus-daemon-launch-helper"
@@ -232,7 +407,7 @@ fakeroot -- bash -eu -c '
   mksquashfs "$1" "$4/image-boot/SYSTEM" -noappend -comp lzo -processors 6 -no-progress -quiet
   rm -f "$4/storage.ext4"
   truncate -s 768M "$4/storage.ext4"
-  mkfs.ext4 -q -F -O ^orphan_file -m 0 -L STORAGE -U "$3" -d "$2" "$4/storage.ext4"
+  mkfs.ext4 -q -F -O ^orphan_file -m 0 -L R36_DATA -U "$3" -d "$2" "$4/storage.ext4"
   # mkfs -d does not copy the top folder'"'"'s owner and mode: /storage is root:dev, writable by dev
   debugfs -w -R "sif / gid 1000" "$4/storage.ext4" >/dev/null 2>&1
   debugfs -w -R "sif / mode 040775" "$4/storage.ext4" >/dev/null 2>&1
@@ -240,7 +415,9 @@ fakeroot -- bash -eu -c '
 (cd "$BUILD/image-boot" && md5sum KERNEL > KERNEL.md5 && md5sum SYSTEM > SYSTEM.md5)
 rm -f "$BUILD/boot.fat"
 truncate -s 1280M "$BUILD/boot.fat"
-mkfs.vfat -F32 -h 32768 -i "$fat_id" -n EMUELEC "$BUILD/boot.fat"
+# Our own labels, so a laptop never mistakes this card for the original EmuELEC one (EMUELEC, STORAGE): the boot
+# finds its partitions by UUID
+mkfs.vfat -F32 -h 32768 -i "$fat_id" -n R36_BOOT "$BUILD/boot.fat"
 MTOOLS_SKIP_CHECK=1 mcopy -s -i "$BUILD/boot.fat" "$BUILD"/image-boot/* ::/
 img=$BUILD/r36-native-dev.img
 rm -f "$img"

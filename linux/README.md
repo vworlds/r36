@@ -54,12 +54,23 @@ again, run `prepare.sh` again first (`stage.sh` changes the unpacked system in p
 - removes the emulators, EmulationStation, RetroArch, Chromium, Kodi bits and their services;
 - adds the `dev` user (groups audio, video, render, input), real `sudo`, the SSH server (keys only, host key
   kept on the storage partition) and udev rules for the GPU, input and sound devices;
-- keeps `/home` and the Wi-Fi settings (`/var/lib/connman`) on the writable `STORAGE` partition;
+- keeps `/home` and the Wi-Fi settings (`/var/lib/connman`) on the writable `STORAGE` partition, and lets the
+  `netdev` group (so `dev`) manage the network through ConnMan, for the launcher's Options app
+  (`studio/console/r36-connman.conf` in `/etc/dbus-1/system.d`), and run two helpers as root without a password:
+  `/usr/lib/r36/bin/r36-known` (the saved Wi-Fi networks, also out of range; never their passwords) and
+  `/usr/lib/r36/bin/r36-bootmode` (restart in a USB mode, below);
+- loads the Wi-Fi driver (`r36-wifi-driver.service`; the vendor did it in a script that is removed) and gives
+  `wlan0` a fixed MAC address made from the board's serial number: the driver picks a random one at every load,
+  and ConnMan names saved networks after it, so they were forgotten at every boot. Networks saved under an older
+  address are moved to the fixed one;
+- adds the two USB modes (next section): a device tree whose OTG port may be a USB device (`r36-usblink.dtb`,
+  made by `r36-boot.py dtb-otg`: `dr_mode` "host" -> "otg"), their boot files and `r36-usb-link.service`;
 - routes sound to the headphones when they are plugged in;
 - starts `r36-login.service`: a login on the screen through kmscon (Spanish keyboard layout);
 - installs SDL3 in the system and the smoke test in `/home/dev`;
-- builds the card: the vendor bootloader stages, a FAT boot partition (kernel, device tree, `SYSTEM` squashfs)
-  and an ext4 `STORAGE` partition (768 MB).
+- builds the card: the vendor bootloader stages, a FAT boot partition `R36_BOOT` (kernel, device tree, `SYSTEM`
+  squashfs) and an ext4 partition `R36_DATA` (768 MB), mounted as `/storage`. The labels differ from the original
+  card's (`EMUELEC`, `STORAGE`) so a laptop never mixes them up; the boot finds them by UUID.
 
 The system partition is read-only (squashfs). Everything that changes lives in `/storage`: home folders, Wi-Fi,
 SSH host keys, and R36 Studio's launcher (`/storage/r36`) and games (`/storage/games`). `/storage` belongs to
@@ -70,9 +81,34 @@ The console boots into R36 Studio's game launcher (`r36-session.service`, runnin
 preinstalled. The launcher's **Terminal** entry opens the text console on the screen, already logged in as
 `dev`; `exit` goes back to the launcher.
 
+## USB modes (Options > Connect to a computer, Write a new card image)
+
+The console has two USB-C ports: one only charges, the other (OTG, where a keyboard goes) is wired to the chip's
+dual-role USB controller, which the vendor's device tree makes host only. Each mode lasts one boot: Options runs
+`r36-bootmode link|disk`, which copies `extlinux/r36-usblink.conf` or `r36-usbdisk.conf` over
+`extlinux/extlinux.conf` and restarts. Both boot `r36-usblink.dtb`; early in that boot `r36-usb-link.service` copies
+`extlinux/r36.conf` (the normal boot) back, so the next boot is normal, and then:
+
+- **USB link**: the OTG port is a USB serial port (product "R36 USB link") with one SSH server session at a time on
+  it (`r36-usb-serve`, after a short handshake with the laptop). On the laptop, `r36 --usb <command>` goes through
+  it (`studio/tools/r36-usb-proxy`; run `r36 usb-setup` once so ModemManager leaves the port alone). About 6 MB/s,
+  three times Wi-Fi. A USB network (RNDIS) was tried first: it stalled after a few packets.
+- **USB disk** (`r36.usb=disk` on the kernel command line): the launcher stops, `/storage` becomes read-only and the
+  whole card is a USB drive ("R36 Console card"); `r36 flash` writes an image to it (about 17 MB/s read). The
+  kernel and the USB function run from memory, so writing over the card does not stop them. The screen is the
+  Options app's USB disk screen (what the computer has written so far); its A restarts the console.
+
+U-Boot cannot do this itself: it boots `extlinux.conf` only (its distro boot finds `boot.scr` with `load`, which this
+build lacks), its `ums` mode (reboot-mode magic 0x5242C30C in PMU GRF 0xff010200) never showed up on USB, and the
+`loader` reboot mode lands in the boot ROM's Maskrom, where the SD card needs a vendor loader. Rebinding the USB
+gadget while Linux runs left the controller deaf to the laptop: set it up once per boot.
+
+If a card does not start after a change to its boot files: put it in the laptop and copy `extlinux/r36.conf` over
+`extlinux/extlinux.conf`.
+
 ## After the first boot
 
-- Connect it to Wi-Fi (open Terminal in the launcher, then `connmanctl`), find its address (the launcher shows
+- Connect it to Wi-Fi (Options in the launcher, or Terminal and `connmanctl`), find its address (the launcher shows
   it, or `ip addr`) and check `ssh dev@<address>` from the laptop.
 - Newer launcher and scripts from the studio: `cd ../studio && R36_HOST=dev@<address> tools/r36 console-install`.
   See `../studio/docs/getting-started.md`.

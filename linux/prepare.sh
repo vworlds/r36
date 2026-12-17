@@ -71,6 +71,7 @@ done
 if [[ $copy_ok == 0 ]]; then
   say "copying the original card's files from $CARD"
   [[ -f $CARD/SYSTEM ]] || die "no $CARD/SYSTEM: mount the original card's EMUELEC partition and set CARD"
+  [[ ! -e $CARD/extlinux/r36.conf ]] || die "$CARD is an R36 Studio card, not the original EmuELEC one"
   cp "$CARD"/{SYSTEM,KERNEL,rk3326-evb-lp3-v12-linux.dtb,boot.ini} "$CARD"/*.bmp "$BUILD/card/"
   cp "$CARD"/extlinux/*.conf "$BUILD/card/extlinux/"
   for entry in "${CARD_FILES[@]}"; do

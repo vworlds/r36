@@ -1,0 +1,47 @@
+#!/usr/bin/env python3
+"""ssh ProxyCommand for the R36 console's USB link (r36 --usb): joins ssh's stdin and stdout to the console's USB
+serial port, where the console runs one SSH server session at a time (linux/stage.sh: r36-usb-link, r36-usb-serve).
+First a handshake: R36SYNC until the console answers R36OK, then R36GO; the console drops everything before R36GO,
+so bytes left from an earlier session never reach its SSH server."""
+import fcntl
+import glob
+import os
+import select
+import sys
+import termios
+import time
+import tty
+
+ports = sorted(glob.glob('/dev/serial/by-id/usb-R36_Studio_R36_USB_link_*'))
+if not ports:
+    sys.exit('r36: no console on USB. On the console: Options > Connect to a computer; once it has restarted, '
+             'connect the laptop to its OTG port (the one a keyboard goes in).')
+try:
+    port = os.open(ports[0], os.O_RDWR | os.O_NOCTTY)
+    fcntl.ioctl(port, termios.TIOCEXCL)   # nobody else opens it while we use it
+except OSError as e:
+    sys.exit(f'r36: cannot open {ports[0]}: {e}')
+tty.setraw(port)
+termios.tcflush(port, termios.TCIOFLUSH)
+
+seen, deadline, next_sync = b'', time.time() + 10, 0.0
+while not seen.endswith(b'R36OK\n'):
+    now = time.time()
+    if now > deadline:
+        sys.exit('r36: the console does not answer on USB (is it in USB link mode?)')
+    if now >= next_sync:
+        os.write(port, b'R36SYNC\n')
+        next_sync = now + 0.5
+    if select.select([port], [], [], 0.1)[0]:
+        seen = (seen + os.read(port, 256))[-64:]
+os.write(port, b'R36GO\n')
+
+links = {0: port, port: 1}
+while True:
+    for src in select.select(list(links), [], [])[0]:
+        data = os.read(src, 65536)
+        if not data:
+            sys.exit(0)
+        out = links[src]
+        while data:
+            data = data[os.write(out, data):]

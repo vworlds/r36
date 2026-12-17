@@ -39,6 +39,7 @@ static void ReadToml(const char *path, GameInfo *g) {
         else if (strcmp(key, "author") == 0) snprintf(g->author, sizeof g->author, "%s", value);
         else if (strcmp(key, "description") == 0) snprintf(g->description, sizeof g->description, "%s", value);
         else if (strcmp(key, "exec") == 0) snprintf(g->exec, sizeof g->exec, "%s", value);
+        else if (strcmp(key, "last") == 0) g->last = strcmp(value, "true") == 0;
     }
     fclose(f);
 }
@@ -49,8 +50,23 @@ static Color ColorForName(const char *name) {
     return ColorFromHSV((float)(h % 360), 0.55f, 0.85f);
 }
 
-static int ByTitle(const void *a, const void *b) {
-    return strcasecmp(((const GameInfo *)a)->title, ((const GameInfo *)b)->title);
+static int ByTitle(const void *a, const void *b) {   // `last` entries after the others
+    const GameInfo *x = a, *y = b;
+    if (x->last != y->last) return x->last ? 1 : -1;
+    return strcasecmp(x->title, y->title);
+}
+
+void MoveLastToEnd(GameInfo *games, int count) {   // stable: the others keep their order
+    GameInfo tmp;
+    for (int pass = 0, i = 0; pass < count && i < count; pass++) {
+        if (games[i].last) {
+            tmp = games[i];
+            memmove(&games[i], &games[i + 1], sizeof(GameInfo) * (size_t)(count - i - 1));
+            games[count - 1] = tmp;
+        } else {
+            i++;
+        }
+    }
 }
 
 int LoadGames(const char *gamesDir, GameInfo *games, int max) {

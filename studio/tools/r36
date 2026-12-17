@@ -15,7 +15,14 @@ CONSOLE_GAMES=/storage/games
 
 die() { echo "r36: $*" >&2; exit 1; }
 say() { echo "r36: $*" >&2; }
-ssh_console() { ssh -o BatchMode=yes -o ConnectTimeout=5 -x "$HOST" "$@"; }
+# USB link (r36 --usb, or R36_HOST=usb): SSH over the console's USB serial port instead of Wi-Fi
+[[ ${1:-} == --usb ]] && { HOST=usb; shift; }
+SSH_OPTS=()
+if [[ $HOST == usb || $HOST == *@usb ]]; then
+    [[ $HOST == usb ]] && HOST=dev@usb
+    SSH_OPTS=(-o "ProxyCommand=$STUDIO/tools/r36-usb-proxy" -o HostKeyAlias=r36-dev.local -o ConnectTimeout=15)
+fi
+ssh_console() { ssh -o BatchMode=yes -o ConnectTimeout=5 "${SSH_OPTS[@]}" -x "$HOST" "$@"; }
 
 usage() {
     cat <<EOF
@@ -80,8 +87,17 @@ Console setup
   r36 console-install         build the launcher and session scripts and copy them to the console
   r36 console-start           resume the launcher after console-stop
   r36 console-stop            pause the launcher and games: the screen is free for programs run over SSH
+  r36 ssh [command]           a shell (or a command) on the console
+  r36 usb-setup               once per laptop (asks for your password): stop ModemManager from probing the
+                              console's USB link port
+  r36 flash [image]           write a card image (default: ../linux/out/r36-native-dev.img.gz) to the console in
+                              USB disk mode (Options > Write a new card image); asks for your password
 
 [game] is a game folder (default: the current folder). The console is $HOST (set R36_HOST to change it).
+
+USB link, when there is no Wi-Fi: on the console, Options > Connect to a computer restarts it with its OTG port
+(the USB-C port a keyboard goes in, not the charging one) as a USB serial port. Connect the laptop to that port,
+then put --usb before any command: r36 --usb push, r36 --usb ssh, ... It lasts until the console restarts.
 EOF
 }
 
@@ -142,7 +158,7 @@ cmd_shot() {
         cp "$SIM_RUN/shot.png" "$out"
         [[ -f "$SIM_RUN/window.png" ]] && cp "$SIM_RUN/window.png" "${out%.png}-window.png"
     else
-        scp -q -o BatchMode=yes "$HOST:$CONSOLE_RUN/shot.png" "$out"
+        scp -q -o BatchMode=yes "${SSH_OPTS[@]}" "$HOST:$CONSOLE_RUN/shot.png" "$out"
     fi
     echo "$out"
 }
@@ -298,19 +314,24 @@ cmd_bench() {
 }
 
 # Builds what the console runs besides the games (launcher, volume-key service) into console/build/r36:
-# bin/ (session scripts), launcher/, system/ (the launcher's Terminal entry). Also used by linux/stage.sh.
+# bin/ (session scripts, r36-net), launcher/, system/ (the launcher's Terminal and Options entries). Also used by
+# linux/stage.sh.
 build_console_files() {
     build r36 "$STUDIO/launcher"
+    build r36 "$STUDIO/options"
     ensure_image "$IMAGE" Dockerfile
     mkdir -p "$STUDIO/console/build"
     docker run --rm -u "$(id -u):$(id -g)" -v "$STUDIO/console:/src" -w /src "$IMAGE" \
         aarch64-linux-gnu-gcc -O2 -Wall -Wextra -o build/r36-volumed r36-volumed.c || die "r36-volumed did not build"
     local out="$STUDIO/console/build/r36"
     rm -rf "$out" && mkdir -p "$out/bin" "$out/launcher"
-    cp "$STUDIO/console/r36-session" "$STUDIO/console/r36-run" "$STUDIO/console/r36-stop" "$STUDIO/console/build/r36-volumed" "$out/bin/"
+    cp "$STUDIO/console/r36-session" "$STUDIO/console/r36-run" "$STUDIO/console/r36-stop" "$STUDIO/console/r36-net" \
+        "$STUDIO/console/r36-known" "$STUDIO/console/r36-bootmode" \
+        "$STUDIO/console/build/r36-volumed" "$out/bin/"
     chmod 755 "$out"/bin/*
     cp -r "$STUDIO/launcher/build/r36/dist/." "$out/launcher/"
     cp -r "$STUDIO/console/system" "$out/system"
+    mkdir -p "$out/system/options" && cp -r "$STUDIO/options/build/r36/dist/." "$out/system/options/"
 }
 
 cmd_console_install() {
@@ -330,7 +351,7 @@ cmd_console_setup() {
     local tmp=/tmp/r36-setup
     ssh_console "rm -rf $tmp && mkdir -p $tmp" || die "cannot reach the console at $HOST"
     tar -C "$STUDIO/console" -cf - r36-root-setup -C systemd . | ssh_console "tar -xf - -C $tmp"
-    ssh -t -x "$HOST" "sudo sh $tmp/r36-root-setup; rm -rf $tmp"
+    ssh -t -x "${SSH_OPTS[@]}" "$HOST" "sudo sh $tmp/r36-root-setup; rm -rf $tmp"
 }
 
 cmd_console_start() {
@@ -637,6 +658,30 @@ cmd_setup() {
     say "ready. Try: r36 docs"
 }
 
+cmd_flash() {   # the console in USB disk mode shows its whole card as a USB drive named "R36 Console card"
+    local img=${1:-$STUDIO/../linux/out/r36-native-dev.img.gz} dev p
+    [[ -f $img ]] || die "no image at $img (build one with ../linux/stage.sh)"
+    dev=$(readlink -f /dev/disk/by-id/usb-R36_Console_card_*-0:0 2>/dev/null | head -n 1)
+    [[ -b $dev ]] || die "no console in USB disk mode: on the console, Options > Write a new card image, with the laptop connected to its OTG port"
+    for p in "$dev"?*; do [[ -b $p ]] && udisksctl unmount -b "$p" >/dev/null 2>&1 || true; done
+    say "writing $(basename "$img") to the console's card ($dev, $(lsblk -dno SIZE "$dev" | tr -d ' ')); asks for your password"
+    if [[ $img == *.gz ]]; then
+        pkexec sh -c 'gzip -dc "$1" | dd of="$2" bs=4M conv=fsync status=progress' sh "$img" "$dev" || die "not written"
+    else
+        pkexec dd if="$img" of="$dev" bs=4M conv=fsync status=progress || die "not written"
+    fi
+    say "done: hold the console's power button until it turns off, then turn it on"
+}
+
+cmd_usb_setup() {   # ModemManager sends AT commands to new USB serial ports, which would garble the SSH stream
+    local rule=/etc/udev/rules.d/60-r36-usb-link.rules
+    if [[ -f $rule ]]; then say "already set up ($rule)"; return; fi
+    say "installing $rule (asks for your password)"
+    pkexec sh -c "printf '%s\n' '# R36 console USB link (r36 --usb): not a modem' 'ATTRS{idVendor}==\"1d6b\", ATTRS{idProduct}==\"0104\", ATTRS{product}==\"R36 USB link\", ENV{ID_MM_DEVICE_IGNORE}=\"1\"' > $rule && udevadm control --reload" \
+        || die "not installed"
+    say "done"
+}
+
 main() {
     local cmd=${1:-help}
     shift || true
@@ -672,6 +717,9 @@ main() {
         console-install) cmd_console_install ;;
         console-start) cmd_console_start ;;
         console-stop) cmd_console_stop ;;
+        ssh) if [[ $# -eq 0 ]]; then ssh -t -x "${SSH_OPTS[@]}" "$HOST"; else ssh_console "$@"; fi ;;
+        usb-setup) cmd_usb_setup ;;
+        flash) cmd_flash "$@" ;;
         help|-h|--help) usage ;;
         *) usage >&2; exit 2 ;;
     esac

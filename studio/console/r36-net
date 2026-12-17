@@ -1,0 +1,238 @@
+#!/usr/bin/env python3
+"""r36-net: the console's network settings for the Options app, through ConnMan (D-Bus). Runs as dev: the image
+lets the netdev group talk to ConnMan (linux/stage.sh installs console/r36-connman.conf).
+
+Output is tab-separated lines, easy to read from C:
+  r36-net status          offline<TAB>0|1, wifi<TAB>0|1 (powered), connected<TAB><id><TAB><name> (when connected)
+  r36-net scan            scans, then one line per network (strongest first):
+                          net<TAB><id><TAB><strength 0-100><TAB><secured 0|1><TAB><saved 0|1><TAB><state><TAB><name>
+  r36-net offline on|off  airplane mode (every radio off) on or off
+  r36-net connect <id>    connects; the password, when it needs one, is the first line on stdin. Prints "ok", or
+                          error<TAB><reason> (exit code 1)
+  r36-net known           the saved networks, also those out of range: known<TAB><id><TAB><name> (through
+                          r36-known, the image's root helper: ConnMan's API only shows networks in range)
+  r36-net forget <id>     forgets a saved network (and disconnects from it), in range or not
+"""
+import subprocess
+import sys
+
+import dbus
+
+BUS = 'net.connman'
+KNOWN = '/usr/lib/r36/bin/r36-known'   # the image's copy: the only one dev may run as root
+AGENT_PATH = '/r36/net/agent'
+
+
+def manager(bus):
+    return dbus.Interface(bus.get_object(BUS, '/'), 'net.connman.Manager')
+
+
+def services(bus):
+    for path, props in manager(bus).GetServices():
+        if props.get('Type') != 'wifi':
+            continue
+        yield str(path), props
+
+
+def service_id(path):
+    return path.rsplit('/', 1)[-1]
+
+
+def service_path(sid):
+    return '/net/connman/service/' + sid
+
+
+def wifi_tech(bus):
+    for path, props in manager(bus).GetTechnologies():
+        if props.get('Type') == 'wifi':
+            return str(path), props
+    return None, {}
+
+
+def status(bus):
+    props = manager(bus).GetProperties()
+    print('offline\t%d' % (1 if props.get('OfflineMode') else 0))
+    _, tech = wifi_tech(bus)
+    print('wifi\t%d' % (1 if tech.get('Powered') else 0))
+    for path, p in services(bus):
+        if p.get('State') in ('online', 'ready'):
+            print('connected\t%s\t%s' % (service_id(path), clean(p.get('Name', ''))))
+            break
+
+
+def clean(name):
+    return str(name).replace('\t', ' ').replace('\n', ' ')
+
+
+def power_wifi(bus, path, tech):
+    # ConnMan starts with Wi-Fi off when it has no saved settings (a new card): outside airplane mode, a scan
+    # turns the radio on (ConnMan remembers it)
+    if not path or tech.get('Powered') or manager(bus).GetProperties().get('OfflineMode'):
+        return tech
+    import time
+    dbus.Interface(bus.get_object(BUS, path), 'net.connman.Technology').SetProperty('Powered', dbus.Boolean(True))
+    for _ in range(20):   # the radio takes a moment
+        time.sleep(0.25)
+        _, tech = wifi_tech(bus)
+        if tech.get('Powered'):
+            break
+    return tech
+
+
+def scan(bus):
+    path, tech = wifi_tech(bus)
+    if not path:   # no Wi-Fi hardware for ConnMan: the driver (rk915, r36-wifi-driver.service) did not load
+        print('error\tno Wi-Fi device (its driver is not loaded)')
+        return 1
+    tech = power_wifi(bus, path, tech)
+    if path and tech.get('Powered'):
+        try:
+            dbus.Interface(bus.get_object(BUS, path), 'net.connman.Technology').Scan(timeout=20)
+        except dbus.DBusException as e:
+            print('error\tscan: %s' % e.get_dbus_message(), file=sys.stderr)
+    rows = []
+    for spath, p in services(bus):
+        name = p.get('Name')
+        if not name:   # hidden networks
+            continue
+        secured = any(s != 'none' for s in p.get('Security', []))
+        rows.append((int(p.get('Strength', 0)), service_id(spath), secured, bool(p.get('Favorite')), str(p.get('State', '')), clean(name)))
+    for strength, sid, secured, saved, state, name in sorted(rows, key=lambda r: -r[0]):
+        print('net\t%s\t%d\t%d\t%d\t%s\t%s' % (sid, strength, secured, saved, state, name))
+
+
+def offline(bus, on):
+    manager(bus).SetProperty('OfflineMode', dbus.Boolean(on))
+    if not on:   # leaving airplane mode: the Wi-Fi radio comes back on too
+        path, tech = wifi_tech(bus)
+        power_wifi(bus, path, tech)
+
+
+def connect(bus, sid):
+    import dbus.service
+    from gi.repository import GLib
+
+    password = sys.stdin.readline().rstrip('\n') if not sys.stdin.isatty() else ''
+    loop = GLib.MainLoop()
+    result = {'error': None}
+
+    class Agent(dbus.service.Object):   # ConnMan asks it for the password while connecting
+        @dbus.service.method('net.connman.Agent', in_signature='oa{sv}', out_signature='a{sv}')
+        def RequestInput(self, path, fields):
+            if 'Passphrase' in fields:
+                if not password:
+                    raise dbus.DBusException('no password', name='net.connman.Agent.Error.Canceled')
+                return {'Passphrase': password}
+            raise dbus.DBusException('not supported', name='net.connman.Agent.Error.Canceled')
+
+        @dbus.service.method('net.connman.Agent', in_signature='os', out_signature='')
+        def ReportError(self, path, error):
+            result['error'] = str(error)   # e.g. invalid-key: no retry, Connect fails next
+
+        @dbus.service.method('net.connman.Agent', in_signature='', out_signature='')
+        def Release(self):
+            pass
+
+        @dbus.service.method('net.connman.Agent', in_signature='', out_signature='')
+        def Cancel(self):
+            pass
+
+    agent = Agent(bus, AGENT_PATH)
+    mgr = manager(bus)
+    mgr.RegisterAgent(AGENT_PATH)
+
+    def done(*_):
+        loop.quit()
+
+    def failed(e):
+        if not result['error']:
+            result['error'] = e.get_dbus_message() or e.get_dbus_name()
+        loop.quit()
+
+    svc = dbus.Interface(bus.get_object(BUS, service_path(sid)), 'net.connman.Service')
+    svc.Connect(timeout=60, reply_handler=done, error_handler=failed)
+    GLib.timeout_add_seconds(60, lambda: (failed(dbus.DBusException('timed out')), False)[1])
+    loop.run()
+    try:
+        mgr.UnregisterAgent(AGENT_PATH)
+    except dbus.DBusException:
+        pass
+    agent.remove_from_connection()
+    if result['error']:
+        reason = result['error']
+        if 'invalid-key' in reason or 'Invalid' in reason:
+            reason = 'wrong password'
+        print('error\t%s' % reason)
+        return 1
+    print('ok')
+    return 0
+
+
+def run_known(*args):
+    try:
+        out = subprocess.run(['sudo', '-n', KNOWN] + list(args), capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if out.returncode != 0:
+        return None
+    return out.stdout
+
+
+def known():
+    out = run_known('list')
+    if out is None:
+        print('error\tsaved networks need the new console image')
+        return 1
+    sys.stdout.write(out)
+    return 0
+
+
+def forget(bus, sid):
+    try:   # in range: ConnMan forgets it (and disconnects)
+        dbus.Interface(bus.get_object(BUS, service_path(sid)), 'net.connman.Service').Remove()
+        return 0
+    except dbus.DBusException as e:
+        name = e.get_dbus_name() or ''
+        if 'Unknown' not in name and 'NotFound' not in name:   # not in range: no such service
+            raise
+    if run_known('forget', sid) is None:   # out of range: its saved settings go
+        print('error\tcould not forget it (the console image may be too old)')
+        return 1
+    return 0
+
+
+def main(argv):
+    if len(argv) < 2:
+        print(__doc__, file=sys.stderr)
+        return 2
+    from dbus.mainloop.glib import DBusGMainLoop
+    DBusGMainLoop(set_as_default=True)
+    try:
+        bus = dbus.SystemBus()
+        cmd = argv[1]
+        if cmd == 'status':
+            status(bus)
+        elif cmd == 'scan':
+            scan(bus)
+        elif cmd == 'offline' and len(argv) == 3 and argv[2] in ('on', 'off'):
+            offline(bus, argv[2] == 'on')
+        elif cmd == 'connect' and len(argv) == 3:
+            return connect(bus, argv[2])
+        elif cmd == 'known':
+            return known()
+        elif cmd == 'forget' and len(argv) == 3:
+            return forget(bus, argv[2])
+        else:
+            print(__doc__, file=sys.stderr)
+            return 2
+    except dbus.DBusException as e:
+        msg = e.get_dbus_message() or e.get_dbus_name()
+        if 'AccessDenied' in (e.get_dbus_name() or '') or 'Rejected send' in (msg or ''):
+            msg = 'not allowed to change the network (the image needs r36-connman.conf)'
+        print('error\t%s' % msg)
+        return 1
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv))

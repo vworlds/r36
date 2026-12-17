@@ -1,0 +1,6 @@
+title = "Options"
+author = "R36"
+version = "1.0"
+description = "Airplane mode and Wi-Fi."
+exec = "game"
+last = true
