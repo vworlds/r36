@@ -481,7 +481,7 @@ cmd_docs() {
             echo "  r36 docs vphysics  the Box2D-for-Flecs library under it: joints, ray casts, queries, events (metres)"
             echo
             echo "Examples: $STUDIO/examples/platformer (Hill Hopper: 2D layer + Flecs, with tests),"
-            echo "          $STUDIO/examples/crates (Crate Tumble: Box2D physics + Flecs + a Tiled map, with tests),"
+            echo "          $STUDIO/examples/slime-smash (Slime Smash: Box2D physics + Flecs + a Tiled map, with tests),"
             echo "          $STUDIO/games/stars (2D, plain raylib),"
             echo "          $STUDIO/examples/football (3D), $STUDIO/examples/buttons (input)." ;;
         *) die "unknown guide '$1' (use start, api, 2d, game, porting, ecs, flecs, box2d or vphysics)" ;;

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes the levels of Crate Tumble: assets/levels/01.tmj, 02.tmj ... (Tiled maps: open them in Tiled to change
+"""Writes the levels of Slime Smash: assets/levels/01.tmj, 02.tmj ... (Tiled maps: open them in Tiled to change
 them by hand instead, but then stop running this script, or move that level out of it).
 
 A level is a map 24 tiles high and as wide as it needs (64 tiles: two screens). Its custom properties:
@@ -83,17 +83,19 @@ class Level:
             self.obj('crate', x - CRATE // 2, bottom - (i + 1) * CRATE, CRATE, CRATE)
         return bottom - count * CRATE
 
-    def slime(self, x, bottom):
-        self.obj('slime', x - SLIME_W // 2, bottom - SLIME_H, SLIME_W, SLIME_H)
+    def slime(self, x, bottom, armor=0):
+        """A slime: armor 0 plain (one hard hit), 1 with a helmet (two), 2 a knight: helmet and shield (three)."""
+        cls = ('slime', 'helmet_slime', 'knight_slime')[armor]
+        self.obj(cls, x - SLIME_W // 2, bottom - SLIME_H, SLIME_W, SLIME_H)
 
-    def hut(self, x, bottom, width, height, slime=True):
-        """Two posts and a roof plank, with a slime inside. Returns the roof's top."""
+    def hut(self, x, bottom, width, height, slime=0):
+        """Two posts and a roof plank, with a slime inside (its armor; None: empty). Returns the roof's top."""
         half = width // 2
         self.post(x - half + 20, bottom, height)
         self.post(x + half - 20, bottom, height)
         top = self.plank(x - half, x + half, bottom - height)
-        if slime:
-            self.slime(x, bottom)
+        if slime is not None:
+            self.slime(x, bottom, slime)
         return top
 
     # --- output
@@ -144,5 +146,26 @@ def level1():
     return lv
 
 
+def level2():
+    lv = Level('Helmet Hideout', balls=5, width=64)
+    lv.meadow(0, 63)
+    lv.rock(28, 31, 17)                       # a rock in the way: shots must go over it
+    lv.cannon(128)
+    # A stone shelter with a helmet slime inside, and a wooden hut with a plain slime on its roof.
+    for x in (1240, 1360):
+        lv.stone(x, lv.stone(x, GROUND_Y))
+    roof = lv.plank(1200, 1400, GROUND_Y - 96)
+    lv.slime(1300, GROUND_Y, armor=1)
+    lv.hut(1300, roof, 160, 90)
+    # A knight on a plank over two crate stacks, a plain slime hiding between them.
+    for x in (1650, 1750):
+        lv.crates(x, GROUND_Y, 2)
+    top = lv.plank(1610, 1790, GROUND_Y - 96)
+    lv.slime(1700, top, armor=2)
+    lv.slime(1700, GROUND_Y)
+    return lv
+
+
 if __name__ == '__main__':
     level1().save(1)
+    level2().save(2)

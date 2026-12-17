@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Draws the launcher icons (icon.png, 256x256) of the studio's demos and system entries. Needs Pillow: run
 tools/make_icons.sh (in Docker). Each icon is drawn at 4x and shrunk, with rounded corners like the launcher's
-cards. Hill Hopper's and Crate Tumble's icons use Kenney's art (examples/platformer/art/kenney, CC0).
-Draw only some: make_icons.py crates platformer ..."""
+cards. Hill Hopper's and Slime Smash's icons use Kenney's art (examples/platformer/art/kenney, CC0).
+Draw only some: make_icons.py slime-smash platformer ..."""
 import math
 import os
 
@@ -120,27 +120,39 @@ def platformer_icon():
     save(im, 'examples/platformer')
 
 
-# ------------------------------------------------------------------------------------------------ Crate Tumble
-def crates_icon():
-    kenney = os.path.join(STUDIO, 'examples/platformer/art/kenney')
-    crate = Image.open(os.path.join(kenney, 'boxAlt.png')).convert('RGBA').resize((210, 210), Image.LANCZOS)
-    stone = Image.open(os.path.join(kenney, 'stoneMid.png')).convert('RGBA').resize((230, 230), Image.LANCZOS)
+# ------------------------------------------------------------------------------------------------ Slime Smash
+def slime_smash_icon():
+    game = os.path.join(STUDIO, 'examples/slime-smash/assets')
+    sheet = Image.open(os.path.join(game, 'slime.png')).convert('RGBA')
+
+    def frame(i, size):
+        return sheet.crop((i * 64, 0, i * 64 + 64, 64)).resize((size, size), Image.LANCZOS)
+
+    def wood(w, h, angle=0):
+        name = 'wood.png' if w >= h else 'woodV.png'
+        im = Image.open(os.path.join(game, name)).convert('RGBA').resize((w, h), Image.LANCZOS)
+        return im.rotate(angle, resample=Image.BICUBIC, expand=True)
+
     im = gradient((110, 186, 244), (200, 234, 252))
     d = ImageDraw.Draw(im)
-    for x in range(430, S, 230):                       # the stone cliff
-        for y in range(640, S, 230):
-            im.alpha_composite(stone, (x, y))
-    for x, y, a in ((470, 430, 0), (680, 430, 0), (575, 222, 0), (790, 250, -32), (840, 40, -58)):
-        c = crate.rotate(a, resample=Image.BICUBIC, expand=True)   # the tower, its top crates toppling
-        im.alpha_composite(c, (x - (c.width - 210) // 2, y - (c.height - 210) // 2))
-    for i in range(6):                                 # the ball's trail
-        r = 18 + i * 9
-        cx, cy = 120 + i * 62, 600 - i * 52
-        d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(255, 255, 255, 70 + i * 20))
-    cx, cy, r = 530, 290, 82                           # the cannonball, hitting the tower
+    d.rectangle([0, 860, S, S], fill=(214, 160, 100))                   # the ground
+    d.rectangle([0, 840, S, 880], fill=(120, 200, 70))
+    for img, at in ((wood(60, 380), (300, 470)), (wood(60, 330, -18), (690, 500)),     # the hut, falling apart
+                    (wood(560, 64, 14), (260, 300))):
+        im.alpha_composite(img, at)
+    im.alpha_composite(frame(0, 420), (300, 845 - 420 * 47 // 64))      # a slime inside, its armor knocked off:
+    helmet = frame(4, 300).rotate(-35, resample=Image.BICUBIC, expand=True)
+    im.alpha_composite(helmet, (560, 60))                               # the helmet flying away,
+    shield = frame(5, 280).rotate(25, resample=Image.BICUBIC, expand=True)
+    im.alpha_composite(shield, (700, 520))                              # the shield tumbling
+    for i in range(5):                                                  # the ball's trail
+        r = 16 + i * 8
+        cx, cy = 60 + i * 52, 250 + i * 20
+        d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(255, 255, 255, 80 + i * 22))
+    cx, cy, r = 330, 360, 80                                            # the cannonball, smashing in
     d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(40, 44, 56))
     d.ellipse([cx - 46, cy - 50, cx - 6, cy - 10], fill=(120, 128, 150))
-    save(im, 'examples/crates')
+    save(im, 'examples/slime-smash')
 
 
 # ------------------------------------------------------------------------------------------------ Football 3D
@@ -235,7 +247,7 @@ def terminal_icon():
 
 if __name__ == '__main__':
     import sys
-    icons = {'stars': stars_icon, 'platformer': platformer_icon, 'crates': crates_icon, 'football': football_icon,
+    icons = {'stars': stars_icon, 'platformer': platformer_icon, 'slime-smash': slime_smash_icon, 'football': football_icon,
              'buttons': buttons_icon, 'terminal': terminal_icon}
     for name in sys.argv[1:] or icons:
         icons[name]()

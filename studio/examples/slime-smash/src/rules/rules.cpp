@@ -3,7 +3,7 @@
 #include <cmath>
 #include <cstdio>
 
-namespace crates {
+namespace smash {
 
 namespace {
 
@@ -36,7 +36,8 @@ rules::rules(flecs::world &world) {
         .member(&Cannon::power, "power").member(&Cannon::charging, "charging")
         .member(&Cannon::waitForRelease, "waitForRelease");
     world.component<Ball>().member(&Ball::still, "still");
-    world.component<Slime>().member(&Slime::health, "health");
+    world.component<Slime>()
+        .member(&Slime::armor, "armor").member(&Slime::safe, "safe").member(&Slime::smashed, "smashed");
     world.component<Squashed>();
     world.component<Piece>();
     world.component<Level>().add(flecs::Singleton);
@@ -47,7 +48,7 @@ rules::rules(flecs::world &world) {
         .member(&Level::won, "won").member(&Level::lost, "lost");
     world.set(Level{});
     r36::RegisterEvent<Fired>(world);
-    r36::RegisterEvent<SlimeHurt>(world);
+    r36::RegisterEvent<ArmorLost>(world);
     r36::RegisterEvent<SlimeSquashed>(world);
     r36::RegisterEvent<Crash>(world);
     r36::RegisterEvent<LevelWon>(world);
@@ -66,9 +67,11 @@ rules::rules(flecs::world &world) {
     world.prefab("crate").add<Piece>()
         .set(r36::RigidBody{})
         .set(r36::Collider{.density = 1, .friction = 0.7f});
-    world.prefab("slime").set(Slime{kSlimeHealth})
+    world.prefab("slime").set(Slime{})
         .set(r36::RigidBody{.angularDamping = 2})
         .set(r36::Collider{.density = 0.8f, .friction = 0.9f});
+    world.prefab("helmet_slime").is_a(world.lookup("slime")).set(Slime{.armor = 1});
+    world.prefab("knight_slime").is_a(world.lookup("slime")).set(Slime{.armor = 2});
     world.prefab("squashed").add<Squashed>().set(r36::Lifetime{kSquashTime});
     world.prefab("ball").set(Ball{})
         .set(r36::RigidBody{.bullet = true})
@@ -104,25 +107,35 @@ rules::rules(flecs::world &world) {
             }
         });
 
-    // PostUpdate: hard hits hurt slimes (balls, falling pieces, or the slime's own fall), and make pieces crash.
-    world.system<const r36::Impacts, r36::Events<SlimeHurt>, r36::Events<Crash>>("Hurt").kind(flecs::PostUpdate)
-        .each([](const r36::Impacts &impacts, r36::Events<SlimeHurt> &hurt, r36::Events<Crash> &crash) {
+    // PostUpdate: a hard hit (a ball, a falling piece, or the slime's own fall) knocks off a piece of armor, or
+    // smashes a slime that has none left. Pieces crash.
+    world.system<Slime>("ArmorWearsOff").kind(flecs::PostUpdate)
+        .each([](flecs::iter &it, size_t, Slime &s) { s.safe = std::max(0.0f, s.safe - (float)it.delta_time()); });
+    world.system<const r36::Impacts, r36::Events<ArmorLost>, r36::Events<Crash>>("Hurt").kind(flecs::PostUpdate)
+        .each([](const r36::Impacts &impacts, r36::Events<ArmorLost> &lost, r36::Events<Crash> &crash) {
             for (const r36::Impact &i : impacts.On<Slime>()) {
-                if (i.speed <= kHurtSpeed) continue;
-                i.a.get_mut<Slime>().health -= i.speed - kHurtSpeed;
-                hurt.items.push_back({i.x, i.y});
+                Slime &s = i.a.get_mut<Slime>();
+                if (i.speed <= kHurtSpeed || s.safe > 0 || s.smashed) continue;
+                if (s.armor == 0) {
+                    s.smashed = true;
+                    continue;
+                }
+                const r36::Position &p = i.a.get<r36::Position>();
+                lost.items.push_back({p.x, p.y, s.armor});
+                s.armor--;
+                s.safe = kArmorSafe;
             }
             for (const r36::Impact &i : impacts.On<Piece>()) {
                 if (i.speed > 2 * kHurtSpeed && crash.items.size() < 4) crash.items.push_back({i.x, i.y, i.speed});
             }
         });
 
-    // PostUpdate: a slime without health, or off the world, is squashed; the level is won when all are.
+    // PostUpdate: a smashed slime, or one off the world, is squashed; the level is won when all are.
     world.system<const r36::Position, const Slime, Level, r36::Events<SlimeSquashed>, r36::Events<LevelWon>>(
             "Squash").kind(flecs::PostUpdate)
         .each([](flecs::iter &it, size_t i, const r36::Position &p, const Slime &slime, Level &level,
                  r36::Events<SlimeSquashed> &squashed, r36::Events<LevelWon> &won) {
-            if (slime.health > 0 && !OffTheWorld(p, level)) return;
+            if (!slime.smashed && !OffTheWorld(p, level)) return;
             it.stage().entity().is_a(it.world().lookup("squashed")).set(p);
             it.entity(i).destruct();
             squashed.items.push_back({p.x, p.y});
@@ -192,4 +205,4 @@ bool StartLevel(flecs::world &world, int number) {
     return true;
 }
 
-}  // namespace crates
+}  // namespace smash

@@ -1,0 +1,5 @@
+title = "Slime Smash"
+author = "R36 Studio"
+version = "1.0"
+description = "Slimes hide in buildings, some with helmets and shields. Knock the buildings down with the cannon so the pieces fall on them. Made with Box2D physics and Flecs, with tests."
+exec = "game"

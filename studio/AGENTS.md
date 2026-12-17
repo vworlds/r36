@@ -30,7 +30,7 @@ and OpenCode both work.
 | `template/` | What `r36 new` copies, including the game AGENTS.md; `template-ecs/` replaces its source for `r36 new --ecs` |
 | `docs/` | `getting-started.md` (setup, new games), `2d.md` (the 2D layer), `porting.md` (porting existing games), `ecs.md` (Flecs games), `box2d.md` (Box2D physics), `flecs/` (the Flecs guide: rules and patterns for every Flecs game). Shown by `r36 docs` |
 | `games/stars/` | 2D demo in plain raylib |
-| `examples/` | `platformer` (Hill Hopper: the 2D layer and Flecs, with rule tests; `art/make_assets.sh` makes its sheets and Tiled map from Kenney's CC0 art in `art/kenney/`), `crates` (Crate Tumble: Box2D physics, Flecs and Tiled levels wider than the screen, with a per-tile collision shape and rule tests; `art/make_assets.sh` draws its pieces and writes its levels), `football` (3D batch benchmark), `buttons` (input test) |
+| `examples/` | `platformer` (Hill Hopper: the 2D layer and Flecs, with rule tests; `art/make_assets.sh` makes its sheets and Tiled map from Kenney's CC0 art in `art/kenney/`), `crates` (Slime Smash: Box2D physics, Flecs and Tiled levels wider than the screen, with a per-tile collision shape and rule tests; `art/make_assets.sh` draws its pieces and writes its levels), `football` (3D batch benchmark), `buttons` (input test) |
 
 ## Building and testing
 
@@ -50,7 +50,7 @@ the playable result is in `build/<target>/dist`.
   `r36 console-setup`); the launcher's Terminal entry (`console/system/terminal`) opens the text console. `/storage` is the only writable persistent partition (the
   root filesystem is a read-only squashfs built by `../linux/stage.sh`).
 - After changing the 2D layer, also run `examples/platformer` on the laptop and the console.
-- After changing `r36_box2d` or vphysics: `r36 test` in `examples/crates`, then play it on the laptop and the console.
+- After changing `r36_box2d` or vphysics: `r36 test` in `examples/slime-smash`, then play it on the laptop and the console.
 - After changing `r36_ecs`: `r36 test` in `examples/platformer` and in a fresh `r36 new --ecs` game, then play
   Hill Hopper through a death and a restart (world teardown must not crash).
 - Benchmarks on the console: `tools/r36 bench <game> ["press a 0.2" ...]` pauses the session, runs the game

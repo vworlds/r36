@@ -1,4 +1,4 @@
-// Crate Tumble
+// Slime Smash
 // Slimes hide in buildings. Knock the buildings down with the cannon so the pieces fall on them: squash every slime
 // to finish the level. Left and right look around the level, up and down aim, hold A to charge, let go to fire,
 // X looks back at the cannon (the camera also goes back by itself after each shot), B starts the level again.
@@ -12,7 +12,7 @@
 #include "r36.h"
 #include "rules/rules.hpp"
 
-using namespace crates;
+using namespace smash;
 
 namespace {
 
@@ -140,6 +140,15 @@ void DrawWorldExtras(R36Drawing *) {
     });
 }
 
+// The slime sheet (assets/slime.png, 64x64 frames): the slime with its armor, squashed, and the pieces alone.
+enum SlimeFrame { kPlain, kHelmet, kKnight, kSquashed, kHelmetPiece, kShieldPiece };
+
+// A lost piece of armor flying off (looks only: the rules never see it).
+struct Flying {
+    float vx, vy, spin;
+};
+constexpr float kPieceGravity = 900;
+
 // --- How things look and sound. Only in the game: the tests run the rules without it.
 struct looks {
     explicit looks(flecs::world &w) {
@@ -150,7 +159,8 @@ struct looks {
         w.lookup("stone").set(r36::Sprite{.sheet = "stone", .depth = 2});
         w.lookup("crate").set(r36::Sprite{.sheet = "crate", .depth = 2});
         w.lookup("slime").set(r36::Sprite{.sheet = "slime", .depth = 1});
-        w.lookup("squashed").set(r36::Sprite{.sheet = "slime", .frame = 2, .depth = 1});
+        w.lookup("squashed").set(r36::Sprite{.sheet = "slime", .frame = kSquashed, .depth = 1});
+        w.component<Flying>();
         w.lookup("ball").set(r36::Sprite{.sheet = "ball", .depth = 3});
         w.lookup("cannon").set(r36::Sprite{.sheet = "barrel", .depth = 4});
 
@@ -163,11 +173,33 @@ struct looks {
                 s.scaleX = size.w / fw;
                 s.scaleY = size.h / fh;
             });
-        // The barrel points where the cannon aims; hurt slimes look hurt.
+        // The barrel points where the cannon aims; slimes wear the armor they have left.
         w.system<const Cannon, r36::Sprite>("PointBarrel").kind(flecs::PreStore)
             .each([](const Cannon &c, r36::Sprite &s) { s.angle = AimAngle(c); });
         w.system<const Slime, r36::Sprite>("HurtSlimes").kind(flecs::PreStore)
-            .each([](const Slime &slime, r36::Sprite &s) { s.frame = slime.health < kSlimeHealth ? 1 : 0; });
+            .each([](const Slime &slime, r36::Sprite &s) { s.frame = slime.armor >= 2 ? kKnight : slime.armor; });
+
+        // A lost piece of armor flies off the slime, spinning, and falls out of sight.
+        w.system<const r36::Events<ArmorLost>>("KnockOffArmor").kind(flecs::PostUpdate)
+            .each([](flecs::iter &it, size_t, const r36::Events<ArmorLost> &ev) {
+                for (const ArmorLost &a : ev.items) {
+                    const bool helmet = a.piece == 1;
+                    const float side = GetRandomValue(0, 1) ? 1.0f : -1.0f;
+                    it.stage().entity()
+                        .set(r36::Position{a.x + (helmet ? 0 : 14), a.y + (helmet ? -18 : 0)})
+                        .set(r36::Sprite{.sheet = "slime", .frame = helmet ? kHelmetPiece : kShieldPiece, .depth = 5})
+                        .set(Flying{side * (float)GetRandomValue(90, 180), -380, side * 500})
+                        .set(r36::Lifetime{1.5f});
+                }
+            });
+        w.system<Flying, r36::Position, r36::Sprite>("FlyPieces").kind(flecs::PreStore)
+            .each([](flecs::iter &it, size_t, Flying &f, r36::Position &p, r36::Sprite &s) {
+                const float dt = (float)it.delta_time();
+                f.vy += kPieceGravity * dt;
+                p.x += f.vx * dt;
+                p.y += f.vy * dt;
+                s.angle += f.spin * dt;
+            });
 
         // Sounds and buzzes.
         w.system<const r36::Events<Fired>>("ShotSounds").kind(flecs::OnStore)
@@ -180,9 +212,11 @@ struct looks {
             .each([](const r36::Events<Crash> &ev) {
                 if (!ev.items.empty()) R36PlaySfx(R36_SFX_BLIP);
             });
-        w.system<const r36::Events<SlimeHurt>>("HurtSounds").kind(flecs::OnStore)
-            .each([](const r36::Events<SlimeHurt> &ev) {
-                if (!ev.items.empty()) R36PlaySfx(R36_SFX_HIT);
+        w.system<const r36::Events<ArmorLost>>("ArmorSounds").kind(flecs::OnStore)
+            .each([](const r36::Events<ArmorLost> &ev) {
+                if (ev.items.empty()) return;
+                R36PlaySfx(R36_SFX_HIT);
+                R36Vibrate(0.06f);
             });
         w.system<const r36::Events<SlimeSquashed>>("SquashSounds").kind(flecs::OnStore)
             .each([](const r36::Events<SlimeSquashed> &ev) {
@@ -281,7 +315,7 @@ void Init() {
     R36LoadSheet("wood", "assets/wood.png", 0, 0);
     R36LoadSheet("woodV", "assets/woodV.png", 0, 0);
     R36LoadSheet("stone", "assets/stone.png", 0, 0);
-    R36LoadSheet("slime", "assets/slime.png", 60, 40);
+    R36LoadSheet("slime", "assets/slime.png", 64, 64);
     MakePictures();
     levelNumber = R36LoadNumber("level", 1);
     if (!LevelExists(levelNumber)) levelNumber = 1;
@@ -291,6 +325,6 @@ void Init() {
 }  // namespace
 
 int main() {
-    R36Run({.title = "Crate Tumble", .init = Init});
+    R36Run({.title = "Slime Smash", .init = Init});
     return 0;
 }

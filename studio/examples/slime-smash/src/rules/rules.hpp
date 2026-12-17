@@ -1,15 +1,16 @@
-// The rules of Crate Tumble: what happens. No drawing or sounds here: the tests (tests/) run these without a
+// The rules of Slime Smash: what happens. No drawing or sounds here: the tests (tests/) run these without a
 // window. Physics: Box2D through r36_box2d.hpp (r36 docs box2d). Follow the Flecs guide (r36 docs flecs).
 //
 // Slimes hide in buildings of wood, stone and crates. The player has a few cannon balls per level: knock the
-// buildings down so their pieces fall on the slimes. A slime hit hard enough (by a ball, a falling piece, or by
-// falling itself) is squashed; the level is won when every slime is. Levels: assets/levels/NN.tmj.
+// buildings down so their pieces fall on the slimes. Every hard hit (a ball, a falling piece, or the slime's own
+// fall) knocks off one piece of a slime's armor; a slime with no armor left is squashed by the next one. The level
+// is won when every slime is squashed. Levels: assets/levels/NN.tmj.
 #pragma once
 #include <string>
 
 #include "r36_box2d.hpp"
 
-namespace crates {
+namespace smash {
 
 // Components
 struct Cannon {
@@ -24,7 +25,9 @@ struct Ball {
     float still = 0;                  // seconds it has hardly moved (then it goes)
 };
 struct Slime {
-    float health = 100;
+    int armor = 0;                    // pieces of armor: 0 plain, 1 a helmet, 2 a helmet and a shield
+    float safe = 0;                   // seconds it cannot lose another piece (one crash is one hit)
+    bool smashed = false;             // hit with no armor left: squashed at the end of the step
 };
 struct Squashed {};                   // a slime that lost: it shows squashed a moment, then goes
 struct Piece {};                      // a piece of a building (wood, stone, crate)
@@ -52,8 +55,8 @@ constexpr float kSlowestShot = 450, kFastestShot = 1300;   // pixels per second
 constexpr float kBallSize = 28;       // pixels across
 constexpr float kBallDensity = 6;     // heavier than wood (0.6): it knocks buildings over
 constexpr float kMuzzle = 44;         // the ball leaves the cannon this far from its centre
-constexpr float kSlimeHealth = 100;
 constexpr float kHurtSpeed = 140;     // hits slower than this (pixels/s) do not hurt a slime
+constexpr float kArmorSafe = 1.0f;    // seconds after losing a piece of armor before it can lose another
 constexpr float kSquashTime = 0.8f;   // seconds a squashed slime stays
 constexpr float kBallRests = 1.0f;    // a ball that hardly moves this long goes
 constexpr float kBallRolling = 2.5f;  // a ball rolling on something slows down this fast (1/s)
@@ -62,7 +65,7 @@ constexpr float kMargin = 150;        // things this far outside the map have fa
 
 // Events (r36::Events<T> buffers) for the looks and sounds.
 struct Fired { float x, y; };
-struct SlimeHurt { float x, y; };
+struct ArmorLost { float x, y; int piece; };   // piece: 1 the helmet, 2 the shield (it flies off)
 struct SlimeSquashed { float x, y; };
 struct Crash { float x, y, speed; };  // a piece hit something hard
 struct LevelWon {};
@@ -82,4 +85,4 @@ float AimAngle(const Cannon &c);
 Vector2 Muzzle(const r36::Position &p, const Cannon &c);
 Vector2 ShotVelocity(const Cannon &c);
 
-}  // namespace crates
+}  // namespace smash
