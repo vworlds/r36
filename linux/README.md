@@ -63,8 +63,16 @@ again, run `prepare.sh` again first (`stage.sh` changes the unpacked system in p
   `wlan0` a fixed MAC address made from the board's serial number: the driver picks a random one at every load,
   and ConnMan names saved networks after it, so they were forgotten at every boot. Networks saved under an older
   address are moved to the fixed one;
+- boots its own device tree, `r36.dtb` (`r36-boot.py dtb`): the vendor's with the SD slot in plain high-speed mode
+  (50 MHz, 3.3 V, about 22 MB/s) instead of UHS SDR104 (100 MHz, 1.8 V). In SDR104 the kernel's tuning failed at
+  random (`mmc1: tuning execution failed: -5`, about one boot in three with a SanDisk 128 GB card); with no card the
+  initramfs stops in its debug shell, which this screen does not show, so the console hung on the boot picture just
+  after the rumble. The vendor's `.dtb` stays on the card, unused;
 - adds the two USB modes (next section): a device tree whose OTG port may be a USB device (`r36-usblink.dtb`,
-  made by `r36-boot.py dtb-otg`: `dr_mode` "host" -> "otg"), their boot files and `r36-usb-link.service`;
+  `r36-boot.py dtb ... otg`: also `dr_mode` "host" -> "otg"), their boot files and `r36-usb-link.service`;
+- keeps the system log across boots only when Options > Keep logs is on (`r36-keep-logs.service`, the flag
+  `/storage/r36/keep-logs`; at most 10 MB in `/storage/.cache/journal`): for finding problems, off by default to
+  spare the card;
 - routes sound to the headphones when they are plugged in;
 - starts `r36-login.service`: a login on the screen through kmscon (Spanish keyboard layout);
 - installs SDL3 in the system and the smoke test in `/home/dev`;

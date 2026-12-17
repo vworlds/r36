@@ -4,6 +4,7 @@
 // last entry in the launcher.
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
@@ -17,10 +18,12 @@ static const Color BG = {18, 20, 30, 255}, ROW = {30, 32, 46, 255}, ROW_SEL = {4
 
 typedef enum Screen { MAIN, WIFI, USB } Screen;
 static Screen screen = MAIN;
-enum { ROW_AIRPLANE, ROW_WIFI, ROW_USB_LINK, ROW_USB_DISK, MAIN_ROWS };
+enum { ROW_AIRPLANE, ROW_WIFI, ROW_USB_LINK, ROW_USB_DISK, ROW_LOGS, MAIN_ROWS };
 static int mainSel;
 static int usbMode;              // ROW_USB_LINK or ROW_USB_DISK: the USB screen asking to restart in that mode
 static bool usbLinkNow;          // this boot is in USB link mode
+static char logsFlag[256];       // its presence keeps the system log across boots (the image's r36-keep-logs)
+static bool keepLogs, keepLogsAtBoot;
 static bool restarting;
 static char bootmode[64];        // r36-bootmode's path ("" on the laptop)
 static int wifiSel, wifiScroll;
@@ -63,6 +66,9 @@ static void Init(void) {
     // the system's copy, the one sudo allows (not a newer one in /storage/r36 from r36 console-install)
     snprintf(bootmode, sizeof bootmode, "/usr/lib/r36/bin/r36-bootmode");
     if (access(bootmode, X_OK) != 0) bootmode[0] = 0;
+    // On the laptop the flag only lives in the run folder, so the row can be tried
+    snprintf(logsFlag, sizeof logsFlag, "%s", bootmode[0] ? "/storage/r36/keep-logs" : TextFormat("%s/keep-logs", getenv("R36_RUN") ? getenv("R36_RUN") : "/tmp/r36"));
+    keepLogs = keepLogsAtBoot = access(logsFlag, F_OK) == 0;
     FILE *f = fopen("/proc/device-tree/usb@ff300000/dr_mode", "r");   // "otg" only in the USB link boot
     char mode[8] = "";
     if (f) {
@@ -131,6 +137,19 @@ static void JobFinished(NetJob done) {
     }
 }
 
+// The flag file is read at boot (r36-keep-logs), so a change counts from the next start
+static void SetKeepLogs(bool on) {
+    if (on) {
+        FILE *f = fopen(logsFlag, "w");
+        if (f) fclose(f);
+    } else {
+        unlink(logsFlag);
+    }
+    keepLogs = access(logsFlag, F_OK) == 0;
+    if (keepLogs != on) Say(BAD, "Could not change the setting");
+    else Say(GOOD, keepLogs == keepLogsAtBoot ? "As it is now" : "From the next time the console starts");
+}
+
 static void UpdateMain(void) {
     if (R36ButtonPressed(R36_DOWN)) mainSel = (mainSel + 1) % MAIN_ROWS;
     if (R36ButtonPressed(R36_UP)) mainSel = (mainSel + MAIN_ROWS - 1) % MAIN_ROWS;
@@ -140,6 +159,8 @@ static void UpdateMain(void) {
         if (!NetBusy()) NetSetOffline(!NetGetStatus().offline);
     } else if (mainSel == ROW_WIFI) {
         OpenWifi();
+    } else if (mainSel == ROW_LOGS) {
+        SetKeepLogs(!keepLogs);
     } else {
         screen = USB;
         usbMode = mainSel;
@@ -263,9 +284,11 @@ static void DrawMain(void) {
     NetStatus st = NetGetStatus();
     Header("Options", NetSample() ? "Laptop: sample networks only" : NULL);
     const char *wifiState = !st.known ? "..." : st.offline ? "Off (airplane mode)" : st.connectedName[0] ? st.connectedName : "Not connected";
-    static const char *titles[MAIN_ROWS] = {"Airplane mode", "Wi-Fi", "Connect to a computer", "Write a new card image"};
+    static const char *titles[MAIN_ROWS] = {"Airplane mode", "Wi-Fi", "Connect to a computer", "Write a new card image",
+                                            "Keep logs"};
     static const char *subs[MAIN_ROWS] = {"Wi-Fi off, to save battery", "Choose a network",
-                                          "USB cable instead of Wi-Fi, for making games", "USB disk mode, to update the console"};
+                                          "USB cable instead of Wi-Fi, for making games", "USB disk mode, to update the console",
+                                          "For finding problems; writes to the card more"};
     for (int i = 0; i < MAIN_ROWS; i++) {
         Rectangle r = {60, 140 + i * 100.0f, R36_SCREEN_WIDTH - 120, 86};
         bool sel = i == mainSel;
@@ -273,8 +296,8 @@ static void DrawMain(void) {
         if (sel) DrawRectangleRoundedLinesEx(r, 0.2f, 8, 3, GOLD_LINE);
         DrawText(titles[i], (int)r.x + 28, (int)r.y + 18, 24, INK);
         DrawText(subs[i], (int)r.x + 28, (int)r.y + 54, 16, DIM);
-        if (i == ROW_AIRPLANE) {
-            Toggle(r.x + r.width - 110, r.y + 25, st.offline);
+        if (i == ROW_AIRPLANE || i == ROW_LOGS) {
+            Toggle(r.x + r.width - 110, r.y + 25, i == ROW_AIRPLANE ? st.offline : keepLogs);
             continue;
         }
         const char *state = i == ROW_WIFI ? wifiState : i == ROW_USB_LINK && usbLinkNow ? "On" : "";

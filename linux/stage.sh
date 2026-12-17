@@ -104,6 +104,37 @@ Options=bind
 EOF
 # ConnMan builds may use /var/lib directly; mount it explicitly on persistent storage.
 mkdir -p "$P/.cache/connman"
+# The system log is kept across boots only when Options > "Keep logs" is on (the flag /storage/r36/keep-logs, which
+# dev may write): it is for debugging (a boot that hangs), and writing it wears the SD card. Off, the log stays in
+# RAM and an old one is removed. journald.conf caps it at 10 MB.
+cat > "$U/r36-keep-logs.service" <<'UNIT'
+[Unit]
+Description=Keep the system log on /storage (Options > Keep logs)
+DefaultDependencies=no
+RequiresMountsFor=/storage
+Before=systemd-journal-flush.service sysinit.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/r36-keep-logs
+
+[Install]
+WantedBy=sysinit.target
+UNIT
+mkdir -p "$U/sysinit.target.wants"
+ln -sfn ../r36-keep-logs.service "$U/sysinit.target.wants/r36-keep-logs.service"
+cat > "$R/usr/sbin/r36-keep-logs" <<'SCRIPT'
+#!/bin/sh
+J=/storage/.cache/journal
+if [ -f /storage/r36/keep-logs ]; then
+  mkdir -p $J /var/log/journal
+  mount --bind $J /var/log/journal
+else
+  rm -rf $J
+fi
+SCRIPT
+chmod 755 "$R/usr/sbin/r36-keep-logs"
 # The Wi-Fi chip (Rockchip RK915) needs its driver loaded by hand: the vendor did it in emuelec_autostart.sh,
 # which is removed above. Without it ConnMan has no Wi-Fi device ("wifi is not available").
 cat > "$U/r36-wifi-driver.service" <<'UNIT'
@@ -375,8 +406,11 @@ mkdir -p "$BUILD/image-boot"
 for f in KERNEL rk3326-evb-lp3-v12-linux.dtb; do
   cp "$B/$f" "$BUILD/image-boot/"
 done
-# The USB modes boot a device tree whose OTG controller may be a USB device (the vendor's is host only)
-"$LINUX/r36-boot.py" dtb-otg "$B/rk3326-evb-lp3-v12-linux.dtb" "$BUILD/image-boot/r36-usblink.dtb"
+# Our device trees (r36-boot.py): the SD slot in plain high-speed mode (the fast UHS modes failed their tuning at
+# random, and the boot then hung); the USB modes' one also lets the OTG controller be a USB device (vendor: host only).
+# The vendor's file stays on the card, unused.
+"$LINUX/r36-boot.py" dtb "$B/rk3326-evb-lp3-v12-linux.dtb" "$BUILD/image-boot/r36.dtb"
+"$LINUX/r36-boot.py" dtb "$B/rk3326-evb-lp3-v12-linux.dtb" "$BUILD/image-boot/r36-usblink.dtb" otg
 cp "$B"/*.bmp "$BUILD/image-boot/"
 if [[ -n ${BOOT_LOGO:-} ]]; then   # our boot picture instead of the vendor's
   [[ $(stat -c %s "$BOOT_LOGO") == 2359350 ]] || { echo "BOOT_LOGO must be a 1024x768 24-bit BMP (./boot-logo.sh)" >&2; exit 1; }
@@ -390,12 +424,13 @@ data_id=$(cat /proc/sys/kernel/random/uuid)
 # normal one; r36-usblink.conf and r36-usbdisk.conf are the USB modes, which r36-bootmode copies over extlinux.conf
 # for one boot (r36-usb-link puts r36.conf back)
 X=$BUILD/image-boot/extlinux
-sed -E "s/LABEL EmuELEC/LABEL R36 Dev/; s/boot=UUID=[^ ]+/boot=UUID=${fat_id:0:4}-${fat_id:4:4}/; s/disk=UUID=[^ ]+/disk=UUID=$data_id/; s/ quiet / /" \
+sed -E "s/LABEL EmuELEC/LABEL R36 Dev/; s/boot=UUID=[^ ]+/boot=UUID=${fat_id:0:4}-${fat_id:4:4}/; s/disk=UUID=[^ ]+/disk=UUID=$data_id/; s/ quiet / /; s|FDT /rk3326-evb-lp3-v12-linux.dtb|FDT /r36.dtb|" \
   "$B/extlinux/extlinux.conf" > "$X/extlinux.conf"
 cp "$X/extlinux.conf" "$X/r36.conf"
-sed -E "s/^LABEL .*/LABEL R36 USB link/; s|FDT /rk3326-evb-lp3-v12-linux.dtb|FDT /r36-usblink.dtb|" "$X/r36.conf" > "$X/r36-usblink.conf"
+sed -E "s/^LABEL .*/LABEL R36 USB link/; s|FDT /r36.dtb|FDT /r36-usblink.dtb|" "$X/r36.conf" > "$X/r36-usblink.conf"
 sed -E "s/^LABEL .*/LABEL R36 USB disk/; s/^(  APPEND .*)$/\1 r36.usb=disk/" "$X/r36-usblink.conf" > "$X/r36-usbdisk.conf"
-grep -q "FDT /r36-usblink.dtb" "$X/r36-usblink.conf" && grep -q "r36.usb=disk" "$X/r36-usbdisk.conf" \
+grep -q "FDT /r36.dtb" "$X/r36.conf" && grep -q "FDT /r36-usblink.dtb" "$X/r36-usblink.conf" \
+  && grep -q "r36.usb=disk" "$X/r36-usbdisk.conf" \
   || { echo "the USB mode boot files are wrong" >&2; exit 1; }
 fakeroot -- bash -eu -c '
   chown -hR 0:0 "$1" "$2"
