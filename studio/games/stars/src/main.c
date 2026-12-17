@@ -60,7 +60,12 @@ static void DrawBasket(float x) {
 }
 
 static void DrawCentered(const char *text, int y, int size, Color color) {
+    size = R36FitText(text, size, R36_SCREEN_WIDTH - 48);
     DrawText(text, (R36_SCREEN_WIDTH - MeasureText(text, size)) / 2, y, size, color);
+}
+
+static void DrawCenteredHint(const char *hint, int y, int size, Color color) {   // text with button glyphs
+    R36DrawHint(hint, (R36_SCREEN_WIDTH - R36MeasureHint(hint, size)) / 2.0f, (float)y, size, color);
 }
 
 // ---------------------------------------------------------------------------------------------------------- game
@@ -206,22 +211,22 @@ static void Draw(void) {
     if (screen == PLAYING) DrawBasket(basketX + offset.x);
 
     // Score and hearts
-    DrawText(TextFormat("SCORE %d", score), 24, 20, 40, RAYWHITE);
-    DrawText(TextFormat("BEST %d", best), 24, 64, 24, (Color){190, 190, 230, 255});
+    DrawText(TextFormat("SCORE %d", score), 24, 20, 32, RAYWHITE);
+    DrawText(TextFormat("BEST %d", best), 24, 64, 16, (Color){190, 190, 230, 255});
     for (int i = 0; i < 3; i++) {
         DrawStarShape((Vector2){R36_SCREEN_WIDTH - 40 - i * 50.0f, 44}, 20, 9, 0, i < lives ? RED : Fade(GRAY, 0.4f));
     }
 
     if (screen == TITLE) {
-        DrawCentered("STAR CATCHER", 220, 84, GOLD);
-        DrawCentered("Catch the stars, dodge the bombs!", 330, 30, RAYWHITE);
-        if (fmodf(time, 1.0f) < 0.6f) DrawCentered("Press A to start", 430, 40, (Color){255, 230, 120, 255});
-        DrawCentered("Move: d-pad or stick     Run: hold B", 520, 24, (Color){190, 190, 230, 255});
+        DrawCentered("STAR CATCHER", 220, 72, GOLD);
+        DrawCentered("Catch the stars, dodge the bombs!", 330, 24, RAYWHITE);
+        if (fmodf(time, 1.0f) < 0.6f) DrawCenteredHint("Press {A} to start", 430, 32, (Color){255, 230, 120, 255});
+        DrawCenteredHint("{DPAD} move    hold {B} run", 524, 24, (Color){190, 190, 230, 255});
     } else if (screen == GAME_OVER) {
-        DrawCentered("GAME OVER", 240, 84, (Color){255, 120, 120, 255});
-        DrawCentered(TextFormat("You caught %d points", score), 350, 36, RAYWHITE);
+        DrawCentered("GAME OVER", 240, 72, (Color){255, 120, 120, 255});
+        DrawCentered(TextFormat("You caught %d points", score), 350, 32, RAYWHITE);
         if (score >= best && score > 0) DrawCentered("NEW BEST SCORE!", 400, 32, GOLD);
-        if (fmodf(time, 1.0f) < 0.6f) DrawCentered("Press A to play again", 470, 36, (Color){255, 230, 120, 255});
+        if (fmodf(time, 1.0f) < 0.6f) DrawCenteredHint("Press {A} to play again", 470, 32, (Color){255, 230, 120, 255});
     }
 }
 

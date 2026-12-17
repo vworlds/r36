@@ -62,6 +62,7 @@ const R36Scene TitleScene = {"title", TitleCreate, TitleUpdate};
 const R36Scene GameScene = {"game", GameCreate, GameUpdate};
 
 std::unique_ptr<flecs::world> world;   // the game scene's world (a new one each time it starts)
+bool onTitle = false;
 
 void TitleCreate() {
     world.reset();
@@ -73,11 +74,7 @@ void TitleCreate() {
     R36Tween *tw = R36TweenTo(&t->angle, 3, 1.2f, R36_EASE_SINE_IN_OUT);
     tw->yoyo = true;
     tw->repeat = R36_LOOP;
-    R36Text *press = R36AddText(W / 2, 500, "press A to start", SMALL);
-    press->originX = 0.5f;
-    tw = R36TweenTo(&press->alpha, 0.2f, 0.6f, R36_EASE_SINE_IN_OUT);
-    tw->yoyo = true;
-    tw->repeat = R36_LOOP;
+    onTitle = true;   // "press {A} to start" is drawn by DrawHud: 2D-layer text has no button glyphs
     if (best > 0) {
         R36Text *b = R36AddText(W / 2, 580, "", SMALL);
         R36SetText(b, "best: %d", best);
@@ -213,6 +210,7 @@ R36Text *ScreenText(float x, float y, const char *text, R36TextStyle style) {
 }
 
 void GameCreate() {
+    onTitle = false;
     R36MainCamera()->background = SKY;
     sparks = R36AddEmitter(0, 0, {.width = 6, .height = 6, .speedMin = 80, .speedMax = 240, .lifespan = 0.5f,
                                   .gravityY = 400, .tints = {{255, 230, 90, 255}, {255, 255, 255, 255}}});
@@ -261,6 +259,15 @@ void GameUpdate(float dt) {
     }
 }
 
+// On top of everything: the title's button hint, blinking.
+void DrawHud() {
+    if (!onTitle || fmodf((float)GetTime(), 1.2f) > 0.8f) return;
+    const char *hint = "press {A} to start";
+    float w = (float)R36MeasureHint(hint, 32), x = (R36_SCREEN_WIDTH - w) / 2;
+    DrawRectangleRounded({x - 24, 486, w + 48, 64}, 0.5f, 8, Fade({20, 30, 60, 255}, 0.7f));
+    R36DrawHint(hint, x, 502, 32, WHITE);
+}
+
 // ------------------------------------------------------------------------------------------------ setup
 void Init() {
     R36LoadSheet("hero", "assets/hero.png", 32, 44);
@@ -280,6 +287,6 @@ void Init() {
 }  // namespace
 
 int main() {
-    R36Run({.title = "Hill Hopper", .init = Init});
+    R36Run({.title = "Hill Hopper", .init = Init, .drawHud = DrawHud});
     return 0;
 }

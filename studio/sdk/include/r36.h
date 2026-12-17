@@ -97,6 +97,26 @@ const char *R36ButtonName(R36Button button); // "A", "UP", "START", ...
 Vector2 R36Stick(int stick);
 
 // ---------------------------------------------------------------------------------------------------------------
+// Text and button hints
+//
+// Every game uses the studio's font, Press Start 2P (a pixel font, sdk/fonts): DrawText and MeasureText use it,
+// at sizes rounded to a multiple of 8 (8, 16, 24, 32...) where it is sharp, so pick those sizes. It is wide: a
+// character is as wide as the size (16 px text: 16 px per letter). It has the accents of Spanish and other Latin
+// languages (á é ñ ¿ ¡ ü).
+//
+// Show buttons with their official glyphs, the same in every game, never as letters or keyboard keys:
+//   R36DrawHint("{A} jump   {LEFT}{RIGHT} move   {START} pause", x, y, 16, WHITE);
+// Glyphs: {A} {B} {X} {Y} (white, with the letter in its colour, as on the console), {UP} {DOWN} {LEFT} {RIGHT}
+// {DPAD}, {L1} {R1} {L2} {R2}, {START} {SELECT}, {L3} {R3}.
+void R36DrawHint(const char *text, float x, float y, int size, Color color);   // y: the top of the text; the
+                                                                               // glyphs are taller, centred on it
+int R36MeasureHint(const char *text, int size);                                // its width in pixels
+void R36DrawButtonGlyph(R36Button button, float x, float y, int textSize);     // one glyph (x, y: its top-left)
+int R36ButtonGlyphWidth(R36Button button, int textSize);
+int R36TextSize(int size);   // the size DrawText really uses for `size` (rounded to a multiple of 8)
+int R36FitText(const char *text, int size, int maxWidth);   // the largest size up to `size` at which it fits
+
+// ---------------------------------------------------------------------------------------------------------------
 // The game's own sounds: recipes in assets/sounds.ini (a [palette] that gives them one style, then a [section] per
 // sound), made into sounds when the game starts. `r36 sound` plays, draws and checks them; docs: r36 docs sound.
 

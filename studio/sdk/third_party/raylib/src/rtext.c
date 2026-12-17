@@ -333,6 +333,29 @@ Font GetFontDefault()
     return defaultFont;
 }
 
+// R36 patch (PATCHES.md 6): the r36 library's font becomes the default font, for DrawText and MeasureText too.
+// With sizeStep > 0 (a pixel font), their sizes round to a multiple of it (ties down) and there is no extra spacing.
+static int r36TextStep = 0;
+
+void rlR36SetFontDefault(Font font, int sizeStep)
+{
+    if (defaultFont.glyphs != NULL) UnloadFontDefault();
+    defaultFont = font;
+    r36TextStep = sizeStep;
+    // Shapes draw with a white pixel of the default font's atlas (LoadFontDefault() did it for the old one, which
+    // is freed now): the middle of the 3x3 white square GenImageFontAtlas() puts in the bottom-right corner. Text
+    // and shapes then share one texture, so they batch into one draw call (a texture switch costs a draw call)
+    SetShapesTexture(font.texture, (Rectangle){ (float)font.texture.width - 2.0f, (float)font.texture.height - 2.0f, 1.0f, 1.0f });
+}
+
+// The size DrawText and MeasureText really use for a font size
+int rlR36TextSize(int fontSize)
+{
+    if (r36TextStep <= 0) return (fontSize < 10)? 10 : fontSize;
+    int size = (fontSize + r36TextStep/2 - 1)/r36TextStep*r36TextStep;
+    return (size < r36TextStep)? r36TextStep : size;
+}
+
 // Load Font from file into GPU memory (VRAM)
 Font LoadFont(const char *fileName)
 {
@@ -1218,6 +1241,7 @@ void DrawText(const char *text, int posX, int posY, int fontSize, Color color)
         int defaultFontSize = 10;   // Default Font chars height in pixel
         if (fontSize < defaultFontSize) fontSize = defaultFontSize;
         int spacing = fontSize/defaultFontSize;
+        if (r36TextStep > 0) { fontSize = rlR36TextSize(fontSize); spacing = 0; }   // R36 patch 6
 
         DrawTextEx(GetFontDefault(), text, position, (float)fontSize, (float)spacing, color);
     }
@@ -1350,6 +1374,7 @@ int MeasureText(const char *text, int fontSize)
         int defaultFontSize = 10;   // Default Font glyphs height in pixel
         if (fontSize < defaultFontSize) fontSize = defaultFontSize;
         int spacing = fontSize/defaultFontSize;
+        if (r36TextStep > 0) { fontSize = rlR36TextSize(fontSize); spacing = 0; }   // R36 patch 6
 
         textSize = MeasureTextEx(GetFontDefault(), text, (float)fontSize, (float)spacing);
     }

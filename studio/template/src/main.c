@@ -30,8 +30,8 @@ static void Draw(void) {
     DrawCircleV((Vector2){blob.x + 20, blob.y - 12}, 10, WHITE);
     DrawCircleV((Vector2){blob.x - 18, blob.y - 10}, 5, BLACK);
     DrawCircleV((Vector2){blob.x + 22, blob.y - 10}, 5, BLACK);
-    DrawText("@TITLE@", 30, 30, 40, RAYWHITE);
-    DrawText("Move with the d-pad, press A for a new colour", 30, 80, 24, LIGHTGRAY);
+    DrawText("@TITLE@", 30, 30, R36FitText("@TITLE@", 40, 960), RAYWHITE);
+    R36DrawHint("{DPAD} move   {A} new colour", 30, 88, 16, LIGHTGRAY);   // buttons as glyphs, never letters
 }
 
 int main(void) {

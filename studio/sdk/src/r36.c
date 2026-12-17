@@ -587,16 +587,16 @@ static void DrawHud(Rectangle screen) {
     if (comboStart >= 0) {
         float t = (float)fmin((GetTime() - comboStart) / 1.0, 1.0);
         DrawRectangle(312, 20, 400, 56, Fade(BLACK, 0.75f));
-        DrawText("Back to the menu...", 332, 28, 20, RAYWHITE);
+        DrawText("Back to the menu...", 332, 30, 16, RAYWHITE);
         DrawRectangle(332, 56, (int)(360 * t), 10, GOLD);
     }
     if (GetTime() < volumeShownUntil) {
         bool muted = strcmp(volumeText, "muted") == 0;
         int level = muted ? 0 : atoi(volumeText);
         DrawRectangleRounded((Rectangle){312, 680, 400, 56}, 0.4f, 8, Fade(BLACK, 0.75f));
-        DrawText(muted ? "Sound off" : "Volume", 332, 696, 24, RAYWHITE);
-        DrawRectangle(460, 700, 230, 16, Fade(RAYWHITE, 0.25f));
-        DrawRectangle(460, 700, (int)(230 * level / 100.0f), 16, GOLD);
+        DrawText(muted ? "Sound off" : "Volume", 332, 700, 16, RAYWHITE);
+        DrawRectangle(492, 700, 198, 16, Fade(RAYWHITE, 0.25f));
+        DrawRectangle(492, 700, (int)(198 * level / 100.0f), 16, GOLD);
     }
     if (showFps) DrawFPS(8, 8);
     if (scaled) {
@@ -863,6 +863,7 @@ int R36Run(R36Game game) {
 #endif
 
     InitWindow(winW, winH, title);
+    R36TextInit();
 #if !defined(R36_TARGET_CONSOLE) && !defined(R36_TARGET_WEB)
     SetTargetFPS(60);
     if (skin) RestoreWindowPlace();

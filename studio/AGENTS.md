@@ -16,8 +16,9 @@ and OpenCode both work.
 | `sdk/include/r36_2d.h` | The 2D layer's API (Phaser-like), included by `r36.h`; its guide is `docs/2d.md` |
 | `sdk/include/r36_ecs.hpp` | Flecs modules `r36::sim` (physics, contacts, events, pad) and `r36::drawing` (Sprite/Label/CameraTarget on the 2D layer), `src/ecs.cpp`; guide `docs/ecs.md`. It follows the Flecs guide in `docs/flecs/` (keep both in step) |
 | `sdk/include/r36_box2d.hpp` | Module `r36::box2d`: Box2D bodies (vphysics) in pixels from `RigidBody` + `Collider`, contacts into `r36::Contacts`, Tiled layers as chains plus per-tile collision shapes; `src/box2d.cpp`; guide `docs/box2d.md` |
-| `sdk/src/` | `r36.c` (loop, canvas, input, debug hooks, saves, stats), `skin.c` (console drawing + touch), `batch.c` (instanced 3D), `sfx.c` (built-in sounds), `synth.c` (the sound-recipe synthesizer, plain C) and `sounds.c` (a game's `assets/sounds.ini`, `R36PlaySound`), `vibrate.c`, `world2d.c` (2D layer: objects, physics, tweens, camera, renderer), `tilemap.c` (Tiled JSON maps) |
+| `sdk/src/` | `r36.c` (loop, canvas, input, debug hooks, saves, stats), `skin.c` (console drawing + touch), `batch.c` (instanced 3D), `sfx.c` (built-in sounds), `synth.c` (the sound-recipe synthesizer, plain C) and `sounds.c` (a game's `assets/sounds.ini`, `R36PlaySound`), `text.c` (the studio font and button glyphs, `R36DrawHint`), `vibrate.c`, `world2d.c` (2D layer: objects, physics, tweens, camera, renderer), `tilemap.c` (Tiled JSON maps) |
 | `sdk/sounds/`, `sdk/tools/r36sfx.c` | Sound palettes (`arcade.ini`, the starter pack `r36 sound new` copies) and the laptop side of `r36 sound` (checks, WAVs, pictures; built by the CLI in Docker into `~/.cache/r36/bin`). Guide: `docs/sound.md` |
+| `sdk/fonts/` | The studio's font, Press Start 2P (SIL OFL 1.1, `OFL.txt`), embedded in every game by `r36.cmake` and made raylib's default (patch 6), so `DrawText` uses it everywhere |
 | `sdk/tests/` | The SDK's own tests (`r36 test sdk/tests`), built like a game's: `worlds_test.cpp` (many Flecs worlds in one program, as in games' tests), `sound_test.cpp`, `tiled_test.cpp` (turned Tiled objects). Add a test here with every SDK fix |
 | `sdk/cmake/` | `r36.cmake` (`r36_game()`), `raylib.cmake` (per-target flags), `toolchain-r36.cmake` |
 | `sdk/third_party/raylib/` | raylib 6.2 `src/`, vendored and patched: see its `PATCHES.md` |
@@ -77,6 +78,7 @@ the playable result is in `build/<target>/dist`.
 - Performance on the Mali GPU: few draw calls (instancing), indexed meshes, render 3D at 640x480 and upscale,
   no per-frame GPU buffer creation. Check the console's fps after changes to drawing code.
 - raylib changes go in `sdk/third_party/raylib/PATCHES.md`.
-- Kid-facing text (launcher, template, error messages) is short, friendly and free of jargon.
+- Kid-facing text (launcher, template, error messages) is short, friendly and free of jargon. Text sizes are
+  multiples of 8 (the pixel font); buttons are shown with `R36DrawHint` glyphs, never as letters or keys.
 - Keep the docs true: when the CLI, the API or the console layout changes, update `docs/`, `template/AGENTS.md`
   and `r36 help` in the same change. Agents in other folders learn the stack only from `r36 docs`.

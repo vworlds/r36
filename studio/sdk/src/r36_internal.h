@@ -30,6 +30,7 @@ int R36InternalTraceLevel(void);   // raylib's log level as r36 set it
 // world2d.c: the 2D layer, run by R36Run every frame (after the game's update; drawn before the game's draw)
 void R36World2DBeginFrame(void);   // starts a pending scene
 long R36InternalWorldGeneration(void);   // changes when a scene start removed every object
+int R36InternalObjectCount(void);        // the 2D layer's live objects
 void R36World2DUpdate(float dt);
 void R36World2DDraw(void);
 bool R36World2DActive(void);
@@ -46,6 +47,11 @@ void R36SkinFrame(void);
 // sfx.c
 void R36SfxInit(void);
 void R36SfxClose(void);
+
+// text.c, and raylib patch 6 (rtext.c)
+void R36TextInit(void);
+void rlR36SetFontDefault(Font font, int sizeStep);
+int rlR36TextSize(int fontSize);
 
 // sounds.c
 void R36SoundsInit(void);

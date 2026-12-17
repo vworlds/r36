@@ -29,6 +29,18 @@ struct TextHandle {
 
 bool Live(long generation) { return generation == R36InternalWorldGeneration(); }
 
+// Objects made this frame. CreateSprites/CreateLabels make the object at once but set its handle with a command;
+// if the entity was destroyed by a command queued earlier in the frame, that set is dropped and nothing would ever
+// destroy the object. Next frame (everything merged) an object whose entity does not hold it is destroyed.
+struct NewObject {
+    const ecs_world_t *world;
+    flecs::entity_t entity;
+    void *object;
+    long generation;
+    bool text;
+};
+std::vector<NewObject> newObjects;
+
 flecs::world_t *drawWorld;           // the world that draws (r36 ecs asks it)
 R36Sprite *following;                // the sprite the camera follows (CameraTarget)
 
@@ -444,6 +456,7 @@ drawing::drawing(flecs::world &world) {
     drawWorld = world.c_ptr();
     R36InternalSetQueryHook(Answer);
     ecs_atfini(world, [](ecs_world_t *w, void *) {   // after every entity is gone
+        std::erase_if(newObjects, [w](const NewObject &n) { return n.world == w; });
         if (drawWorld == w) {
             drawWorld = nullptr;
             following = nullptr;
@@ -470,17 +483,39 @@ drawing::drawing(flecs::world &world) {
         e.remove<TextHandle>();
     });
 
+    // First thing each frame: last frame's new objects whose entity never got them (destroyed meanwhile) go.
+    world.system("DropOrphanObjects").kind(flecs::OnLoad).run([](flecs::iter &it) {
+        const flecs::world w = it.world().get_world();
+        std::vector<NewObject> others;   // another world's (tests can have several)
+        for (const NewObject &n : newObjects) {
+            if (n.world != w.c_ptr()) { others.push_back(n); continue; }
+            if (!Live(n.generation)) continue;   // a scene start removed it already
+            bool held = false;
+            if (w.is_alive(n.entity)) {
+                const flecs::entity e(w, n.entity);
+                if (n.text) held = e.has<TextHandle>() && e.get<TextHandle>().object == n.object;
+                else held = e.has<SpriteHandle>() && e.get<SpriteHandle>().object == n.object;
+            }
+            if (!held) R36Destroy(n.object);
+        }
+        newObjects.swap(others);
+    });
+
     // OnStore: new specs get their objects (.write: merged before the syncs below see them), then every object
     // takes its entity's state.
     world.system<const Position, const Sprite>("CreateSprites").kind(flecs::OnStore)
         .without<SpriteHandle>().write<SpriteHandle>()
         .each([](flecs::entity e, const Position &p, const Sprite &s) {
-            e.set(SpriteHandle{R36AddSprite(p.x, p.y, s.sheet), R36InternalWorldGeneration(), s.sheet});
+            R36Sprite *o = R36AddSprite(p.x, p.y, s.sheet);
+            newObjects.push_back({e.world().get_world().c_ptr(), e.id(), o, R36InternalWorldGeneration(), false});
+            e.set(SpriteHandle{o, R36InternalWorldGeneration(), s.sheet});
         });
     world.system<const Position, const Label>("CreateLabels").kind(flecs::OnStore)
         .without<TextHandle>().write<TextHandle>()
         .each([](flecs::entity e, const Position &p, const Label &l) {
-            e.set(TextHandle{R36AddText(p.x, p.y, l.text.c_str(), l.style), R36InternalWorldGeneration()});
+            R36Text *o = R36AddText(p.x, p.y, l.text.c_str(), l.style);
+            newObjects.push_back({e.world().get_world().c_ptr(), e.id(), o, R36InternalWorldGeneration(), true});
+            e.set(TextHandle{o, R36InternalWorldGeneration()});
         });
     world.system<const Position, const Sprite, SpriteHandle>("SyncSprites").kind(flecs::OnStore)
         .each([](const Position &p, const Sprite &s, SpriteHandle &h) {

@@ -177,16 +177,17 @@ static void DrawBackground(void) {
 
 static void Draw(void) {
     DrawBackground();
-    DrawText("My Games", 40, 30, 52, RAYWHITE);
+    DrawText("My Games", 40, 32, 48, RAYWHITE);
     if (address[0]) {
         const char *a = TextFormat("%s", address);
-        DrawText(a, R36_SCREEN_WIDTH - MeasureText(a, 20) - 24, 46, 20, Fade(RAYWHITE, 0.45f));
+        DrawText(a, R36_SCREEN_WIDTH - MeasureText(a, 16) - 24, 48, 16, Fade(RAYWHITE, 0.45f));
     }
 
     if (gameCount == 0) {
         DrawCentered("No games yet!", 512, 300, 48, GOLD);
-        DrawCentered("Make one with your coding buddy and send it here:", 512, 380, 26, RAYWHITE);
-        DrawCentered("r36 push", 512, 425, 32, (Color){150, 220, 255, 255});
+        DrawCentered("Make one with your coding buddy", 512, 380, 24, RAYWHITE);
+        DrawCentered("and send it here with:", 512, 416, 24, RAYWHITE);
+        DrawCentered("r36 push", 512, 470, 32, (Color){150, 220, 255, 255});
     } else {
         float cy = 290;
         for (int i = 0; i < gameCount; i++) {
@@ -203,32 +204,35 @@ static void Draw(void) {
         DrawRectangleRoundedLinesEx(sel, 0.18f, 12, 5, Fade(GOLD, 0.6f + 0.4f * pulse));
 
         const GameInfo *g = &games[selected];
-        DrawCentered(g->title, 512, 450, 46, RAYWHITE);
-        if (g->author[0]) DrawCentered(TextFormat("by %s", g->author), 512, 505, 24, (Color){190, 190, 230, 255});
-        DrawWrapped(g->description, 512, 548, 820, 24, Fade(RAYWHITE, 0.85f));
+        DrawCentered(g->title, 512, 452, R36FitText(g->title, 40, 960), RAYWHITE);
+        if (g->author[0]) {
+            const char *by = TextFormat("by %s", g->author);
+            DrawCentered(by, 512, 508, R36FitText(by, 16, 960), (Color){190, 190, 230, 255});
+        }
+        DrawWrapped(g->description, 512, 550, 880, 16, Fade(RAYWHITE, 0.85f));
     }
 
     // Help bar
     DrawRectangle(0, R36_SCREEN_HEIGHT - 64, R36_SCREEN_WIDTH, 64, Fade(BLACK, 0.35f));
     if (gameCount > 0) {
-        DrawCircle(56, R36_SCREEN_HEIGHT - 32, 18, GOLD);
-        DrawCentered("A", 56, R36_SCREEN_HEIGHT - 43, 22, BLACK);
-        DrawText("Play", 84, R36_SCREEN_HEIGHT - 43, 24, RAYWHITE);
-        DrawText("< >  Choose", 190, R36_SCREEN_HEIGHT - 43, 24, RAYWHITE);
-        DrawText(TextFormat("%d / %d", selected + 1, gameCount), 380, R36_SCREEN_HEIGHT - 43, 24, Fade(RAYWHITE, 0.5f));
+        const char *play = "{A} Play  {LEFT}{RIGHT} Choose";
+        R36DrawHint(play, 28, R36_SCREEN_HEIGHT - 40, 16, RAYWHITE);
+        DrawText(TextFormat("%d/%d", selected + 1, gameCount), 44 + R36MeasureHint(play, 16), R36_SCREEN_HEIGHT - 40, 16,
+                 Fade(RAYWHITE, 0.5f));
     }
-    const char *hint = "In a game, hold START + SELECT to come back";
-    DrawText(hint, R36_SCREEN_WIDTH - MeasureText(hint, 20) - 24, R36_SCREEN_HEIGHT - 41, 20, Fade(RAYWHITE, 0.6f));
+    const char *hint = "Hold {START}+{SELECT}: back here";
+    R36DrawHint(hint, R36_SCREEN_WIDTH - R36MeasureHint(hint, 16) - 28, R36_SCREEN_HEIGHT - 40, 16, Fade(RAYWHITE, 0.7f));
 
     if (bannerTime > 0) {
         float a = fminf(1, bannerTime);
         float y = R36_SCREEN_HEIGHT - 140;
         DrawRectangleRounded((Rectangle){60, y, R36_SCREEN_WIDTH - 120, 60}, 0.4f, 8, Fade((Color){190, 50, 60, 255}, 0.92f * a));
-        DrawCentered(banner, 512, y + 18, 24, Fade(WHITE, a));
+        DrawCentered(banner, 512, y + 22, R36FitText(banner, 16, R36_SCREEN_WIDTH - 160), Fade(WHITE, a));
     }
     if (launching >= 0) {
         DrawRectangle(0, 0, R36_SCREEN_WIDTH, R36_SCREEN_HEIGHT, Fade(BLACK, 0.6f));
-        DrawCentered(TextFormat("Starting %s...", games[selected].title), 512, 360, 40, GOLD);
+        const char *starting = TextFormat("Starting %s...", games[selected].title);
+        DrawCentered(starting, 512, 360, R36FitText(starting, 32, 960), GOLD);
     }
 }
 

@@ -43,6 +43,12 @@ keep it well organised (small parts, one job each, tuning values in one place).
   - Buttons: `R36ButtonPressed(R36_A)`, `R36ButtonDown(R36_LEFT)`, `R36Stick(0)` (the left stick also follows
     the d-pad). Buttons: UP DOWN LEFT RIGHT A B X Y L1 R1 L2 R2 SELECT START L3 R3. START+SELECT held for one
     second is reserved: it goes back to the console's menu.
+  - Text: every game uses the studio's pixel font (Press Start 2P) through `DrawText`. Use sizes that are multiples
+    of 8 (16 for most text, 24 for headings, 32-48 for titles): it is wide (16 px text is 16 px per letter), about
+    1.5x the size of raylib's old font, so a size that looked right before is a step smaller now (24 -> 16). Check
+    long lines fit, or use `R36FitText(text, size, maxWidth)`. Show buttons as their official glyphs, never as letters
+    or keyboard keys: `R36DrawHint("{A} jump   {LEFT}{RIGHT} move   {START} pause", x, y, 16, WHITE)`
+    (`{A} {B} {X} {Y} {UP} {DOWN} {LEFT} {RIGHT} {DPAD} {L1} {R1} {L2} {R2} {START} {SELECT}`).
   - Sound effects without files: the game's own pack in one style, `R36PlaySound("jump")`, from recipes in
     `assets/sounds.ini` (`r36 sound new` starts one). Find each sound with the kid by ear: offer three options per sound
     on the sound board (`r36 sound board`), change what they ask, adopt the one they pick (`r36 docs sound`). For a quick prototype,

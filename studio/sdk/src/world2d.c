@@ -1030,7 +1030,8 @@ static void StepTimers(float h) {
 
 // ------------------------------------------------------------------------------------------------ text
 
-static float TextSpacing(const Font *f, float size) { return f->texture.id == GetFontDefault().texture.id ? size / 10 : 0; }
+// The default font is the studio's pixel font (text.c): no extra spacing (raylib's own font had size/10).
+static float TextSpacing(const Font *f, float size) { (void)f; (void)size; return 0; }
 
 // The font that has this character (the style's font, its fallback chain, or the style's font's '?').
 static const Font *FontFor(const FontEntry *e, int cp, Font *def) {
@@ -1081,7 +1082,8 @@ static void RenderText(TextImpl *t) {
     const R36TextStyle *st = &t->style;
     const FontEntry *fe = FindFont(st->font);
     Font base = fe ? fe->font : GetFontDefault();
-    float size = st->size, gap = st->lineSpacing, o = st->outlineWidth;
+    float size = fe ? st->size : (float)R36TextSize((int)st->size);   // the pixel font: sharp sizes
+    float gap = st->lineSpacing, o = st->outlineWidth;
     TextLine lines[32];
     int n = SplitLines(t, fe, &base, size, lines, 32);
     float w = 0;
@@ -1827,6 +1829,12 @@ void R36World2DDraw(void) {
     float fade = fadeDir > 0 ? 1 - fadeLeft / fadeTime : fadeDir < 0 ? fadeLeft / fadeTime : fadedOut ? 1 : 0;
     if (fade > 0) DrawRectangle(0, 0, (int)ViewW(), (int)ViewH(), Fade(fadeColor, fminf(fade, 1)));
     statScreens = viewArea > 0 ? drawnArea / viewArea : 0;
+}
+
+int R36InternalObjectCount(void) {   // live objects (tests: nothing leaks)
+    int n = 0;
+    for (int i = 0; i < objCount; i++) n += !HEADER(objs[i])->destroyed;
+    return n;
 }
 
 void R36World2DStats(float *screens, int *objects) {

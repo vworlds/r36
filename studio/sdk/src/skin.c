@@ -75,10 +75,10 @@ Rectangle R36SkinScreenRect(void) {
 }
 
 static void Text(const char *text, Vector2 center, float size, Color color) {
-    // raylib's default font is 10 px: whole multiples stay crisp (other sizes blur, and its X looks like an H)
-    int fs = (int)fmaxf(10, floorf(size / 10.0f) * 10.0f);
-    Vector2 m = MeasureTextEx(GetFontDefault(), text, (float)fs, fs / 10.0f);
-    DrawTextEx(GetFontDefault(), text, (Vector2){center.x - m.x / 2, center.y - m.y / 2}, (float)fs, fs / 10.0f, color);
+    // the studio's pixel font: crisp at multiples of 8, no extra spacing
+    int fs = (int)fmaxf(8, floorf(size / 8.0f) * 8.0f);   // rounded down: the labels must fit the skin
+    Vector2 m = MeasureTextEx(GetFontDefault(), text, (float)fs, 0);
+    DrawTextEx(GetFontDefault(), text, (Vector2){center.x - m.x / 2, center.y - m.y / 2}, (float)fs, 0, color);
 }
 
 // The face-button letters, drawn as thick strokes (the default pixel font's X looks like an H at this size).
@@ -251,16 +251,24 @@ void R36SkinDraw(void) {
 }
 
 void R36SkinDrawHelp(void) {
+    static const char *lines[] = {
+        "Arrows: d-pad  Z: A  X: B  A: X  S: Y",
+        "Q W: L1 R1  1 2: L2 R2  Enter: START",
+        "Backspace: SELECT  I J K L: right stick",
 #if defined(R36_TARGET_WEB)
-    const char *line2 = "Enter: START   Backspace: SELECT   I J K L: right stick   (or tap the buttons)";
+        "or tap the buttons",
 #else
-    const char *line2 = "Enter: START   Backspace: SELECT   I J K L: right stick   F12: screenshot";
+        "F12: screenshot",
 #endif
-    const char *line1 = "Arrows: d-pad   Z: A   X: B   A: X   S: Y   Q / W: L1 / R1   1 / 2: L2 / R2";
-    float fs = GetScreenWidth() >= 1300 ? 20 : 10;
-    float y = fminf(GetScreenHeight() - 2 * fs - 12, body.y + body.height + 10);
-    Text(line1, (Vector2){GetScreenWidth() / 2.0f, y + fs / 2}, fs, HELP);
-    Text(line2, (Vector2){GetScreenWidth() / 2.0f, y + fs * 1.9f}, fs, HELP);
+    };
+    const int count = (int)(sizeof lines / sizeof lines[0]);
+    int fs = GetScreenWidth() >= 1300 ? 16 : 8;
+    float lineH = fs * 1.5f, top = body.y + body.height + fs * 0.75f;
+    if (top + count * lineH > GetScreenHeight()) top = GetScreenHeight() - count * lineH;   // keep all lines visible
+    for (int i = 0; i < count; i++) {
+        int size = R36FitText(lines[i], fs, GetScreenWidth() - 16);
+        Text(lines[i], (Vector2){GetScreenWidth() / 2.0f, top + lineH * (i + 0.5f)}, (float)size, HELP);
+    }
 }
 
 void R36SkinTouch(Vector2 p, bool *buttons, Vector2 *sticks) {

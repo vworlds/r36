@@ -24,6 +24,13 @@ Upstream: https://github.com/raysan5/raylib tag 6.2 (commit in VERSION). Only `s
    piece's render texture is still bound. raylib's `rlReadTexturePixels()` creates and deletes a framebuffer for
    every read on GLES (the console), and `rlReadScreenPixels()` forces alpha to 255.
 
+6. `src/rtext.c`, `rlR36SetFontDefault()` and `rlR36TextSize()` (new): the r36 library replaces the default font
+   with the studio's pixel font (sdk/fonts, loaded by `src/text.c`), so `DrawText` and `MeasureText` in every
+   game use it. With a size step (8), their sizes round to a multiple of it (ties down, at least the step) and the
+   default font's extra spacing (size/10) is dropped. raylib unloads the replaced font as before. Shapes draw with
+   the white pixel in the new atlas's bottom-right corner (raylib used the old font's), so shapes and text still
+   share one texture and batch together; the old atlas is freed, and sampling it drew every shape dark.
+
 Build-time options (not patches), set by `sdk/cmake/raylib.cmake` for the R36:
 - `EGL_NO_GETPLATFORMDISPLAY_AVAILABLE`: the Mali r13p0 driver has no `eglGetPlatformDisplay`.
 - `SUPPORT_DRM_CACHE`: asynchronous page flips. The default path calls drmModeSetCrtc every frame and halves fps.

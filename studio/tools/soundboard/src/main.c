@@ -254,32 +254,34 @@ static void MakeWave(int sound) {
 static void Draw(void) {
     ClearBackground(COL_BG);
     double now = GetTime();
-    DrawText("Sound Board", 30, 22, 44, RAYWHITE);
+    DrawText("Sound Board", 30, 28, 32, RAYWHITE);
     if (bank) {
-        DrawText(TextFormat("%s  -  %s", SynthPaletteName(bank)[0] ? SynthPaletteName(bank) : "no palette name", GetFileName(file)),
-                 34, 72, 20, COL_DIM);
+        const char *sub = TextFormat("%s - %s", SynthPaletteName(bank)[0] ? SynthPaletteName(bank) : "no palette", GetFileName(file));
+        DrawText(sub, 32, 74, R36FitText(sub, 16, 960), COL_DIM);
     }
     if (error[0]) {
         DrawRectangle(0, 100, R36_SCREEN_WIDTH, 34, (Color){120, 30, 40, 255});
-        DrawText(TextFormat("File error: %s", error), 30, 107, 20, RAYWHITE);
+        const char *e = TextFormat("File error: %s", error);
+        DrawText(e, 20, 109, R36FitText(e, 16, 990), RAYWHITE);
     }
     if (!bank || rowCount == 0) {
-        DrawText(bank ? "The file has no sounds." : "No sounds loaded.", 30, 160, 28, RAYWHITE);
+        DrawText(bank ? "The file has no sounds." : "No sounds loaded.", 30, 160, 16, RAYWHITE);
         return;
     }
 
     // the list: one row per sound, its options as numbered chips
-    int top = 146, rowH = 50;
+    int top = 140, rowH = 42;
     for (int i = 0; i < 11 && scroll + i < rowCount; i++) {
         int r = scroll + i, y = top + i * rowH;
         Row *row = &rows[r];
         bool sel = r == selected;
         DrawRectangleRounded((Rectangle){24, (float)y, 500, rowH - 8.0f}, 0.25f, 6, sel ? COL_PANEL : (Color){28, 30, 42, 255});
         if (sel) DrawRectangleRoundedLinesEx((Rectangle){24, (float)y, 500, rowH - 8.0f}, 0.25f, 6, 2, COL_ACCENT);
-        DrawText(row->name, 40, y + 10, 24, sel ? RAYWHITE : COL_DIM);
+        int chipsLeft = 500 - row->count * 44;
+        DrawText(row->name, 40, y + 9, R36FitText(row->name, 16, chipsLeft - 52), sel ? RAYWHITE : COL_DIM);
         for (int k = 0; k < row->count; k++) {
             int cx = 500 - (row->count - k) * 44;
-            Rectangle chip = {(float)cx, y + 5.0f, 38, rowH - 18.0f};
+            Rectangle chip = {(float)cx, y + 5.0f, 38, rowH - 18.0f};   // 24 high
             bool isPlaying = playing == row->option[k] && now - playStart < playLength;
             Color fill = k == row->chosen ? (sel ? COL_ACCENT : (Color){70, 120, 115, 255}) : (Color){50, 54, 72, 255};
             if (isPlaying) fill = RAYWHITE;
@@ -288,11 +290,11 @@ static void Draw(void) {
             const char *label = row->count == 1 ? "-" : TextFormat("%d", k + 1);
             const char *dot = strrchr(SynthName(bank, row->option[k]), '.');
             if (row->count > 1 && dot) label = dot + 1;
-            DrawText(label, cx + 19 - MeasureText(label, 22) / 2, y + 10, 22, k == row->chosen || isPlaying ? COL_BG : RAYWHITE);
+            DrawText(label, cx + 19 - MeasureText(label, 16) / 2, y + 9, 16, k == row->chosen || isPlaying ? COL_BG : RAYWHITE);
         }
     }
-    if (scroll > 0) DrawText("^", 270, top - 22, 20, COL_DIM);
-    if (scroll + 11 < rowCount) DrawText("v", 270, top + 11 * rowH - 4, 20, COL_DIM);
+    if (scroll > 0) R36DrawButtonGlyph(R36_UP, 262, top - 28, 8);
+    if (scroll + 11 < rowCount) R36DrawButtonGlyph(R36_DOWN, 262, top + 11 * rowH - 6, 8);
 
     // the chosen option: name, about, length, the waveform
     Row *row = &rows[selected];
@@ -300,13 +302,15 @@ static void Draw(void) {
     if (waveSound != sound) MakeWave(sound);
     int px = 548, py = 146, pw = 452;
     DrawRectangleRounded((Rectangle){(float)px, (float)py, (float)pw, 492}, 0.04f, 6, COL_PANEL);
-    DrawText(SynthName(bank, sound), px + 16, py + 16, 32, RAYWHITE);
-    if (row->count > 1) DrawText(TextFormat("option %d of %d", row->chosen + 1, row->count), px + 16, py + 56, 20, COL_DIM);
-    if (row->picked >= 0)
-        DrawText(TextFormat("picked: %s", SynthName(bank, row->option[row->picked])), px + 220, py + 56, 20, COL_PICK);
+    DrawText(SynthName(bank, sound), px + 16, py + 18, R36FitText(SynthName(bank, sound), 24, pw - 32), RAYWHITE);
+    if (row->count > 1) DrawText(TextFormat("option %d of %d", row->chosen + 1, row->count), px + 16, py + 56, 16, COL_DIM);
+    if (row->picked >= 0) {
+        const char *picked = TextFormat("picked: %s", SynthName(bank, row->option[row->picked]));
+        DrawText(picked, px + 16, py + 80, R36FitText(picked, 16, pw - 32), COL_PICK);
+    }
     const char *about = SynthAbout(bank, sound);
-    Wrapped(about[0] ? about : "(no about)", px + 16, py + 90, pw - 32, 22, about[0] ? RAYWHITE : COL_DIM, 4);
-    DrawText(TextFormat("%.2f s   peak %.2f", waveSeconds, wavePeak), px + 16, py + 214, 20, COL_DIM);
+    Wrapped(about[0] ? about : "(no about)", px + 16, py + 110, pw - 32, 16, about[0] ? RAYWHITE : COL_DIM, 5);
+    DrawText(TextFormat("%.2f s   peak %.2f", waveSeconds, wavePeak), px + 16, py + 226, 16, COL_DIM);
     int wy = py + 250, wh = 210, mid = wy + wh / 2;
     DrawRectangle(px + 6, wy, WAVE_W, wh, (Color){18, 20, 28, 255});
     DrawLine(px + 6, mid, px + 6 + WAVE_W, mid, (Color){60, 64, 80, 255});
@@ -320,11 +324,12 @@ static void Draw(void) {
     // controls
     int fy = R36_SCREEN_HEIGHT - 58;
     DrawRectangle(0, fy - 10, R36_SCREEN_WIDTH, 68, (Color){16, 17, 24, 255});
-    DrawText("A  play     < >  option     X  play all options     Y  pick     ^ v  sound", 30, fy + 8, 22, RAYWHITE);
+    const char *hint = "{UP}{DOWN} sound  {LEFT}{RIGHT} option  {A} play  {X} play all  {Y} pick";
+    R36DrawHint(hint, (R36_SCREEN_WIDTH - R36MeasureHint(hint, 16)) / 2.0f, fy + 12, 16, RAYWHITE);
     if (now < toastUntil) {
-        int w = MeasureText(toast, 24) + 40;
-        DrawRectangleRounded((Rectangle){(float)(R36_SCREEN_WIDTH - w) / 2, 100, (float)w, 40}, 0.5f, 6, COL_PICK);
-        DrawText(toast, (R36_SCREEN_WIDTH - w) / 2 + 20, 108, 24, COL_BG);
+        int w = MeasureText(toast, 16) + 40;
+        DrawRectangleRounded((Rectangle){(float)(R36_SCREEN_WIDTH - w) / 2, 100, (float)w, 36}, 0.5f, 6, COL_PICK);
+        DrawText(toast, (R36_SCREEN_WIDTH - w) / 2 + 20, 110, 16, COL_BG);
     }
 }
 
