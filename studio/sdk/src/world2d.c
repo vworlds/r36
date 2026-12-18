@@ -1388,6 +1388,7 @@ static void PaintPiece(R36Object *o, LayerCache *c, int tx, int ty) {
     unsigned char *px = rlR36ReadPixelsRGBA(LAYER_TILE, LAYER_TILE);
     EndTextureMode();
     Color bg = cam.background;
+    t->bg = bg;
     bool any = false;
     for (int cy = 0; cy < CELLS_PER_TILE; cy++)
         for (int cx = 0; cx < CELLS_PER_TILE; cx++) {
@@ -1738,7 +1739,11 @@ static void DrawCached(const R36Object *o, const LayerCache *c, float z, bool so
             for (int cy = 0; cy < CELLS_PER_TILE; cy++)
                 for (int cx = 0; cx < CELLS_PER_TILE; cx++) {
                     int kind = t->cell[cy * CELLS_PER_TILE + cx];
-                    if (kind == 0 || (kind == 3 && backmost)) continue;
+                    if (kind == 0) continue;
+                    // plain background cells need no drawing on the backmost layer, while the clear colour is still theirs
+                    if (kind == 3 && backmost && t->bg.r == cam.background.r && t->bg.g == cam.background.g &&
+                        t->bg.b == cam.background.b)
+                        continue;
                     if ((kind >= 2) != solid) continue;
                     float x = (o->x + tx * LAYER_TILE + cx * LAYER_CELL) * zm + off.x;
                     float y = (o->y + ty * LAYER_TILE + cy * LAYER_CELL) * zm + off.y;
