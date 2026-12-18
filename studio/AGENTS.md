@@ -45,6 +45,14 @@ the playable result is in `build/<target>/dist`.
 - After changing the SDK, run `tools/r36 test sdk/tests`, and build `games/stars` for all three targets and check
   for warnings:
   `for t in desktop r36 web; do tools/r36 build $t games/stars; done`.
+- `tools/r36 test --asan sdk/tests` (also for a game's tests) builds the r36 libraries and the tests with
+  AddressSanitizer and UBSan (`R36_SANITIZE`; not raylib, Flecs, Box2D or GoogleTest; leak checking is off). Run it
+  after touching `sdk/src`: memory bugs that plain runs miss fail it.
+- CI (`.github/workflows/ci.yml`, on push and pull requests to main) runs, from a clean checkout: `r36 test` and
+  `r36 test --asan` of `sdk/tests` and the examples' rule tests, and builds `games/stars` (desktop, r36, web),
+  `examples/platformer` (ECS) and `examples/slime-smash` (BOX2D) for r36 and web. `R36_WERROR=1` (set in CI; works
+  with any `r36` command) makes warnings in the r36 libraries (`sdk/src`) errors. The Docker images are cached by
+  the Dockerfiles' hash. `r36` never uses `docker -t`, so it works without a terminal.
 - When several sessions work on this laptop, they share the simulator and the console: hold a lease while using them
   (`lease take sim|console --as "<session name>"`, renew, release; see ../AGENTS.md).
 - Laptop: `tools/r36 run games/stars &`, then `tools/r36 shot --sim`, `press --sim`, `logs --sim`, `stop --sim`.
