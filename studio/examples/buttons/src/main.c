@@ -14,33 +14,42 @@ static void Update(float dt) {
     }
 }
 
+// Text sizes are for the studio font (Press Start 2P: every letter is about `size` pixels wide), so lines are kept
+// short enough for the 1024-pixel canvas and read on the console's small screen.
+static void DrawCentered(const char *text, float cx, int y, int size, Color color) {
+    DrawText(text, (int)(cx - MeasureText(text, size) / 2.0f), y, size, color);
+}
+
 static void Draw(void) {
     ClearBackground((Color){24, 26, 40, 255});
-    DrawText("Press every button (hold START + SELECT to quit)", 40, 30, 28, RAYWHITE);
+    R36DrawHint("Press every button.  Hold {START}+{SELECT} to quit", 40, 36, 16, RAYWHITE);
     for (int b = 0; b < R36_BUTTON_COUNT; b++) {
         int x = 40 + (b % 4) * 240, y = 100 + (b / 4) * 90;
         bool on = R36ButtonDown((R36Button)b);
         DrawRectangleRounded((Rectangle){(float)x, (float)y, 220, 70}, 0.3f, 8, on ? GOLD : (Color){60, 64, 88, 255});
-        DrawText(R36ButtonName((R36Button)b), x + 20, y + 20, 32, on ? BLACK : RAYWHITE);
+        DrawCentered(R36ButtonName((R36Button)b), x + 110.0f, y + 23, 24, on ? BLACK : RAYWHITE);
     }
     for (int s = 0; s < 2; s++) {
         Vector2 c = {200.0f + s * 360, 560}, v = R36Stick(s);
         DrawCircleLinesV(c, 80, RAYWHITE);
         DrawCircleV(Vector2Add(c, Vector2Scale(v, 80)), 16, GOLD);
-        DrawText(TextFormat("%s stick %.2f %.2f", s ? "right" : "left", v.x, v.y), (int)c.x - 90, 660, 22, RAYWHITE);
+        DrawCentered(s ? "RIGHT STICK" : "LEFT STICK", c.x, 660, 16, RAYWHITE);
+        DrawCentered(TextFormat("%+.2f %+.2f", v.x, v.y), c.x, 688, 16, LIGHTGRAY);
     }
-    int y = 470;
+    int y = 480;
     for (int g = 0; g < 4; g++) {
         if (!IsGamepadAvailable(g)) continue;
-        DrawText(TextFormat("pad %d: %s", g, GetGamepadName(g)), 760, y, 20, LIGHTGRAY);
-        y += 26;
+        DrawText(TextFormat("PAD %d", g), 780, y, 16, RAYWHITE);
+        y += 22;
+        DrawText(TextFormat("%.14s", GetGamepadName(g)), 780, y, 16, LIGHTGRAY);   // 14 letters fit
+        y += 28;
         for (int a = 0; a < GetGamepadAxisCount(g) && a < 6; a++) {
-            DrawText(TextFormat("axis %d: %+.2f", a, GetGamepadAxisMovement(g, a)), 760, y, 20, LIGHTGRAY);
-            y += 24;
+            DrawText(TextFormat("AXIS %d %+.2f", a, GetGamepadAxisMovement(g, a)), 780, y, 16, LIGHTGRAY);
+            y += 22;
         }
-        const char *raw = "raw:";
+        const char *raw = "RAW";
         for (int r = 1; r < 18; r++) if (IsGamepadButtonDown(g, r)) raw = TextFormat("%s %d", raw, r);
-        DrawText(raw, 760, y, 20, GOLD);
+        DrawText(raw, 780, y, 16, GOLD);
         y += 30;
     }
 }
