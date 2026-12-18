@@ -363,6 +363,8 @@ SUBSYSTEM=="drm", KERNEL=="renderD[0-9]*", GROUP="render", MODE="0660"
 KERNEL=="mali*", GROUP="video", MODE="0660"
 SUBSYSTEM=="input", KERNEL=="event[0-9]*|js[0-9]*", GROUP="input", MODE="0660"
 SUBSYSTEM=="sound", GROUP="audio", MODE="0660"
+# The stick lights (WS2812 LEDs on SPI): games drive them (studio/sdk/src/lights.c).
+SUBSYSTEM=="spidev", KERNEL=="spidev1.0", GROUP="video", MODE="0660"
 EOF
 
 # Headphone routing without EmulationStation config or hardcoded event-number ordering.

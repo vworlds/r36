@@ -36,6 +36,13 @@ void R36World2DDraw(void);
 bool R36World2DActive(void);
 void R36World2DStats(float *screens, int *objects);
 
+// lights.c
+void R36InternalLightsUpdate(void);              // once a frame (R36Run)
+void R36InternalLightsUpdateAt(double seconds);  // the same at a given time (tests)
+const Color *R36InternalStickLights(void);       // the 8 colours shown now (the skin draws them)
+unsigned char R36InternalLightGamma(unsigned char value);
+void R36LightsClose(void);
+
 // vibrate.c
 bool R36InternalVibrating(void);
 long R36InternalVibrationCount(void);

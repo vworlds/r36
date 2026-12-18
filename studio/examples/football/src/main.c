@@ -219,6 +219,10 @@ static void Update(float dt) {
 
   cam = (Camera3D){.position = {ref->x, 3.0f, ref->z}, .target = {ball.x, .8f, ball.y}, .up = {0, 1, 0}, .fovy = 75,
                    .projection = CAMERA_PERSPECTIVE};
+  // The stick lights: a compass of where the ball is on the pitch (the camera looks along -z, so x is right and
+  // z is down on screen), brighter the further it is from the centre spot.
+  float off = fminf(1, sqrtf(ball.x * ball.x / (40 * 40) + ball.y * ball.y / (22 * 22)));
+  R36PointStickLights(ball, Fade(WHITE, 0.15f + 0.85f * off));
 
   if (R36ButtonPressed(R36_A)) {
     mode = (mode + 1) % 4;

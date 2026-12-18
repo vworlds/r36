@@ -341,6 +341,14 @@ static char *ReadAndRemove(const char *path) {
 static void MeasureWindowOffset(void);
 #endif
 
+// The stick lights for the status file: 8 colours as rrggbb (000000: off), so agents can see them over SSH.
+static const char *LightsText(void) {
+    static char text[R36_STICK_LIGHTS * 7 + 1];
+    const Color *c = R36InternalStickLights();
+    for (int i = 0; i < R36_STICK_LIGHTS; i++) snprintf(text + i * 7, 8, "%02x%02x%02x%s", c[i].r, c[i].g, c[i].b, i < R36_STICK_LIGHTS - 1 ? "," : "");
+    return text;
+}
+
 static void PollHooks(void) {
     char path[320];
     RunPath(path, sizeof path, "shot.request");
@@ -410,10 +418,10 @@ static void PollHooks(void) {
         FILE *f = fopen(path, "w");
         if (f) {
             fprintf(f, "title=%s\nframe=%ld\nfps=%d\ncanvas=%dx%d\npid=%d\nvibrations=%ld\nflushes=%d\ndrawcalls=%d\n"
-                       "update_ms=%.2f\ndraw_ms=%.2f\nscreens=%.2f\nobjects=%d\n",
+                       "update_ms=%.2f\ndraw_ms=%.2f\nscreens=%.2f\nobjects=%d\nlights=%s\n",
                     G.title ? G.title : "", frames, (int)(stats.fps + 0.5f), canvasW, canvasH, (int)getpid(),
                     R36InternalVibrationCount(), flushesPerFrameAll, drawCallsPerFrameAll, stats.updateMs, stats.drawMs,
-                    stats.screens, stats.objects);
+                    stats.screens, stats.objects, LightsText());
             fclose(f);
         }
     }
@@ -645,6 +653,7 @@ static void Frame(void) {
     R36World2DBeginFrame();   // a scene started last frame (or in init) is created before update runs
     if (G.update) G.update(dt);
     R36World2DUpdate(dt);
+    R36InternalLightsUpdate();
     double tDraw = GetTime();
 
     bool world = R36World2DActive();
@@ -814,6 +823,7 @@ static void Shutdown(void) {
 #endif
     if (G.close) G.close();
     R36VibrateClose();
+    R36LightsClose();
     rlDrawRenderBatchActive();
     rlSetRenderBatchActive(NULL);   // back to raylib's own batch, which CloseWindow() unloads
     rlUnloadRenderBatch(batch);

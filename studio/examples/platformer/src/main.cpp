@@ -75,6 +75,7 @@ void TitleCreate() {
     tw->yoyo = true;
     tw->repeat = R36_LOOP;
     onTitle = true;   // "press {A} to start" is drawn by DrawHud: 2D-layer text has no button glyphs
+    R36StickLightEffect(R36_LIGHTS_BREATHE, Color{80, 220, 90, 255}, 0.4f);   // the stick lights: hill green
     if (best > 0) {
         R36Text *b = R36AddText(W / 2, 580, "", SMALL);
         R36SetText(b, "best: %d", best);
@@ -159,6 +160,7 @@ struct looks {
             .each([](const r36::Events<CoinTaken> &ev) {
                 for (const CoinTaken &c : ev.items) {
                     R36PlaySfx(R36_SFX_COIN);
+                    R36FlashStickLights(GOLD, 0.1f, 1);
                     Burst(sparks, c.x, c.y, 10);
                     scoreText->scaleX = scoreText->scaleY = 1.3f;   // the score jumps a little
                     R36TweenTo(&scoreText->scaleX, 1, 0.25f, R36_EASE_BACK_OUT);
@@ -170,6 +172,7 @@ struct looks {
                 for (const Stomped &s : ev.items) {
                     R36PlaySfx(R36_SFX_JUMP);
                     R36Vibrate(0.08f);
+                    R36FlashStickLights(WHITE, 0.06f, 1);
                     Burst(dust, s.x, s.y + 12, 12);
                 }
             });
@@ -178,6 +181,8 @@ struct looks {
                 if (ev.items.empty()) return;
                 R36PlaySfx(R36_SFX_HIT);
                 R36Vibrate(0.3f);
+                R36StickLightsOff();
+                R36FlashStickLights(RED, 0.15f, 4);
                 R36CameraShake(0.3f, 12);
                 R36CameraFade(1.2f, BLACK);
                 R36After(1.4f, BackToTitle, nullptr);
@@ -187,6 +192,7 @@ struct looks {
                 for (const Won &won : ev.items) {
                     if (won.score > best) best = won.score;
                     R36PlaySfx(R36_SFX_POWERUP);
+                    R36StickLightEffect(R36_LIGHTS_RAINBOW, WHITE, 1.5f);   // a party
                     R36Text *t = R36AddText(W / 2, H / 2 - 80, "", BIG);
                     R36SetText(t, "YOU WIN!\n%d points", won.score);
                     t->originX = 0.5f;
@@ -211,6 +217,7 @@ R36Text *ScreenText(float x, float y, const char *text, R36TextStyle style) {
 
 void GameCreate() {
     onTitle = false;
+    R36SetAllStickLights(Color{20, 70, 25, 255});   // a dim green while playing; events flash over it
     R36MainCamera()->background = SKY;
     sparks = R36AddEmitter(0, 0, {.width = 6, .height = 6, .speedMin = 80, .speedMax = 240, .lifespan = 0.5f,
                                   .gravityY = 400, .tints = {{255, 230, 90, 255}, {255, 255, 255, 255}}});

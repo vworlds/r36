@@ -32,6 +32,13 @@ the code and change numbers themselves.
   - High scores: `R36SaveNumber("best", score)`, `R36LoadNumber("best", 0)`.
   - Vibration: `R36Vibrate(0.3f)` (seconds) makes the console buzz: great for hits and explosions. Keep buzzes
     short. On the laptop the drawn console shakes instead (`r36 status --sim` counts them: `vibrations=`).
+  - Stick lights: each stick has a ring of 8 RGB lights (both rings show the same). Use them for game feel:
+    `R36FlashStickLights(GOLD, 0.1f, 1)` on a coin, `R36FlashStickLights(RED, 0.15f, 2)` on a hit,
+    `R36StickLightEffect(R36_LIGHTS_SPIN | BREATHE | RAINBOW | BLINK | SOLID, color, speed)` for a mood that runs
+    by itself (title, power-up, game over), `R36SetStickLight(i, color)` for full control (a colour per player or
+    weapon, a health bar), `R36PointStickLights(direction, color)` to point at something. A darker colour (or
+    `Fade`) is a dimmer light. They turn off when the game ends. The drawn console shows them on the laptop and in
+    browsers; `r36 status` lists them (`lights=`, 8 colours as rrggbb). Details in r36.h.
   - Logs: `R36Log("score %d", score)`.
   - Canvas options in `R36Game`: `.width`/`.height` (draw at another size, scaled to the screen; other shapes get
     black bars; `R36CanvasWidth()`/`R36CanvasHeight()` give the size, not `GetScreenWidth()`), `.pixelArt = true`

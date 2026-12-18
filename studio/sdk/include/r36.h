@@ -207,6 +207,43 @@ void R36SetFog(Color color, float start, float end);
 void R36Vibrate(float seconds);
 
 // ---------------------------------------------------------------------------------------------------------------
+// Stick lights. Each stick has a ring of 8 RGB lights; both rings always show the same 8 colours. Light 0 is at
+// about 8 o'clock, then clockwise, 45 degrees apart (1: 9 o'clock... 4: 1 o'clock, 6: 4 o'clock). Each light takes
+// any colour; a darker colour is a dimmer light (Fade(RED, 0.3f): red at 30%). The ring blurs neighbours a little.
+// Change them every frame if you like (they are sent only when they change). The drawn console on the laptop and
+// in browsers shows them too. They turn off when the game ends. Ideas: flash on hits and coins, a colour per
+// player or weapon, an effect while a power-up lasts, a light pointing where the ball is.
+
+#define R36_STICK_LIGHTS 8
+void R36SetStickLight(int index, Color color);   // one light (stops an effect; its look stays as the start)
+void R36SetStickLights(const Color colors[R36_STICK_LIGHTS]);
+void R36SetAllStickLights(Color color);
+void R36StickLightsOff(void);                    // also stops an effect and a flash
+// Light the side of the rings facing `direction` (screen directions: x right, y down; {0,-1}: up), fading
+// towards the sides; the others go off. For a light pointing at the ball, the exit, the enemy, the stick.
+// A zero direction turns them off.
+void R36PointStickLights(Vector2 direction, Color color);
+
+// Effects run by themselves, every frame, until another effect, R36SetStickLight(s) or R36StickLightsOff.
+// `speed`: turns or cycles per second (0.5: one every 2 seconds). Starting the effect already running with the
+// same colour does not restart it, so calling it every frame is fine.
+typedef enum R36LightEffect {
+    R36_LIGHTS_OFF,             // (no effect: the colours set with R36SetStickLight(s))
+    R36_LIGHTS_SOLID,           // every light `color`
+    R36_LIGHTS_SPIN,            // a light going round clockwise, with a fading tail
+    R36_LIGHTS_BREATHE,         // all of them slowly brighter and dimmer
+    R36_LIGHTS_RAINBOW,         // a turning rainbow (`color` is not used)
+    R36_LIGHTS_BLINK,           // all on, all off
+} R36LightEffect;
+void R36StickLightEffect(R36LightEffect effect, Color color, float speed);
+
+// A flash on top of whatever shows: every light `color` for `seconds`, off as long, `times` times; then what was
+// there comes back. For hits, coins, explosions (0.08 to 0.2 seconds, 1 to 3 times). A new flash replaces one running.
+void R36FlashStickLights(Color color, float seconds, int times);
+
+void R36SetStickLightBrightness(float brightness);   // all of them, 0..1 (default 1)
+
+// ---------------------------------------------------------------------------------------------------------------
 // Saving numbers (high scores, unlocked levels...). Kept in save.txt next to the game (on the laptop that is
 // build/desktop/dist, so `r36 clean` forgets it), or in the browser's storage. Whole numbers only (store a
 // float as value * 1000), up to 64 names; a name is letters, digits and '_'. Each save writes the file, so save

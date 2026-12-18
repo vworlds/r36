@@ -57,6 +57,7 @@ static void ReadLastExit(void) {
             snprintf(banner, sizeof banner, "Oops! %s crashed. Your coding buddy can find out why.",
                      i >= 0 ? games[i].title : id);
             bannerTime = 1e9f;   // stays until a button is pressed
+            R36FlashStickLights(RED, 0.25f, 3);
             R36Log("%s exited with code %d", id, code);
         }
     }
@@ -75,6 +76,9 @@ static void Init(void) {
     if (systemDir && *systemDir && DirectoryExists(systemDir))
         gameCount += LoadGames(systemDir, games + gameCount, MAX_GAMES - gameCount);
     MoveLastToEnd(games, gameCount);   // Options is always the last entry
+    // The stick lights: a slow, dim rainbow (a crash below flashes red over it)
+    R36SetStickLightBrightness(0.35f);
+    R36StickLightEffect(R36_LIGHTS_RAINBOW, WHITE, 0.15f);
     ReadLastExit();
     scroll = (float)selected;
     FindAddress();
@@ -98,6 +102,8 @@ static void Launch(void) {
     fclose(f);
     R36Log("launching %s", games[selected].dir);
     R36PlaySfx(R36_SFX_COIN);
+    R36SetStickLightBrightness(1);
+    R36FlashStickLights(WHITE, 0.1f, 1);
     launching = 0.35f;   // show "Starting..." for a moment, then quit
 }
 

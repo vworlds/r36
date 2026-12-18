@@ -97,6 +97,7 @@ Read the whole original and write down (in the port's commit message or a short 
 | `localStorage` | `R36SaveNumber("best", score)` / `R36LoadNumber("best", 0)`: whole numbers, up to 64 names. Tables: `best1`..`best10`; floats: `value * 1000`; short names: letter codes in several numbers |
 | `console.log` | `R36Log("hp %d", hp)`: shows in `r36 logs` |
 | `navigator.vibrate(ms)`, gamepad haptics | `R36Vibrate(seconds)`: the console's motor (on/off), phones in browsers, a shake on the laptop |
+| gamepad light bars (DualShock/DualSense lightbar, Switch HOME LED) | `R36SetStickLight(s)`, `R36FlashStickLights`, `R36StickLightEffect`: the R36's 8 light positions around the sticks |
 
 ### 4.2 Drawing (Canvas 2D → raylib)
 

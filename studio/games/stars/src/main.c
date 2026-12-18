@@ -101,6 +101,7 @@ static void StartGame(void) {
     basketX = R36_SCREEN_WIDTH / 2.0f;
     screen = PLAYING;
     R36PlaySfx(R36_SFX_BLIP);
+    R36StickLightEffect(R36_LIGHTS_SPIN, (Color){60, 90, 255, 255}, 0.6f);   // a calm blue light going round
 }
 
 static void LoseLife(Vector2 at) {
@@ -109,6 +110,7 @@ static void LoseLife(Vector2 at) {
     shake = 0.35f;
     if (lives <= 0) {
         screen = GAME_OVER;
+        R36StickLightEffect(R36_LIGHTS_BREATHE, RED, 0.5f);
         if (score > best) {
             best = score;
             R36SaveNumber("best", best);
@@ -123,6 +125,7 @@ static void Init(void) {
     }
     best = R36LoadNumber("best", 0);
     lives = 3;
+    R36StickLightEffect(R36_LIGHTS_RAINBOW, WHITE, 0.25f);   // the title: a slow rainbow
 }
 
 static void UpdateThings(float dt) {
@@ -142,23 +145,27 @@ static void UpdateThings(float dt) {
             if (t->kind == BOMB) {
                 R36PlaySfx(R36_SFX_EXPLOSION);
                 R36Vibrate(0.35f);   // a big buzz for a bomb
+                R36FlashStickLights(ORANGE, 0.12f, 3);
                 Burst(t->pos, ORANGE, 40);
                 LoseLife(t->pos);
             } else if (t->kind == BIG_STAR) {
                 score += 5;
                 R36PlaySfx(R36_SFX_POWERUP);
                 Burst(t->pos, Rainbow(playTime), 40);
+                R36FlashStickLights(WHITE, 0.08f, 3);
             } else {
                 score += 1;
                 combo++;
                 R36PlaySfxPitch(R36_SFX_COIN, 1.0f + fminf(combo, 12) * 0.05f);
                 Burst(t->pos, GOLD, 16);
+                R36FlashStickLights(GOLD, 0.1f, 1);
             }
         } else if (t->pos.y > R36_SCREEN_HEIGHT + 40) {
             t->alive = false;
             if (t->kind != BOMB) {
                 R36PlaySfx(R36_SFX_HIT);
                 R36Vibrate(0.12f);   // a short one for a missed star
+                R36FlashStickLights(RED, 0.15f, 2);
                 LoseLife(t->pos);
             }
         }

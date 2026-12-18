@@ -210,18 +210,27 @@ static void Grille(void) {
     DrawCircleV(c, U(2.2f), (Color){60, 62, 70, 255});
 }
 
+static const Color RING_OFF = {206, 208, 216, 255};   // the unlit plastic ring
+
 static void Sticks(void) {
     for (int s = 0; s < 2; s++) {
         Vector2 c = Stick(s);
         float ring = U(STICK_RING);
-        // the light ring: a full rainbow, brighter when the stick is pushed or pressed
+        // the light ring: the game's 8 stick lights (lights.c), blended around the ring as the real diffuser does.
+        // Light 0 is at about 8 o'clock (150 degrees here: 0 is 3 o'clock, angles go clockwise), 45 degrees apart.
         Vector2 v = R36Stick(s);
-        bool active = Vector2Length(v) > 0.05f || R36ButtonDown(s == 0 ? R36_L3 : R36_R3);
-        int seg = 72;
+        const Color *led = R36InternalStickLights();
+        int seg = 96;
         for (int i = 0; i < seg; i++) {
             float a0 = 360.0f * i / seg, a1 = 360.0f * (i + 1) / seg + 0.6f;
-            Color col = ColorFromHSV(360.0f - a0 + 90.0f, active ? 0.95f : 0.8f, 1.0f);
-            DrawRing(c, ring * 0.82f, ring, a0, a1, 2, col);
+            float at = (a0 + 180.0f / seg - 150.0f) / 45.0f;   // position in lights, 0..8
+            at -= floorf(at / R36_STICK_LIGHTS) * R36_STICK_LIGHTS;
+            int k = (int)at;
+            Color lit = ColorLerp(led[k % R36_STICK_LIGHTS], led[(k + 1) % R36_STICK_LIGHTS], at - k);
+            float glow = fmaxf(lit.r, fmaxf(lit.g, lit.b)) / 255.0f;
+            Color full = glow > 0 ? (Color){(unsigned char)(lit.r / glow), (unsigned char)(lit.g / glow), (unsigned char)(lit.b / glow), 255} : RING_OFF;
+            DrawRing(c, ring * 0.82f, ring, a0, a1, 2, ColorLerp(RING_OFF, full, sqrtf(glow)));
+            if (glow > 0.02f) DrawRing(c, ring, ring * 1.14f, a0, a1, 2, Fade(full, 0.35f * glow));
         }
         DrawCircleV(c, ring * 0.82f, (Color){226, 227, 233, 255});
         DrawCircleLinesV(c, ring, KEY_EDGE);
