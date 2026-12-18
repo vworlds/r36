@@ -122,33 +122,6 @@ R36Platform R36GetPlatform(void) {
 int R36CanvasWidth(void) { return canvasW; }
 bool R36InternalPixelArt(void) { return G.pixelArt; }
 
-// ---------------------------------------------------------------------------------------------------------------
-// Where the time goes (R36GetStats, `r36 status`), averaged over 60 frames. The console's GPU cannot time
-// itself (its timer queries return nonsense), and the wait for a free screen buffer lands in whichever GL
-// call comes first, so on the console drawMs includes that wait: `r36 bench` runs without vsync for real costs.
-
-static double statUpdate, statDraw, statStart = -1;
-static int statFrames;
-static R36Stats stats;
-
-static void AddStats(double update, double draw) {
-    statUpdate += update;
-    statDraw += draw;
-    if (statStart < 0) statStart = GetTime();
-    if (++statFrames < 60) return;
-    double now = GetTime();   // the frames of the last 60 really took this long (GetFPS() is a running average)
-    stats.fps = now > statStart ? (float)(statFrames / (now - statStart)) : 0;
-    statStart = now;
-    stats.updateMs = (float)(statUpdate / statFrames * 1000);
-    stats.drawMs = (float)(statDraw / statFrames * 1000);
-    R36World2DStats(&stats.screens, &stats.objects);
-    stats.drawCalls = drawCallsPerFrameAll;
-    stats.flushes = flushesPerFrameAll;
-    statUpdate = statDraw = 0;
-    statFrames = 0;
-}
-
-R36Stats R36GetStats(void) { return stats; }
 static int traceLevel = LOG_INFO;
 int R36InternalTraceLevel(void) { return traceLevel; }
 int R36CanvasHeight(void) { return canvasH; }
@@ -186,6 +159,34 @@ bool R36ButtonDown(R36Button b) { return !keyboardHasInput && b >= 0 && b < R36_
 bool R36ButtonPressed(R36Button b) { return !keyboardHasInput && b >= 0 && b < R36_BUTTON_COUNT && down[b] && !prevDown[b]; }
 bool R36ButtonReleased(R36Button b) { return !keyboardHasInput && b >= 0 && b < R36_BUTTON_COUNT && !down[b] && prevDown[b]; }
 Vector2 R36Stick(int stick) { return keyboardHasInput ? (Vector2){0, 0} : sticks[stick == 1 ? 1 : 0]; }
+
+// ---------------------------------------------------------------------------------------------------------------
+// Where the time goes (R36GetStats, `r36 status`), averaged over 60 frames. The console's GPU cannot time
+// itself (its timer queries return nonsense), and the wait for a free screen buffer lands in whichever GL
+// call comes first, so on the console drawMs includes that wait: `r36 bench` runs without vsync for real costs.
+
+static double statUpdate, statDraw, statStart = -1;
+static int statFrames;
+static R36Stats stats;
+
+static void AddStats(double update, double draw) {
+    statUpdate += update;
+    statDraw += draw;
+    if (statStart < 0) statStart = GetTime();
+    if (++statFrames < 60) return;
+    double now = GetTime();   // the frames of the last 60 really took this long (GetFPS() is a running average)
+    stats.fps = now > statStart ? (float)(statFrames / (now - statStart)) : 0;
+    statStart = now;
+    stats.updateMs = (float)(statUpdate / statFrames * 1000);
+    stats.drawMs = (float)(statDraw / statFrames * 1000);
+    R36World2DStats(&stats.screens, &stats.objects);
+    stats.drawCalls = drawCallsPerFrameAll;
+    stats.flushes = flushesPerFrameAll;
+    statUpdate = statDraw = 0;
+    statFrames = 0;
+}
+
+R36Stats R36GetStats(void) { return stats; }
 
 // ---------------------------------------------------------------------------------------------------------------
 // Input
@@ -329,8 +330,21 @@ static void ParseInputFile(char *text) {
 static char *ReadAndRemove(const char *path) {
     FILE *f = fopen(path, "rb");
     if (!f) return NULL;
-    static char buf[8192];
-    size_t n = fread(buf, 1, sizeof buf - 1, f);
+    static char *buf;
+    static size_t cap;
+    size_t n = 0;
+    for (;;) {   // all of it, whatever its length
+        if (n + 1 >= cap) {
+            char *bigger = realloc(buf, cap ? cap * 2 : 8192);
+            if (!bigger) { R36Log("input: out of memory reading %s", path); break; }
+            buf = bigger;
+            cap = cap ? cap * 2 : 8192;
+        }
+        size_t got = fread(buf + n, 1, cap - n - 1, f);
+        if (got == 0) break;
+        n += got;
+    }
+    if (!buf) { fclose(f); remove(path); return NULL; }
     buf[n] = 0;
     fclose(f);
     remove(path);
@@ -491,16 +505,39 @@ static bool ValidName(const char *name) {
 }
 
 #if defined(R36_TARGET_WEB)
+// Keyed by the page's path (the closest thing to the game's folder on the console), not by the title, which every
+// game made from the template shares. A save under the old title key is read once and moved to the new key.
+EM_JS(void, R36WebSaveInit, (void), {
+    if (Module.r36Key) return;
+    Module.r36Key = function (name) {
+        let path = location.pathname;
+        if (path.endsWith("index.html")) path = path.slice(0, -10);
+        return "r36:" + path + ":" + name;
+    };
+    Module.r36Get = function (name) {
+        const k = Module.r36Key(name);
+        let v = localStorage.getItem(k);
+        if (v === null) {
+            const old = "r36:" + document.title + ":" + name;
+            v = localStorage.getItem(old);
+            if (v !== null) { localStorage.setItem(k, v); localStorage.removeItem(old); }
+        }
+        return v;
+    };
+});
+
 void R36SaveNumber(const char *name, int value) {
     if (!ValidName(name)) return;
-    EM_ASM({ try { localStorage.setItem('r36:' + document.title + ':' + UTF8ToString($0), String($1)); } catch (e) {} },
+    R36WebSaveInit();
+    EM_ASM({ try { localStorage.setItem(Module.r36Key(UTF8ToString($0)), String($1)); } catch (e) {} },
            name, value);
 }
 
 int R36LoadNumber(const char *name, int fallback) {
     if (!ValidName(name)) return fallback;
+    R36WebSaveInit();
     return EM_ASM_INT({
-        try { const v = localStorage.getItem('r36:' + document.title + ':' + UTF8ToString($0));
+        try { const v = Module.r36Get(UTF8ToString($0));
               return v === null ? $1 : (parseInt(v, 10) | 0); } catch (e) { return $1; }
     }, name, fallback);
 }
@@ -539,9 +576,16 @@ void R36SaveNumber(const char *name, int value) {
     }
     values[i] = value;
     FILE *f = fopen(SAVE_FILE ".tmp", "w");
-    if (!f) return;
+    if (!f) {
+        R36Log("save: cannot write %s (read-only folder or disk full?): '%s' is not saved", SAVE_FILE ".tmp", name);
+        return;
+    }
     for (int k = 0; k < n; k++) fprintf(f, "%s=%d\n", names[k], values[k]);
-    fclose(f);
+    if (fclose(f) != 0) {
+        R36Log("save: cannot write %s (disk full?): '%s' is not saved", SAVE_FILE ".tmp", name);
+        remove(SAVE_FILE ".tmp");
+        return;
+    }
     rename(SAVE_FILE ".tmp", SAVE_FILE);
 }
 
@@ -817,7 +861,23 @@ static void SaveWindowPlace(void) {
 }
 #endif
 
-#if !defined(R36_TARGET_WEB)
+#if defined(R36_TARGET_WEB)
+// The tab is going away or hidden (pagehide, visibilitychange): the only chance to save. Once per hide; it may
+// run again after the page was shown again, and the game keeps running, so close must not free what is in use.
+static int webClosed;
+static void WebHide(void) {
+    if (webClosed) return;
+    webClosed = 1;
+    if (G.close) G.close();
+}
+static void WebShow(void) { webClosed = 0; }
+EM_JS(void, R36WebHooks, (int hide, int show), {
+    const call = (f) => getWasmTableEntry(f)();
+    window.addEventListener('pagehide', () => call(hide));
+    window.addEventListener('pageshow', () => call(show));
+    document.addEventListener('visibilitychange', () => call(document.visibilityState === 'hidden' ? hide : show));
+});
+#else
 static void Shutdown(void) {
 #if defined(R36_TARGET_DESKTOP)
     if (skin) SaveWindowPlace();
@@ -877,6 +937,10 @@ int R36Run(R36Game game) {
 #endif
 
     InitWindow(winW, winH, title);
+    if (!IsWindowReady()) {
+        R36Log("cannot open a window (no display?): the game does not start");
+        return 1;
+    }
     R36TextInit();
 #if !defined(R36_TARGET_CONSOLE) && !defined(R36_TARGET_WEB)
     SetTargetFPS(60);
@@ -908,6 +972,7 @@ int R36Run(R36Game game) {
            skin ? ", skin" : "");
 
 #if defined(R36_TARGET_WEB)
+    R36WebHooks((int)(intptr_t)WebHide, (int)(intptr_t)WebShow);
     emscripten_set_main_loop(Frame, 0, 1);
 #else
     while (!quitRequested && !WindowShouldClose()) Frame();

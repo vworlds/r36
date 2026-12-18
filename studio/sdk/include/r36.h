@@ -47,7 +47,9 @@ typedef struct R36Game {
     void (*update)(float dt);   // called every frame with the seconds since the last frame (capped at 0.1)
     void (*draw)(void);         // draw the game into the canvas (call ClearBackground first)
     void (*drawHud)(void);      // optional: drawn on top at the full 1024x768, sharp even if the canvas is smaller
-    void (*close)(void);        // optional: unload things, save progress
+    void (*close)(void);        // optional: save progress (and unload things). In a browser it runs when the tab is
+                                // hidden or closed, maybe more than once, and the game may continue afterwards:
+                                // do not free what the game still uses there
 } R36Game;
 
 // Runs the game until the player quits. Returns the exit code for main().

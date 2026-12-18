@@ -134,6 +134,11 @@ and menus that must stay sharp in `drawHud` (always 1024x768 coordinates).
 Copy them into the port's `assets/` folder and load them in `init` with paths like `"assets/player.png"`. Unload in
 `close`. Never load in `update`/`draw`.
 
+`close` is also where to save progress. On the console and laptop it runs once, when the game ends. In a browser it
+runs when the tab is hidden or closed (`pagehide`/`visibilitychange`), possibly more than once, and the game goes on
+if the tab comes back, so there it must not free what the game still uses. Saving with `R36SaveNumber` when
+something changes is always safe. Browser saves are keyed by the page's path.
+
 - **Images**: PNG, JPG, BMP, GIF (first frame) and QOI. SVG is not supported: export PNGs at the size used. Keep
   textures at 1024x1024 or smaller (bigger sheets: split them). Sprite sheets: `DrawTexturePro` with source
   rectangles (copy the original's frame tables).
