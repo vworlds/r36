@@ -1,5 +1,5 @@
 // tilemap.c - maps made with the Tiled editor, saved as JSON (.tmj / .json; tilesets embedded or as .tsj).
-// Tile layers become R36TileLayer objects (drawn and collided in world2d.c); object layers and custom
+// Tile layers become R36TileLayer objects (drawn and collided in objects2d.c and scenery2d.c); object layers and custom
 // properties are read with R36MapObjects and R36Prop*.
 #include "world2d_internal.h"
 #include "cJSON.h"
@@ -17,7 +17,7 @@ typedef struct MapEntry {
 } MapEntry;
 
 static MapEntry *maps;
-static int mapCount, mapCap;
+static int mapCount;
 
 static const char *Str(const cJSON *o, const char *key, const char *fallback) {
     const cJSON *v = cJSON_GetObjectItemCaseSensitive(o, key);
@@ -260,7 +260,7 @@ R36Tilemap *R36LoadTilemap(const char *path) {
     m->pub.tileHeight = (int)Num(j, "tileheight", 32);
     m->pub.widthPixels = (float)(m->pub.width * m->pub.tileWidth);
     m->pub.heightPixels = (float)(m->pub.height * m->pub.tileHeight);
-    maps = realloc(maps, sizeof(MapEntry) * (size_t)(mapCap = mapCount + 1));
+    maps = realloc(maps, sizeof(MapEntry) * (size_t)(mapCount + 1));
     MapEntry *e = &maps[mapCount++];
     memset(e, 0, sizeof *e);
     e->map = m;
@@ -328,6 +328,10 @@ static bool Stale(const R36Tilemap *mp, const char *fn) {
 R36TileLayer *R36AddTileLayer(R36Tilemap *mp, const char *name) {
     TilemapImpl *m = (TilemapImpl *)mp;
     if (!m || Stale(mp, "R36AddTileLayer")) return NULL;
+    if (!name) {
+        R36Log("2d: R36AddTileLayer: no layer name");
+        return NULL;
+    }
     for (int i = 0; i < m->layerCount; i++) {
         TileLayerData *d = &m->layers[i];
         if (strcmp(d->name, name) != 0) continue;
@@ -435,6 +439,10 @@ int R36TileAt(const R36TileLayer *lp, float x, float y) {
 int R36MapObjects(const R36Tilemap *mp, const char *layerName, R36MapObject *out, int max) {
     const TilemapImpl *m = (const TilemapImpl *)mp;
     if (!m || Stale(mp, "R36MapObjects")) return 0;
+    if (!layerName) {
+        R36Log("2d: R36MapObjects: no layer name");
+        return 0;
+    }
     for (int i = 0; i < m->objectLayerCount; i++) {
         if (strcmp(m->objectLayers[i].name, layerName) != 0) continue;
         int n = m->objectLayers[i].count < max ? m->objectLayers[i].count : max;
@@ -489,4 +497,10 @@ void TilemapsClear(void) {
         free(maps[i].extra);
     }
     mapCount = 0;
+}
+
+void TilemapsReset(void) {
+    TilemapsClear();
+    free(maps);
+    maps = NULL;
 }

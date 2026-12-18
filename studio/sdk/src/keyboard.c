@@ -15,6 +15,7 @@
 #define TEXT 16     // text size
 #define MAX_TEXT 256
 #define HINT_LINE 32   // a line of button hints (the glyphs are 28 px at text size 16)
+#define KB_SHOWN 4   // internal flag (kept in the same word as the public flags): a password is shown
 
 // A key: what it types (a character) or does (a special), and how many columns it spans.
 enum { K_CHAR, K_SHIFT, K_LAYER, K_SPACE, K_DELETE, K_OK };
@@ -95,7 +96,7 @@ void R36KeyboardOpen(char *text, int capacity, float x, float y, int flags) {
         strncpy(K.text, text, (size_t)K.capacity - 1);
         K.text[K.capacity - 1] = 0;
     }
-    K.flags = flags;
+    K.flags = flags & (R36_KEYBOARD_PASSWORD | R36_KEYBOARD_NO_HINTS);
     K.x = x;
     K.y = y;
     K.row = 1;   // on "q"
@@ -223,7 +224,7 @@ bool R36InternalKeyboardUpdate(const bool *down, const bool *prev, Vector2 stick
     if (PRESSED(R36_X)) { static const Key shift = {K_SHIFT, 0, 1}; Press(&shift); }
     if (PRESSED(R36_Y)) Type(' ');
     if (PRESSED(R36_L1) || PRESSED(R36_R1)) K.symbols = !K.symbols;
-    if (PRESSED(R36_R3) || PRESSED(R36_L3)) K.flags ^= R36_KEYBOARD_SHOWN;   // show/hide a password
+    if (PRESSED(R36_R3) || PRESSED(R36_L3)) K.flags ^= KB_SHOWN;   // show/hide a password
 
     // START: OK, SELECT: cancel, when released (not when both were held: that goes back to the menu)
     if (PRESSED(R36_START)) K.startArmed = true;
@@ -285,7 +286,7 @@ void R36InternalKeyboardDraw(void) {
     DrawRectangleRounded(f, 0.25f, 6, FIELD_BG);
     char shown[MAX_TEXT];
     size_t n = strlen(K.text);
-    bool hide = (K.flags & R36_KEYBOARD_PASSWORD) && !(K.flags & R36_KEYBOARD_SHOWN);
+    bool hide = (K.flags & R36_KEYBOARD_PASSWORD) && !(K.flags & KB_SHOWN);
     for (size_t i = 0; i < n; i++) shown[i] = hide && !((int)i == K.caret - 1 && K.revealFor > 0) ? '*' : K.text[i];
     shown[n] = 0;
     int maxChars = (int)(f.width - 20) / TEXT;   // it scrolls to keep the cursor in view

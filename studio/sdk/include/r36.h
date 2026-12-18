@@ -139,7 +139,6 @@ typedef enum R36KeyboardState {
 enum {
     R36_KEYBOARD_PASSWORD = 1,   // shows * (the last letter typed shows for a moment; L3/R3 shows it all)
     R36_KEYBOARD_NO_HINTS = 2,   // no button hints under the keys (smaller)
-    R36_KEYBOARD_SHOWN = 4,      // (internal: a password shown)
 };
 
 void R36KeyboardOpen(char *text, int capacity, float x, float y, int flags);   // text: the start and the result
