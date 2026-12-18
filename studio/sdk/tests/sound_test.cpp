@@ -100,3 +100,16 @@ TEST(Sound, TheArcadePaletteIsCleanAndAudible) {
         EXPECT_LT(b.Seconds(name), 2.0f) << name;
     }
 }
+
+TEST(Sound, RenderingAfterLoadGivesTheSameSamplesEveryTime) {
+    // SynthLoad renders each sound once for its warnings and hands that render to the first SynthRender.
+    Bank b("[a]\nnote = C5\nvolume = 0.5\n");
+    ASSERT_NE(b.bank, nullptr) << b.errors;
+    float *first, *second;
+    int n1 = SynthRender(b.bank, 0, &first), n2 = SynthRender(b.bank, 0, &second);
+    ASSERT_EQ(n1, n2);
+    ASSERT_GT(n1, 0);
+    for (int i = 0; i < n1; i++) ASSERT_EQ(first[i], second[i]);
+    free(first);
+    free(second);
+}

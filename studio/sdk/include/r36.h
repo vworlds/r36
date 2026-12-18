@@ -47,7 +47,9 @@ typedef struct R36Game {
     void (*update)(float dt);   // called every frame with the seconds since the last frame (capped at 0.1)
     void (*draw)(void);         // draw the game into the canvas (call ClearBackground first)
     void (*drawHud)(void);      // optional: drawn on top at the full 1024x768, sharp even if the canvas is smaller
-    void (*close)(void);        // optional: unload things, save progress
+    void (*close)(void);        // optional: save progress (and unload things). In a browser it runs when the tab is
+                                // hidden or closed, maybe more than once, and the game may continue afterwards:
+                                // do not free what the game still uses there
 } R36Game;
 
 // Runs the game until the player quits. Returns the exit code for main().
@@ -137,7 +139,6 @@ typedef enum R36KeyboardState {
 enum {
     R36_KEYBOARD_PASSWORD = 1,   // shows * (the last letter typed shows for a moment; L3/R3 shows it all)
     R36_KEYBOARD_NO_HINTS = 2,   // no button hints under the keys (smaller)
-    R36_KEYBOARD_SHOWN = 4,      // (internal: a password shown)
 };
 
 void R36KeyboardOpen(char *text, int capacity, float x, float y, int flags);   // text: the start and the result

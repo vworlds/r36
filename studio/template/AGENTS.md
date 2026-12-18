@@ -30,7 +30,8 @@ keep it well organised (small parts, one job each, tuning values in one place).
     animations, Tiled maps, a camera that follows the player, physics with gravity and collisions, tweens,
     timers, text and particles. You add objects once and change their fields; r36 moves and draws them, and it
     draws much faster on the console than drawing everything yourself in `draw()`. With it, `draw()` is not
-    needed (if you keep one, it draws on top of the world: no `ClearBackground` there). Example:
+    needed (if you keep one, it draws on top of the world: no `ClearBackground` there). Load Tiled maps in the
+    scene's `create`: a map is freed when the next scene starts, so one kept from `init` or in a global is refused. Example:
     `examples/platformer` in the studio (it also uses Flecs, below).
   - **Games that will grow: Flecs** (`r36 docs ecs`, C++20): things are entities, data are components, rules are
     systems, and the rules have tests (`r36 test`) that run in seconds without a window. Follow the Flecs guide:

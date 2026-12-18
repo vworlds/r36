@@ -16,10 +16,10 @@ and OpenCode both work.
 | `sdk/include/r36_2d.h` | The 2D layer's API (Phaser-like), included by `r36.h`; its guide is `docs/2d.md` |
 | `sdk/include/r36_ecs.hpp` | Flecs modules `r36::sim` (physics, contacts, events, pad) and `r36::drawing` (Sprite/Label/CameraTarget on the 2D layer), `src/ecs.cpp`; guide `docs/ecs.md`. It follows the Flecs guide in `docs/flecs/` (keep both in step) |
 | `sdk/include/r36_box2d.hpp` | Module `r36::box2d`: Box2D bodies (vphysics) in pixels from `RigidBody` + `Collider`, contacts into `r36::Contacts`, Tiled layers as chains plus per-tile collision shapes; `src/box2d.cpp`; guide `docs/box2d.md` |
-| `sdk/src/` | `r36.c` (loop, canvas, input, debug hooks, saves, stats), `skin.c` (console drawing + touch), `batch.c` (instanced 3D), `sfx.c` (built-in sounds), `synth.c` (the sound-recipe synthesizer, plain C) and `sounds.c` (a game's `assets/sounds.ini`, `R36PlaySound`), `text.c` (the studio font and button glyphs, `R36DrawHint`), `keyboard.c` (the on-screen keyboard), `vibrate.c`, `world2d.c` (2D layer: objects, physics, tweens, camera, renderer), `tilemap.c` (Tiled JSON maps) |
+| `sdk/src/` | `r36.c` (loop, canvas, input, debug hooks, saves, stats), `skin.c` (console drawing + touch), `batch.c` (instanced 3D), `sfx.c` (built-in sounds), `synth.c` (the sound-recipe synthesizer, plain C) and `sounds.c` (a game's `assets/sounds.ini`, `R36PlaySound`), `text.c` (the studio font and button glyphs, `R36DrawHint`), `keyboard.c` (the on-screen keyboard), `vibrate.c`, `assets2d.c`, `objects2d.c`, `camera2d.c`, `physics2d.c`, `tween2d.c`, `text2d.c`, `scenery2d.c`, `render2d.c` (the 2D layer; state in `struct World2D` in `world2d_internal.h`), `arcade.c` + `arcade.h` (the arcade physics kernel: integrate, tile collisions, bounds, separation; one plain-C implementation shared by `physics2d.c` and `r36::sim` in `ecs.cpp`, pinned by `sdk/tests/arcade_test.cpp`), `tilemap.c` (Tiled JSON maps) |
 | `sdk/sounds/`, `sdk/tools/r36sfx.c` | Sound palettes (`arcade.ini`, the starter pack `r36 sound new` copies) and the laptop side of `r36 sound` (checks, WAVs, pictures; built by the CLI in Docker into `~/.cache/r36/bin`). Guide: `docs/sound.md` |
 | `sdk/fonts/` | The studio's font, Press Start 2P (SIL OFL 1.1, `OFL.txt`), embedded in every game by `r36.cmake` and made raylib's default (patch 6), so `DrawText` uses it everywhere |
-| `sdk/tests/` | The SDK's own tests (`r36 test sdk/tests`), built like a game's: `worlds_test.cpp` (many Flecs worlds in one program, as in games' tests), `sound_test.cpp`, `tiled_test.cpp` (turned Tiled objects). Add a test here with every SDK fix |
+| `sdk/tests/` | The SDK's own tests (`r36 test sdk/tests`), built like a game's: `worlds_test.cpp` (many Flecs worlds in one program, as in games' tests), `sound_test.cpp`, `tiled_test.cpp` (turned Tiled objects), `layer2d_test.cpp` (the 2D layer without a window: colliders, animations, saves), `arcade_test.cpp` (the 2D layer and Flecs physics agree step by step). Add a test here with every SDK fix |
 | `sdk/cmake/` | `r36.cmake` (`r36_game()`), `raylib.cmake` (per-target flags), `toolchain-r36.cmake` |
 | `sdk/third_party/raylib/` | raylib 6.2 `src/`, vendored and patched: see its `PATCHES.md` |
 | `sdk/third_party/cjson/` | cJSON 1.7 (MIT), for Tiled maps |
@@ -45,6 +45,14 @@ the playable result is in `build/<target>/dist`.
 - After changing the SDK, run `tools/r36 test sdk/tests`, and build `games/stars` for all three targets and check
   for warnings:
   `for t in desktop r36 web; do tools/r36 build $t games/stars; done`.
+- `tools/r36 test --asan sdk/tests` (also for a game's tests) builds the r36 libraries and the tests with
+  AddressSanitizer and UBSan (`R36_SANITIZE`; not raylib, Flecs, Box2D or GoogleTest; leak checking is off). Run it
+  after touching `sdk/src`: memory bugs that plain runs miss fail it.
+- CI (`.github/workflows/ci.yml`, on push and pull requests to main) runs, from a clean checkout: `r36 test` and
+  `r36 test --asan` of `sdk/tests` and the examples' rule tests, and builds `games/stars` (desktop, r36, web),
+  `examples/platformer` (ECS) and `examples/slime-smash` (BOX2D) for r36 and web. `R36_WERROR=1` (set in CI; works
+  with any `r36` command) makes warnings in the r36 libraries (`sdk/src`) errors. The Docker images are cached by
+  the Dockerfiles' hash. `r36` never uses `docker -t`, so it works without a terminal.
 - When several sessions work on this laptop, they share the simulator and the console: hold a lease while using them
   (`lease take sim|console --as "<session name>"`, renew, release; see ../AGENTS.md).
 - Laptop: `tools/r36 run games/stars &`, then `tools/r36 shot --sim`, `press --sim`, `logs --sim`, `stop --sim`.
@@ -64,7 +72,7 @@ the playable result is in `build/<target>/dist`.
 - Benchmarks on the console: `tools/r36 bench <game> ["press a 0.2" ...]` pauses the session, runs the game
   without vsync (`R36_NOVSYNC=1`), prints fps, ms and `r36 status` numbers every second, and resumes. Results so
   far: `../spikes/SPIKES.md`.
-- 2D renderer design (`world2d.c`, from the S11 spike): a solid pass (opaque cells of cached scenery, front to
+- 2D renderer design (`render2d.c`, from the S11 spike): a solid pass (opaque cells of cached scenery, front to
   back, depth write, no blending) then a blended pass (everything else, back to front, depth test). All textures
   are premultiplied. Layers and tile layers are cached as 256x256 pieces in shared atlas pages.
 

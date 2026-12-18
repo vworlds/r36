@@ -11,3 +11,5 @@ build-*/
 *.key
 *.pem
 id_*
+# (not Box2D's id_pool.c/.h, which that pattern hid: Box2D games did not build from a fresh clone)
+!/studio/sdk/third_party/box2d/src/id_pool.*

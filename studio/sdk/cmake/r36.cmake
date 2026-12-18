@@ -29,6 +29,27 @@ endif()
 
 include("${CMAKE_CURRENT_LIST_DIR}/raylib.cmake")
 
+# R36_WERROR: warnings in the SDK's own libraries (r36, r36_ecs, r36_box2d) are errors (CI sets it; also R36_WERROR=1
+# in the environment). R36_SANITIZE: those libraries, the game's tests and the game are built with AddressSanitizer
+# and UBSan (r36 test --asan); third-party code (raylib, Flecs, Box2D, GoogleTest) is not instrumented.
+option(R36_WERROR "Warnings in the r36 libraries are errors" OFF)
+if(DEFINED ENV{R36_WERROR} AND NOT "$ENV{R36_WERROR}" STREQUAL "" AND NOT "$ENV{R36_WERROR}" STREQUAL "0")
+  set(R36_WERROR ON)
+endif()
+option(R36_SANITIZE "Build the r36 libraries and the tests with AddressSanitizer and UBSan" OFF)
+set(_r36_san_flags -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined)
+# Warning and sanitizer options for one of the r36 libraries (or a game/test target).
+function(_r36_sdk_options target)
+  target_compile_options(${target} PRIVATE -Wall -Wextra -Wno-missing-field-initializers -Wno-unused-parameter)
+  if(R36_WERROR AND NOT target STREQUAL "game" AND NOT target STREQUAL "tests")
+    target_compile_options(${target} PRIVATE -Werror)
+  endif()
+  if(R36_SANITIZE)
+    target_compile_options(${target} PRIVATE ${_r36_san_flags})
+    target_link_options(${target} PUBLIC ${_r36_san_flags})
+  endif()
+endfunction()
+
 # The studio's font, embedded in every game (no font file to ship): sdk/fonts -> r36_font.h
 set(_r36_font "${R36_SDK_DIR}/fonts/PressStart2P-Regular.ttf")
 set(_r36_font_h "${CMAKE_BINARY_DIR}/r36_generated/r36_font.h")
@@ -41,14 +62,17 @@ endif()
 add_library(r36 STATIC
   "${R36_SDK_DIR}/src/r36.c" "${R36_SDK_DIR}/src/skin.c" "${R36_SDK_DIR}/src/batch.c" "${R36_SDK_DIR}/src/sfx.c"
   "${R36_SDK_DIR}/src/synth.c" "${R36_SDK_DIR}/src/sounds.c" "${R36_SDK_DIR}/src/text.c" "${R36_SDK_DIR}/src/keyboard.c"
-  "${R36_SDK_DIR}/src/vibrate.c" "${R36_SDK_DIR}/src/lights.c" "${R36_SDK_DIR}/src/world2d.c" "${R36_SDK_DIR}/src/tilemap.c"
+  "${R36_SDK_DIR}/src/vibrate.c" "${R36_SDK_DIR}/src/lights.c"
+  "${R36_SDK_DIR}/src/assets2d.c" "${R36_SDK_DIR}/src/objects2d.c" "${R36_SDK_DIR}/src/camera2d.c"
+  "${R36_SDK_DIR}/src/physics2d.c" "${R36_SDK_DIR}/src/tween2d.c" "${R36_SDK_DIR}/src/text2d.c" "${R36_SDK_DIR}/src/scenery2d.c"
+  "${R36_SDK_DIR}/src/render2d.c" "${R36_SDK_DIR}/src/arcade.c" "${R36_SDK_DIR}/src/tilemap.c"
   "${R36_SDK_DIR}/third_party/cjson/cJSON.c")
 target_include_directories(r36 PUBLIC "${R36_SDK_DIR}/include")
 target_include_directories(r36 PRIVATE "${CMAKE_BINARY_DIR}/r36_generated")
 target_include_directories(r36 PUBLIC "${R36_SDK_DIR}/third_party/cjson")   # games and tests may use cJSON too
 target_link_libraries(r36 PUBLIC raylib)
 set_target_properties(r36 PROPERTIES C_STANDARD 11 C_EXTENSIONS ON)
-target_compile_options(r36 PRIVATE -Wall -Wextra -Wno-missing-field-initializers -Wno-unused-parameter)
+_r36_sdk_options(r36)
 string(TOUPPER "${R36_TARGET}" _t)
 if(_t STREQUAL "R36")
   set(_t CONSOLE)
@@ -78,7 +102,7 @@ function(_r36_ecs_library)
   target_link_libraries(r36_ecs PUBLIC r36 r36_flecs)
   target_include_directories(r36_ecs PRIVATE "${R36_SDK_DIR}/src")
   set_target_properties(r36_ecs PROPERTIES CXX_STANDARD 20)
-  target_compile_options(r36_ecs PRIVATE -Wall -Wextra -Wno-missing-field-initializers -Wno-unused-parameter)
+  _r36_sdk_options(r36_ecs)
 endfunction()
 
 # Box2D physics (r36_box2d.hpp): Box2D v3 (C), vphysics (its Flecs module) and r36's layer in pixels, built
@@ -109,7 +133,7 @@ function(_r36_box2d_library)
   add_library(r36_box2d STATIC "${R36_SDK_DIR}/src/box2d.cpp")
   target_link_libraries(r36_box2d PUBLIC r36_ecs r36_vphysics)
   set_target_properties(r36_box2d PROPERTIES CXX_STANDARD 20)
-  target_compile_options(r36_box2d PRIVATE -Wall -Wextra -Wno-missing-field-initializers -Wno-unused-parameter)
+  _r36_sdk_options(r36_box2d)
 endfunction()
 
 # r36_game([SOURCES files...] [ECS] [BOX2D] [RULES files...] [TESTS files...]): the game executable (called
@@ -157,11 +181,11 @@ function(r36_game)
     endif()
     target_include_directories(tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
     set_target_properties(tests PROPERTIES CXX_STANDARD 20 RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-    target_compile_options(tests PRIVATE -Wall -Wextra -Wno-missing-field-initializers -Wno-unused-parameter)
+    _r36_sdk_options(tests)
   endif()
   set_target_properties(game PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${dist}" C_STANDARD 11 C_EXTENSIONS ON
     CXX_STANDARD 20)
-  target_compile_options(game PRIVATE -Wall -Wextra -Wno-missing-field-initializers -Wno-unused-parameter)
+  _r36_sdk_options(game)
   target_compile_definitions(game PRIVATE R36_TARGET_${_t})
 
   set(src "${CMAKE_CURRENT_SOURCE_DIR}")

@@ -48,6 +48,10 @@ struct SynthBank {
     char palette[64];
     char paletteAbout[160];
     Sound sounds[MAX_SOUNDS];
+    // What SynthLoad's warning pass rendered; SynthRender takes it (one render per sound). All of a pack is held until
+    // played or freed: fine for real packs, at most ~110 MB with the limits' worst case (128 sounds of 5 s).
+    float *rawCache[MAX_SOUNDS];
+    int rawFrames[MAX_SOUNDS];
     int count;
 };
 
@@ -393,7 +397,15 @@ static int RenderRaw(const SynthBank *bank, int i, float **samples) {
 int SynthRender(const SynthBank *bank, int i, float **samples) {
     *samples = NULL;
     if (!bank || i < 0 || i >= bank->count) return 0;
-    int frames = RenderRaw(bank, i, samples);
+    SynthBank *mut = (SynthBank *)bank;
+    int frames;
+    if (mut->rawCache[i]) {   // rendered by SynthLoad already: hand it over
+        *samples = mut->rawCache[i];
+        frames = mut->rawFrames[i];
+        mut->rawCache[i] = NULL;
+    } else {
+        frames = RenderRaw(bank, i, samples);
+    }
     for (int n = 0; n < frames; n++) (*samples)[n] = SoftClip((*samples)[n]);
     return frames;
 }
@@ -484,7 +496,8 @@ SynthBank *SynthLoad(const char *text, char *errors, int errorsSize) {
         int frames = RenderRaw(bank, i, &raw);
         float peak = 0;
         for (int n = 0; n < frames; n++) peak = fmaxf(peak, fabsf(raw[n]));
-        free(raw);
+        bank->rawCache[i] = raw;   // kept for SynthRender, so each sound is rendered once
+        bank->rawFrames[i] = frames;
         if (peak > 1.05f) Add(&r, 0, s->line, "[%s] is too loud (peak %.2f): it gets rounded off; lower its volume", s->name, peak);
         if (peak < 0.02f) Add(&r, 0, s->line, "[%s] is almost silent (peak %.3f)", s->name, peak);
         if (Length(bank, s, 0) >= LONGEST) Add(&r, 0, s->line, "[%s] is cut at %.0f s", s->name, LONGEST);
@@ -492,7 +505,11 @@ SynthBank *SynthLoad(const char *text, char *errors, int errorsSize) {
     return bank;
 }
 
-void SynthFree(SynthBank *bank) { free(bank); }
+void SynthFree(SynthBank *bank) {
+    if (bank)
+        for (int i = 0; i < bank->count; i++) free(bank->rawCache[i]);
+    free(bank);
+}
 int SynthCount(const SynthBank *bank) { return bank ? bank->count : 0; }
 const char *SynthName(const SynthBank *bank, int i) { return bank && i >= 0 && i < bank->count ? bank->sounds[i].name : ""; }
 float SynthVary(const SynthBank *bank, int i) { return bank && i >= 0 && i < bank->count ? bank->sounds[i].vary : 0; }

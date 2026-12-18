@@ -9,6 +9,7 @@
 #include <cstring>
 
 #include "r36_internal.h"
+#include "arcade.h"
 
 namespace r36 {
 namespace {
@@ -21,6 +22,7 @@ struct SpriteHandle {
     R36Sprite *object = nullptr;
     long generation = 0;
     const char *sheet = nullptr;     // the sheet it shows (to notice a change)
+    const char *anim = nullptr;      // the animation asked for last (to notice a change)
 };
 struct TextHandle {
     R36Text *object = nullptr;
@@ -64,8 +66,22 @@ Box BodyBox(const Position &p, const Body &b, const Sprite *sprite) {
     return {p.x + b.offsetX - w / 2, p.y + b.offsetY - h / 2, w, h};
 }
 
-float Approach(float v, float target, float amount) {
-    return v < target ? std::min(v + amount, target) : std::max(v - amount, target);
+// The kernel's view of a body (arcade.h), given its box (BodyBox).
+ArcadeBody ToKernel(const Position &p, const Body &b, Box box) {
+    return {p.x, p.y, box.x - p.x, box.y - p.y, box.w, box.h,
+            b.vx, b.vy, b.ax, b.ay, b.dragX, b.dragY, b.maxVx, b.maxVy, b.bounce, b.immovable,
+            {b.blocked.top, b.blocked.bottom, b.blocked.left, b.blocked.right},
+            {b.touching.top, b.touching.bottom, b.touching.left, b.touching.right}};
+}
+
+Side SideOf(ArcadeSide s) {
+    switch (s) {
+        case ARCADE_UP: return Side::Top;
+        case ARCADE_DOWN: return Side::Bottom;
+        case ARCADE_LEFT: return Side::Left;
+        case ARCADE_RIGHT: return Side::Right;
+        default: return Side::None;
+    }
 }
 
 void Block(Sides &s, Side side) {
@@ -75,35 +91,36 @@ void Block(Sides &s, Side side) {
     if (side == Side::Right) s.right = true;
 }
 
+bool TileIsSolid(void *layer, int col, int row) { return R36TileSolid((const R36TileLayer *)layer, col, row); }
+
 // Pushes the box out of solid tiles along one axis after it moved `delta` along it. Returns the side stopped.
 Side CollideTiles(Position &p, Body &b, Box box, R36TileLayer *layer, bool xAxis, float delta) {
     if (delta == 0 || !layer) return Side::None;
     const R36Tilemap *m = layer->map;
-    float tw = (float)m->tileWidth, th = (float)m->tileHeight, lx = layer->x, ly = layer->y;
-    int c0 = std::max(0, (int)std::floor((box.x - lx) / tw));
-    int c1 = std::min(m->width - 1, (int)std::floor((box.x + box.w - 0.001f - lx) / tw));
-    int r0 = std::max(0, (int)std::floor((box.y - ly) / th));
-    int r1 = std::min(m->height - 1, (int)std::floor((box.y + box.h - 0.001f - ly) / th));
-    float push = 0;
-    bool hit = false;
+    ArcadeTiles tiles = {layer->x, layer->y, (float)m->tileWidth, (float)m->tileHeight, m->width, m->height, TileIsSolid, layer};
+    ArcadeBody k = ToKernel(p, b, box);
+    k.blocked = {};   // this call's side only (Physics sets b.blocked)
+    ArcadeSide side = ArcadeCollideTiles(&k, &tiles, xAxis, delta);
+    if (side == ARCADE_NONE) return Side::None;
+    p.x = k.x;
+    p.y = k.y;
+    b.vx = k.vx;
+    b.vy = k.vy;
+    return SideOf(side);
+}
+
+// Whether the box touches any non-empty tile of the layer.
+bool OverlapsAnyTile(Box box, const R36TileLayer *layer) {
+    const R36Tilemap *m = layer->map;
+    float tw = (float)m->tileWidth, th = (float)m->tileHeight;
+    int c0 = std::max(0, (int)std::floor((box.x - layer->x) / tw));
+    int c1 = std::min(m->width - 1, (int)std::floor((box.x + box.w - 0.001f - layer->x) / tw));
+    int r0 = std::max(0, (int)std::floor((box.y - layer->y) / th));
+    int r1 = std::min(m->height - 1, (int)std::floor((box.y + box.h - 0.001f - layer->y) / th));
     for (int r = r0; r <= r1; r++)
-        for (int c = c0; c <= c1; c++) {
-            if (!R36TileSolid(layer, c, r)) continue;
-            float tx = lx + c * tw, ty = ly + r * th, q;
-            if (xAxis) q = delta > 0 ? (box.x + box.w) - tx : -((tx + tw) - box.x);
-            else q = delta > 0 ? (box.y + box.h) - ty : -((ty + th) - box.y);
-            if (!hit || std::fabs(q) > std::fabs(push)) push = q;
-            hit = true;
-        }
-    if (!hit) return Side::None;
-    if (xAxis) {
-        p.x -= push;
-        b.vx = -b.vx * b.bounce;
-        return delta > 0 ? Side::Right : Side::Left;
-    }
-    p.y -= push;
-    b.vy = -b.vy * b.bounce;
-    return delta > 0 ? Side::Bottom : Side::Top;
+        for (int c = c0; c <= c1; c++)
+            if (R36GetTile(layer, c, r) != 0) return true;
+    return false;
 }
 
 struct Mover {
@@ -123,14 +140,22 @@ struct Layer {
 // record every contact. (Entity handles here come from world queries: world handles, stored in Contacts.)
 void Physics(float h, const Gravity *g, const WorldBounds *wb, Contacts &out,
              const flecs::query<const TileLayer, const TileCollider> &colliders,
+             const flecs::query<const TileLayer> &sensors,
              const flecs::query<Position, Body, const Sprite *> &bodies) {
-    std::vector<Layer> layers;
+    static std::vector<Layer> layers;   // scratch, kept between steps (clear() keeps the capacity)
+    layers.clear();
     colliders.each([&](flecs::entity e, const TileLayer &tl, const TileCollider &tc) {
         if (!tl.layer || !Live(tl.generation_)) return;
         R36SetTileCollision(tl.layer, tc.all);
         layers.push_back({e, tl.layer});
     });
-    std::vector<Mover> movers;
+    static std::vector<Layer> touchable;   // TileSensor layers: bodies overlapping a tile are reported
+    touchable.clear();
+    sensors.each([&](flecs::entity e, const TileLayer &tl) {
+        if (tl.layer && Live(tl.generation_)) touchable.push_back({e, tl.layer});
+    });
+    static std::vector<Mover> movers;
+    movers.clear();
     bodies.each([&](flecs::entity e, Position &p, Body &b, const Sprite *sprite) {
         if (!b.enabled) return;
         b.onFloor = false;
@@ -138,12 +163,10 @@ void Physics(float h, const Gravity *g, const WorldBounds *wb, Contacts &out,
         bool still = b.immovable && b.vx == 0 && b.vy == 0 && b.ax == 0 && b.ay == 0;
         if (!still) {
             bool pulled = g && b.gravity && !b.immovable;
-            b.vx += (b.ax + (pulled ? g->x : 0)) * h;
-            b.vy += (b.ay + (pulled ? g->y : 0)) * h;
-            if (b.ax == 0 && b.dragX > 0) b.vx = Approach(b.vx, 0, b.dragX * h);
-            if (b.ay == 0 && b.dragY > 0) b.vy = Approach(b.vy, 0, b.dragY * h);
-            if (b.maxVx > 0) b.vx = std::clamp(b.vx, -b.maxVx, b.maxVx);
-            if (b.maxVy > 0) b.vy = std::clamp(b.vy, -b.maxVy, b.maxVy);
+            ArcadeBody k = ToKernel(p, b, Box{p.x, p.y, 0, 0});   // (the velocity step does not use the box)
+            ArcadeIntegrate(&k, pulled ? g->x : 0, pulled ? g->y : 0, h);
+            b.vx = k.vx;
+            b.vy = k.vy;
             for (int axis = 0; axis < 2; axis++) {
                 float d = (axis == 0 ? b.vx : b.vy) * h;
                 (axis == 0 ? p.x : p.y) += d;
@@ -157,18 +180,23 @@ void Physics(float h, const Gravity *g, const WorldBounds *wb, Contacts &out,
                 }
             }
             if (b.worldBounds && wb && wb->w > 0) {
-                Box x = BodyBox(p, b, sprite);
-                if (x.x < wb->x) { p.x += wb->x - x.x; b.blocked.left = true; b.vx = -b.vx * b.bounce; }
-                if (x.x + x.w > wb->x + wb->w) { p.x -= x.x + x.w - wb->x - wb->w; b.blocked.right = true; b.vx = -b.vx * b.bounce; }
-                if (x.y < wb->y) { p.y += wb->y - x.y; b.blocked.top = true; b.vy = -b.vy * b.bounce; }
-                if (x.y + x.h > wb->y + wb->h) {
-                    p.y -= x.y + x.h - wb->y - wb->h;
-                    b.blocked.bottom = true;
-                    b.vy = -b.vy * b.bounce;
-                    b.onFloor = true;
-                }
+                ArcadeBody k = ToKernel(p, b, BodyBox(p, b, sprite));
+                k.blocked = {};
+                ArcadeKeepInBounds(&k, {wb->x, wb->y, wb->w, wb->h});
+                p.x = k.x;
+                p.y = k.y;
+                b.vx = k.vx;
+                b.vy = k.vy;
+                b.blocked.left |= k.blocked.left;
+                b.blocked.right |= k.blocked.right;
+                b.blocked.top |= k.blocked.up;
+                b.blocked.bottom |= k.blocked.down;
+                if (k.blocked.down) b.onFloor = true;
             }
         }
+        if (b.tiles)
+            for (const Layer &l : touchable)
+                if (OverlapsAnyTile(BodyBox(p, b, sprite), l.layer)) out.items.push_back({e, l.e, Side::None});
         movers.push_back({e, &p, &b, sprite, {}});
     });
     // bodies against bodies: sweep along x
@@ -181,40 +209,17 @@ void Physics(float h, const Gravity *g, const WorldBounds *wb, Contacts &out,
         for (size_t j = i + 1; j < movers.size(); j++) {
             Mover &b = movers[j];
             if (b.box.x >= a.box.x + a.box.w) break;
-            Box ra = a.box, rb = b.box;
-            float ox = std::min(ra.x + ra.w, rb.x + rb.w) - std::max(ra.x, rb.x);
-            float oy = std::min(ra.y + ra.h, rb.y + rb.h) - std::max(ra.y, rb.y);
-            if (ox <= 0 || oy <= 0) continue;
-            bool horizontal = ox < oy;
-            Side sa, sb;
-            if (horizontal) {
-                bool aLeft = ra.x + ra.w / 2 < rb.x + rb.w / 2;
-                sa = aLeft ? Side::Right : Side::Left;
-                sb = aLeft ? Side::Left : Side::Right;
-            } else {
-                bool aAbove = ra.y + ra.h / 2 < rb.y + rb.h / 2;
-                sa = aAbove ? Side::Bottom : Side::Top;
-                sb = aAbove ? Side::Top : Side::Bottom;
-            }
-            out.items.push_back({a.e, b.e, sa});
             Body &ba = *a.b, &bb = *b.b;
-            bool ia = ba.immovable, ib = bb.immovable;
-            if (ba.sensor || bb.sensor || (ia && ib)) continue;
-            float shareA = ia ? 0 : ib ? 1 : 0.5f, shareB = 1 - shareA;
-            float dir = (sa == Side::Right || sa == Side::Bottom) ? -1 : 1;   // a moves away from b
-            if (horizontal) {
-                a.p->x += dir * ox * shareA;
-                b.p->x -= dir * ox * shareB;
-                float va = ba.vx, vb = bb.vx;
-                if (!ia) ba.vx = ib ? vb - va * ba.bounce : (va + vb) / 2;
-                if (!ib) bb.vx = ia ? va - vb * bb.bounce : (va + vb) / 2;
-            } else {
-                a.p->y += dir * oy * shareA;
-                b.p->y -= dir * oy * shareB;
-                float va = ba.vy, vb = bb.vy;
-                if (!ia) ba.vy = ib ? vb - va * ba.bounce : (va + vb) / 2;
-                if (!ib) bb.vy = ia ? va - vb * bb.bounce : (va + vb) / 2;
-            }
+            ArcadeBody ka = ToKernel(*a.p, ba, a.box), kb = ToKernel(*b.p, bb, b.box);
+            ArcadeSide kside = ArcadeContactSide(&ka, &kb);
+            if (kside == ARCADE_NONE) continue;
+            Side sa = SideOf(kside);
+            Side sb = sa == Side::Right ? Side::Left : sa == Side::Left ? Side::Right : sa == Side::Bottom ? Side::Top : Side::Bottom;
+            out.items.push_back({a.e, b.e, sa});
+            if (ba.sensor || bb.sensor || (ba.immovable && bb.immovable)) continue;
+            ArcadeSeparate(&ka, &kb, kside);
+            a.p->x = ka.x; a.p->y = ka.y; ba.vx = ka.vx; ba.vy = ka.vy;
+            b.p->x = kb.x; b.p->y = kb.y; bb.vx = kb.vx; bb.vy = kb.vy;
             Block(ba.touching, sa);
             Block(bb.touching, sb);
             if (sa == Side::Bottom) ba.onFloor = true;
@@ -335,6 +340,7 @@ sim::sim(flecs::world &world) {
         })
         .member(&TileLayer::depth, "depth").member(&TileLayer::visible, "visible");
     world.component<TileCollider>().member(&TileCollider::all, "all");
+    world.component<TileSensor>();
     world.component<Contacts>().add(flecs::Singleton);
     world.component<Lifetime>().member(&Lifetime::seconds, "seconds");
     world.component<ObjectSize>().member(&ObjectSize::w, "w").member(&ObjectSize::h, "h")
@@ -362,6 +368,7 @@ sim::sim(flecs::world &world) {
     world.set(Contacts{});
 
     auto colliders = world.query_builder<const TileLayer, const TileCollider>().cached().build();
+    auto sensors = world.query_builder<const TileLayer>().with<TileSensor>().without<TileCollider>().cached().build();
     auto bodies = world.query_builder<Position, Body, const Sprite *>().cached().build();
 
     world.system<Clock>("Clock").kind(flecs::OnLoad).each([](flecs::iter &it, size_t, Clock &c) {
@@ -370,9 +377,9 @@ sim::sim(flecs::world &world) {
     });
     world.system<Contacts>("ClearContacts").kind(flecs::PostLoad).each([](Contacts &c) { c.items.clear(); });
     world.system<Contacts>("Physics").kind(flecs::OnValidate)
-        .each([colliders, bodies](flecs::iter &it, size_t, Contacts &contacts) {
+        .each([colliders, sensors, bodies](flecs::iter &it, size_t, Contacts &contacts) {
             flecs::world w = it.world();
-            Physics((float)it.delta_time(), w.try_get<Gravity>(), w.try_get<WorldBounds>(), contacts, colliders, bodies);
+            Physics((float)it.delta_time(), w.try_get<Gravity>(), w.try_get<WorldBounds>(), contacts, colliders, sensors, bodies);
         });
     world.system<Lifetime>("Lifetimes").kind(flecs::PostUpdate).each([](flecs::iter &it, size_t i, Lifetime &l) {
         l.seconds -= (float)it.delta_time();
@@ -417,6 +424,7 @@ flecs::entity SpawnTileLayer(flecs::world &world, R36Tilemap *map, const char *n
 int SpawnMapObjects(flecs::world &world, R36Tilemap *map, const char *objectLayer) {
     static R36MapObject objs[1024];
     int n = R36MapObjects(map, objectLayer, objs, 1024), made = 0;
+    if (n >= 1024) R36Log("ecs: SpawnMapObjects: reads at most 1024 objects from '%s', the rest are dropped", objectLayer);
     for (int i = 0; i < n; i++) {
         const R36MapObject &o = objs[i];
         if (!o.className[0]) continue;
@@ -525,12 +533,15 @@ drawing::drawing(flecs::world &world) {
             h.sheet = s.sheet;
             o->x = p.x + s.offsetX;
             o->y = p.y + s.offsetY;
+            // Only a change of key starts an animation: R36Play every frame would start a finished one-shot
+            // animation again (it must stay on its last frame), and log an unknown key 60 times a second.
             if (s.anim) {
-                R36Play(o, s.anim);
+                if (s.anim != h.anim && (!h.anim || strcmp(s.anim, h.anim) != 0)) R36Play(o, s.anim);
             } else {
                 if (o->anim) R36StopAnim(o);
                 o->frame = s.frame;
             }
+            h.anim = s.anim;
             o->angle = s.angle;
             o->scaleX = s.scaleX;
             o->scaleY = s.scaleY;

@@ -100,6 +100,7 @@ void R36SoundsClose(void) {
 void R36PlaySoundPitch(const char *name, float pitch) {
     int i = SynthFind(bank, name);
     if (i < 0) {
+        if (!name) { R36Log("sounds: R36PlaySound(NULL)"); return; }
         if (!IsAudioDeviceReady()) return;
         for (int k = 0; k < unknownCount; k++)
             if (strcmp(unknown[k], name) == 0) return;

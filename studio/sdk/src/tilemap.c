@@ -1,5 +1,5 @@
 // tilemap.c - maps made with the Tiled editor, saved as JSON (.tmj / .json; tilesets embedded or as .tsj).
-// Tile layers become R36TileLayer objects (drawn and collided in world2d.c); object layers and custom
+// Tile layers become R36TileLayer objects (drawn and collided in objects2d.c and scenery2d.c); object layers and custom
 // properties are read with R36MapObjects and R36Prop*.
 #include "world2d_internal.h"
 #include "cJSON.h"
@@ -17,7 +17,7 @@ typedef struct MapEntry {
 } MapEntry;
 
 static MapEntry *maps;
-static int mapCount, mapCap;
+static int mapCount;
 
 static const char *Str(const cJSON *o, const char *key, const char *fallback) {
     const cJSON *v = cJSON_GetObjectItemCaseSensitive(o, key);
@@ -99,6 +99,10 @@ static bool LoadTileset(Tileset *ts, const cJSON *j, const char *folder) {
     ts->columns = (int)Num(j, "columns", 0);
     ts->margin = (int)Num(j, "margin", 0);
     ts->spacing = (int)Num(j, "spacing", 0);
+    if (ts->tileW <= 0 || ts->tileH <= 0) {   // (the sizes divide below)
+        R36Log("2d: tileset '%s' has no tile size (tilewidth, tileheight)", Str(j, "name", "?"));
+        return false;
+    }
     const char *image = Str(j, "image", NULL);
     if (!image) {
         R36Log("2d: tileset '%s' has no single image (image collections are not supported)", Str(j, "name", "?"));
@@ -256,7 +260,7 @@ R36Tilemap *R36LoadTilemap(const char *path) {
     m->pub.tileHeight = (int)Num(j, "tileheight", 32);
     m->pub.widthPixels = (float)(m->pub.width * m->pub.tileWidth);
     m->pub.heightPixels = (float)(m->pub.height * m->pub.tileHeight);
-    maps = realloc(maps, sizeof(MapEntry) * (size_t)(mapCap = mapCount + 1));
+    maps = realloc(maps, sizeof(MapEntry) * (size_t)(mapCount + 1));
     MapEntry *e = &maps[mapCount++];
     memset(e, 0, sizeof *e);
     e->map = m;
@@ -313,9 +317,22 @@ bool TileCollides(const TileLayerImpl *l, int gid) {
     return ts && ts->collides[local];
 }
 
+// A map freed by a scene start leaves its empty shell behind (a few bytes), so a game that kept the pointer gets one
+// clear line instead of reading freed memory. The shells are NEVER freed (not even by TilemapsReset), on purpose:
+// freeing them would turn that check into a use after free. (LeakSanitizer would list them if leak checks are on.)
+static bool Stale(const R36Tilemap *mp, const char *fn) {
+    if (!mp || !((const TilemapImpl *)mp)->dead) return false;
+    R36Log("2d: %s: this map was loaded before the scene started: load it in the scene's create", fn);
+    return true;
+}
+
 R36TileLayer *R36AddTileLayer(R36Tilemap *mp, const char *name) {
     TilemapImpl *m = (TilemapImpl *)mp;
-    if (!m) return NULL;
+    if (!m || Stale(mp, "R36AddTileLayer")) return NULL;
+    if (!name) {
+        R36Log("2d: R36AddTileLayer: no layer name");
+        return NULL;
+    }
     for (int i = 0; i < m->layerCount; i++) {
         TileLayerData *d = &m->layers[i];
         if (strcmp(d->name, name) != 0) continue;
@@ -422,7 +439,11 @@ int R36TileAt(const R36TileLayer *lp, float x, float y) {
 
 int R36MapObjects(const R36Tilemap *mp, const char *layerName, R36MapObject *out, int max) {
     const TilemapImpl *m = (const TilemapImpl *)mp;
-    if (!m) return 0;
+    if (!m || Stale(mp, "R36MapObjects")) return 0;
+    if (!layerName) {
+        R36Log("2d: R36MapObjects: no layer name");
+        return 0;
+    }
     for (int i = 0; i < m->objectLayerCount; i++) {
         if (strcmp(m->objectLayers[i].name, layerName) != 0) continue;
         int n = m->objectLayers[i].count < max ? m->objectLayers[i].count : max;
@@ -435,6 +456,7 @@ int R36MapObjects(const R36Tilemap *mp, const char *layerName, R36MapObject *out
 
 bool R36FindMapObject(const R36Tilemap *mp, const char *name, R36MapObject *out) {
     const TilemapImpl *m = (const TilemapImpl *)mp;
+    if (Stale(mp, "R36FindMapObject")) return false;
     for (int i = 0; m && i < m->objectLayerCount; i++)
         for (int k = 0; k < m->objectLayers[i].count; k++)
             if (strcmp(m->objectLayers[i].objects[k].name, name) == 0) {
@@ -445,6 +467,7 @@ bool R36FindMapObject(const R36Tilemap *mp, const char *name, R36MapObject *out)
 }
 
 const void *R36MapProps(const R36Tilemap *mp) {
+    if (Stale(mp, "R36MapProps")) return NULL;
     for (int i = 0; i < mapCount; i++)
         if (&maps[i].map->pub == mp) return cJSON_GetObjectItemCaseSensitive(maps[i].json, "properties");
     return NULL;
@@ -462,16 +485,23 @@ void TilemapFree(TilemapImpl *m) {
     free(m->tilesets);
     free(m->layers);
     free(m->objectLayers);
-    free(m);
 }
 
-// Maps belong to the scene that loaded them.
+// Maps belong to the scene that loaded them. Only their contents are freed: the shell stays, marked dead.
 void TilemapsClear(void) {
     for (int i = 0; i < mapCount; i++) {
         TilemapFree(maps[i].map);
+        memset(maps[i].map, 0, sizeof *maps[i].map);
+        maps[i].map->dead = true;
         cJSON_Delete(maps[i].json);
         for (int k = 0; k < maps[i].extraCount; k++) cJSON_Delete(maps[i].extra[k]);
         free(maps[i].extra);
     }
     mapCount = 0;
+}
+
+void TilemapsReset(void) {
+    TilemapsClear();
+    free(maps);
+    maps = NULL;
 }

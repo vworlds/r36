@@ -109,9 +109,19 @@ struct Edge {
 };
 
 // Solid tiles whose collision is the whole square (no shapes of their own in the tileset).
+// "Has no shape of its own" is asked once per tile id while a layer is built (R36TileShapes walks the tileset's
+// JSON, and logs every rotated shape it meets), so a rotated shape is logged once per tile id, not once per cell.
+std::unordered_map<int, bool> gNoShapes;   // tile id -> no shapes; cleared when a layer's body is made
+
 bool SquareTile(const R36TileLayer *layer, int c, int r) {
-    R36TileShape none[1];
-    return R36TileSolid(layer, c, r) && R36TileShapes(layer, c, r, none, 1) == 0;
+    if (!R36TileSolid(layer, c, r)) return false;
+    const int id = R36GetTile(layer, c, r);
+    auto it = gNoShapes.find(id);
+    if (it == gNoShapes.end()) {
+        R36TileShape none[1];
+        it = gNoShapes.emplace(id, R36TileShapes(layer, c, r, none, 1) == 0).first;
+    }
+    return it->second;
 }
 
 // Edges around every square solid tile that borders another kind of tile, directed so that the solid side is on the left
@@ -203,6 +213,7 @@ void AddTileShapes(flecs::entity e, const R36TileLayer *layer, int c, int r, dou
 }
 
 void MakeTileBody(flecs::entity e, const R36TileLayer *layer, double ppm) {
+    gNoShapes.clear();
     vphysics::create_body(e, {.type = vphysics::BodyType::STATIC});
     for (const auto &loop : TileOutlines(layer, ppm)) vphysics::add_chain(e, {}, loop);
     const R36Tilemap *m = layer->map;
@@ -314,7 +325,8 @@ box2d::box2d(flecs::world &world) {
         .kind(flecs::OnValidate)
         .with<vphysics::Body>()
         .run([](flecs::iter &it) {
-            std::unordered_set<unsigned long long> seen;
+            static std::unordered_set<unsigned long long> seen;   // scratch, kept between steps
+            seen.clear();
             while (it.next()) {
                 auto rb = it.field<RigidBody>(0);
                 auto &contacts = it.field<Contacts>(1)[0];

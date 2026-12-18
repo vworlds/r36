@@ -101,7 +101,13 @@ struct TileCollider {
     bool all = false;
 };
 
+// A tag for a tile layer that reports overlaps (hazard tiles, water, ladders): each body whose box overlaps one of
+// its non-empty tiles gets a contact with it every step. Opt-in, like R36AddOverlap in the 2D layer.
+struct TileSensor {};
+
 // One contact of this step: a touched b (another body, or a TileCollider layer's entity), on a's side `side`.
+// A TileLayer with the TileSensor tag (and no TileCollider) does not stop bodies: each body whose box overlaps one
+// of its non-empty tiles gets a contact with b = the layer's entity and side None, every step.
 // The entities are world handles: change them from a system with a.stage(it) (guide: commands-and-staging).
 struct Contact {
     flecs::entity a, b;
@@ -114,8 +120,9 @@ struct Contact {
 //           for (const r36::Contact &c : contacts.Between<Player, Coin>()) { level.score++; c.b.stage(it).destruct(); }
 //       });
 struct Contacts {
-    std::vector<Contact> items;      // each pair of bodies once; a tile stop once, with a = the body
+    std::vector<Contact> items;      // each pair of bodies once; a tile stop (or overlap) once, with a = the body
     // The contacts where one entity has A and the other has B, ordered so that a has A (side: a's side).
+    // Returns a new vector each call: fine for a few calls per step; in a hot loop, filter `items` yourself.
     template <typename A, typename B>
     std::vector<Contact> Between() const;
 };
@@ -194,7 +201,9 @@ int SpawnMapObjects(flecs::world &world, R36Tilemap *map, const char *objectLaye
 // 2D-layer objects in OnStore and removes them with the component (or the entity, or the world).
 
 // A picture from a sheet (r36_2d.h: R36LoadSheet), centred on the Position. anim: an animation key to play
-// (changing it starts the new one; nullptr: show `frame`). Use string literals (keys that never go away).
+// (changing it starts the new one; nullptr: show `frame`). An animation that does not loop plays once and stays on
+// its last frame: to play it again, set anim to nullptr (or another key) for a step. Use string literals (keys
+// that never go away).
 struct Sprite {
     const char *sheet = nullptr;
     int frame = 0;
