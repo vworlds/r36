@@ -3,6 +3,8 @@
 #include <gtest/gtest.h>
 
 #include <cstdio>
+#include <cstring>
+#include <string>
 
 #include "r36_ecs.hpp"
 #include "../src/r36_internal.h"
@@ -238,4 +240,39 @@ TEST(Layer2D, ABodyOverTilesOfASceneryLayerGetsAContact) {
     EXPECT_EQ(n, 1);
     (void)out;
     layer.destruct();
+}
+
+// Text longer than the 255 bytes the object holds is cut at a character boundary (never inside a UTF-8 character).
+TEST(Layer2D, LongTextIsCutAtACharacter) {
+    std::string s;
+    for (int i = 0; i < 200; i++) s += "é";   // 2 bytes each: 400 bytes
+    R36Text *t = R36AddText(0, 0, s.c_str(), R36TextStyle{});
+    size_t n = strlen(t->text);
+    EXPECT_LE(n, sizeof t->text - 1);
+    EXPECT_EQ(n % 2, 0u);   // whole characters only
+    R36SetText(t, "%s", s.c_str());
+    EXPECT_EQ(strlen(t->text) % 2, 0u);
+    R36Destroy(t);
+    R36World2DUpdate(kFrame);
+}
+
+// Bad names do not crash.
+TEST(Layer2D, NullLayerNames) {
+    FILE *f = fopen("/tmp/r36-layer2d-null.tmj", "w");
+    ASSERT_NE(f, nullptr);
+    fputs(R"({"type": "map", "orientation": "orthogonal", "width": 1, "height": 1, "tilewidth": 8, "tileheight": 8,
+              "tilesets": [], "layers": [{"type": "tilelayer", "name": "ground", "data": [0]}]})", f);
+    fclose(f);
+    R36Tilemap *map = R36LoadTilemap("/tmp/r36-layer2d-null.tmj");
+    ASSERT_NE(map, nullptr);
+    EXPECT_EQ(R36AddTileLayer(map, nullptr), nullptr);
+    EXPECT_EQ(R36MapObjects(map, nullptr, nullptr, 0), 0);
+}
+
+// A tween on a field of an object destroyed in the same frame is refused (the object is freed at the end of the frame).
+TEST(Layer2D, TweenOnADestroyedObjectIsRefused) {
+    R36Sprite *s = R36AddZone(0, 0, 4, 4);
+    R36Destroy(s);
+    EXPECT_EQ(R36TweenTo(&s->x, 10, 1, R36_EASE_LINEAR), nullptr);
+    R36World2DUpdate(kFrame);
 }

@@ -18,6 +18,12 @@
 #include <string.h>
 
 #define MAX_KEY 64
+
+// Stores a key; a key that does not fit is logged (it would be cut, and then never found by its full name).
+static void StoreKey(char *dst, const char *key, const char *what) {
+    if (key && strlen(key) >= MAX_KEY) R36Log("2d: %s: key '%.20s...' is longer than %d characters and is cut", what, key, MAX_KEY - 1);
+    snprintf(dst, MAX_KEY, "%s", key ? key : "");
+}
 #define MAX_LAYER_TILES 192   // cached scenery pieces at once: 3 atlas pages of 64 (17 MB each)
 
 // ------------------------------------------------------------------------------------------------ assets
@@ -63,10 +69,15 @@ static int FindAnim(const char *key) {
     return -1;
 }
 
-static const FontEntry *FindFont(const char *key) {
+static int FindFontIndex(const char *key) {
     for (int i = 0; key && i < fontCount; i++)
-        if (strcmp(fonts[i].key, key) == 0) return &fonts[i];
-    return NULL;
+        if (strcmp(fonts[i].key, key) == 0) return i;
+    return -1;
+}
+
+static const FontEntry *FindFont(const char *key) {
+    int i = FindFontIndex(key);
+    return i < 0 ? NULL : &fonts[i];
 }
 
 static void *Grow(void *array, int count, int *capacity, size_t item) {
@@ -90,7 +101,7 @@ static void AddSheetTexture(const char *key, Image img, int fw, int fh) {
         sheets = Grow(sheets, sheetCount, &sheetCap, sizeof(Sheet));
         i = sheetCount++;
         memset(&sheets[i], 0, sizeof(Sheet));
-        snprintf(sheets[i].key, MAX_KEY, "%s", key);
+        StoreKey(sheets[i].key, key, "sheet");
         sheets[i].scale = 1;
     } else if (sheets[i].texture.id) {
         UnloadTexture(sheets[i].texture);
@@ -164,11 +175,18 @@ void R36LoadFont(const char *key, const char *path, int size, const char *extraC
         return;
     }
     SetTextureFilter(f.texture, R36InternalPixelArt() ? TEXTURE_FILTER_POINT : TEXTURE_FILTER_BILINEAR);
-    fonts = Grow(fonts, fontCount, &fontCap, sizeof(FontEntry));
-    FontEntry *e = &fonts[fontCount++];
+    int fi = FindFontIndex(key);
+    FontEntry *e;
+    if (fi >= 0) {   // loaded already: replaced in place (like R36LoadSheet)
+        e = &fonts[fi];
+        UnloadFont(e->font);
+    } else {
+        fonts = Grow(fonts, fontCount, &fontCap, sizeof(FontEntry));
+        e = &fonts[fontCount++];
+    }
     memset(e, 0, sizeof *e);
-    snprintf(e->key, MAX_KEY, "%s", key);
-    snprintf(e->fallback, MAX_KEY, "%s", fallback ? fallback : "");
+    StoreKey(e->key, key, "R36LoadFont");
+    StoreKey(e->fallback, fallback, "R36LoadFont");
     e->font = f;
 }
 
@@ -187,7 +205,7 @@ static void AddAnim(const char *key, const char *sheet, const int *frames, int c
         free(anims[i].frames);
     }
     Anim *a = &anims[i];
-    snprintf(a->key, MAX_KEY, "%s", key);
+    StoreKey(a->key, key, "animation");
     a->sheet = si;
     a->frames = malloc(sizeof(int) * (size_t)(count > 0 ? count : 1));
     a->count = count > 0 ? count : 1;
@@ -225,6 +243,7 @@ typedef struct TextImpl {
     float w, h, pad;    // size of the text, and the outline margin around it in the texture
     bool dirty;         // the picture (rt) is out of date: drawn by RenderText, before any drawing starts
     bool measureDirty;  // w, h and pad are out of date: MeasureText (CPU only, safe to call anywhere)
+    bool cutLogged;     // "the text is cut" was said for this text
 } TextImpl;
 
 typedef struct LayerImpl {
@@ -972,6 +991,13 @@ static float Ease(R36Ease e, float p) {
 
 R36Tween *R36TweenTo(float *value, float to, float seconds, R36Ease ease) {
     if (!value) return NULL;
+    for (int i = 0; i < objCount; i++) {   // a field of an object already destroyed: it would be freed under the tween
+        const char *lo = (const char *)objs[i], *v = (const char *)value;
+        if (HEADER(objs[i])->destroyed && v >= lo && v < lo + HEADER(objs[i])->size) {
+            R36Log("2d: R36TweenTo: the object was destroyed; no tween made");
+            return NULL;
+        }
+    }
     TweenImpl *t = calloc(1, sizeof *t);
     t->value = value;
     t->to = to;
@@ -1090,9 +1116,6 @@ static void StepTimers(float h) {
 
 // ------------------------------------------------------------------------------------------------ text
 
-// The default font is the studio's pixel font (text.c): no extra spacing (raylib's own font had size/10).
-static float TextSpacing(const Font *f, float size) { (void)f; (void)size; return 0; }
-
 // The font that has this character (the style's font, its fallback chain, or the style's font's '?').
 static const Font *FontFor(const FontEntry *e, int cp, Font *def) {
     for (int depth = 0; e && depth < 4; depth++) {
@@ -1109,7 +1132,7 @@ typedef struct TextLine {
     float width;
 } TextLine;
 
-static int SplitLines(const TextImpl *t, const FontEntry *fe, Font *base, float size, TextLine *lines, int max) {
+static int SplitLines(TextImpl *t, const FontEntry *fe, Font *base, float size, TextLine *lines, int max) {
     int n = 0;
     const char *p = t->pub.text;
     while (n < max) {
@@ -1122,12 +1145,16 @@ static int SplitLines(const TextImpl *t, const FontEntry *fe, Font *base, float 
             int gi = GetGlyphIndex(*f, cp);
             float scale = size / (float)f->baseSize;
             float adv = f->glyphs[gi].advanceX ? (float)f->glyphs[gi].advanceX : f->recs[gi].width;
-            l->width += adv * scale + TextSpacing(f, size);
+            l->width += adv * scale;
             p += len;
         }
         l->bytes = (int)(p - l->start);
         if (*p != '\n') break;
         p++;
+        if (n == max && *p && !t->cutLogged) {
+            t->cutLogged = true;
+            R36Log("2d: text has more than %d lines: the rest is not shown", max);
+        }
     }
     return n;
 }
@@ -1217,13 +1244,28 @@ static void RenderText(TextImpl *t) {
                     }
                 }
                 float adv = f->glyphs[gi].advanceX ? (float)f->glyphs[gi].advanceX : f->recs[gi].width;
-                x += adv * scale + TextSpacing(f, size);
+                x += adv * scale;
                 p += len;
             }
         }
     }
     EndBlendMode();
     EndTextureMode();
+}
+
+// Copies text into the object's buffer. What does not fit is cut at a character boundary, and said once per text.
+static void StoreText(TextImpl *t, const char *src) {
+    size_t cap = sizeof t->pub.text, len = strlen(src);
+    if (len >= cap) {
+        len = cap - 1;
+        while (len > 0 && ((unsigned char)src[len] & 0xC0) == 0x80) len--;   // not inside a UTF-8 character
+        if (!t->cutLogged) {
+            t->cutLogged = true;
+            R36Log("2d: text is longer than %d bytes and is cut: '%.24s...'", (int)cap - 1, src);
+        }
+    }
+    memcpy(t->pub.text, src, len);
+    t->pub.text[len] = 0;
 }
 
 R36Text *R36AddText(float x, float y, const char *text, R36TextStyle style) {
@@ -1236,19 +1278,22 @@ R36Text *R36AddText(float x, float y, const char *text, R36TextStyle style) {
     if (style.lineSpacing <= 0) style.lineSpacing = style.size * 1.2f;
     if (style.font && !FindFont(style.font)) R36Log("2d: R36AddText: no font '%s' (R36LoadFont first)", style.font);
     t->style = style;
-    snprintf(t->pub.text, sizeof t->pub.text, "%s", text ? text : "");
+    StoreText(t, text ? text : "");
     t->dirty = t->measureDirty = true;
     return &t->pub;
 }
 
 void R36SetText(R36Text *tp, const char *format, ...) {
-    char buf[sizeof tp->text];
+    char buf[1024];   // longer than the text: what does not fit in the text is cut (and said) by StoreText
     va_list ap;
     va_start(ap, format);
     vsnprintf(buf, sizeof buf, format, ap);
     va_end(ap);
-    if (strcmp(buf, tp->text) == 0) return;
-    memcpy(tp->text, buf, sizeof buf);
+    TextImpl *t = (TextImpl *)tp;
+    char old[sizeof tp->text];
+    memcpy(old, tp->text, sizeof old);
+    StoreText(t, buf);
+    if (memcmp(old, tp->text, sizeof old) == 0) return;
     ((TextImpl *)tp)->dirty = ((TextImpl *)tp)->measureDirty = true;
 }
 
