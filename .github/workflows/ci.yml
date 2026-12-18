@@ -1,0 +1,100 @@
+# CI: from a clean checkout, the same checks studio/AGENTS.md asks agents to run by hand.
+# Warnings in the SDK's own libraries (studio/sdk/src) fail the build (R36_WERROR=1).
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  R36_WERROR: "1"
+
+jobs:
+  tests:
+    name: Tests (plain and AddressSanitizer)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      # The image is built once and cached in GitHub's cache; the key is the Dockerfile's hash (layers are
+      # content-addressed, so a changed Dockerfile rebuilds only what changed).
+      - name: r36-sdk:1 image
+        uses: docker/build-push-action@v6
+        with:
+          context: studio/docker
+          file: studio/docker/Dockerfile
+          tags: r36-sdk:1
+          load: true
+          cache-from: type=gha,scope=r36-sdk-${{ hashFiles('studio/docker/Dockerfile') }}
+          cache-to: type=gha,mode=max,scope=r36-sdk-${{ hashFiles('studio/docker/Dockerfile') }}
+      - name: SDK tests
+        working-directory: studio
+        run: tools/r36 test sdk/tests
+      - name: SDK tests with AddressSanitizer and UBSan
+        working-directory: studio
+        run: tools/r36 test --asan sdk/tests
+      - name: Rule tests of the examples
+        working-directory: studio
+        run: |
+          for g in platformer slime-smash; do
+            tools/r36 test examples/$g
+            tools/r36 test --asan examples/$g
+          done
+
+  build:
+    name: Build ${{ matrix.game }} for ${{ matrix.target }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: desktop, game: games/stars }
+          - { target: r36,     game: games/stars }
+          - { target: web,     game: games/stars }
+          - { target: r36,     game: examples/platformer }     # ECS
+          - { target: web,     game: examples/platformer }
+          - { target: r36,     game: examples/slime-smash }    # ECS + BOX2D
+          - { target: web,     game: examples/slime-smash }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: r36-sdk:1 image
+        if: matrix.target != 'web'
+        uses: docker/build-push-action@v6
+        with:
+          context: studio/docker
+          file: studio/docker/Dockerfile
+          tags: r36-sdk:1
+          load: true
+          cache-from: type=gha,scope=r36-sdk-${{ hashFiles('studio/docker/Dockerfile') }}
+          cache-to: type=gha,mode=max,scope=r36-sdk-${{ hashFiles('studio/docker/Dockerfile') }}
+      - name: r36-sdk-web:1 image
+        if: matrix.target == 'web'
+        uses: docker/build-push-action@v6
+        with:
+          context: studio/docker
+          file: studio/docker/Dockerfile.web
+          tags: r36-sdk-web:1
+          load: true
+          cache-from: type=gha,scope=r36-sdk-web-${{ hashFiles('studio/docker/Dockerfile.web') }}
+          cache-to: type=gha,mode=max,scope=r36-sdk-web-${{ hashFiles('studio/docker/Dockerfile.web') }}
+      - name: Emscripten cache
+        if: matrix.target == 'web'
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/r36/emcache
+          key: emcache-${{ hashFiles('studio/docker/Dockerfile.web') }}
+      - name: Build
+        working-directory: studio
+        run: tools/r36 build ${{ matrix.target }} ${{ matrix.game }}

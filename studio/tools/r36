@@ -42,8 +42,9 @@ Building
   r36 new <folder> [title] [--cpp | --ecs]   start a new game from the template (--cpp: C++ instead of C;
                               --ecs: a Flecs game with rules, looks and tests; the author comes from
                               R36_AUTHOR or git's user.name)
-  r36 test [game] [-- gtest options]   build and run a Flecs game's GoogleTest suite (no window needed),
+  r36 test [--asan] [game] [-- gtest options]   build and run a Flecs game's GoogleTest suite (no window needed),
                               e.g. r36 test -- --gtest_filter=*coin*
+                              (--asan: with AddressSanitizer and UBSan on the r36 libraries and the tests)
   r36 clean [game]            delete the build folders
 
 Debugging (add --sim to talk to the game running on the laptop instead of the console)
@@ -129,7 +130,7 @@ build() {
     local cache="$HOME/.cache/r36/emcache"
     mkdir -p "$cache"
     # Same paths inside and outside the container, so compiler messages point at real files.
-    docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -e EM_CACHE=/emcache -v "$cache:/emcache" \
+    docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -e EM_CACHE=/emcache -e R36_WERROR="${R36_WERROR:-}" -v "$cache:/emcache" \
         -v "$SDK:$SDK:ro" -v "$dir:$dir" -w "$dir" "$image" \
         sh -c "cmake -S . -B build/$target -G Ninja -DR36_SDK=$SDK $config > build-$target.cmake.log 2>&1 \
                || { cat build-$target.cmake.log; exit 1; }; rm -f build-$target.cmake.log; cmake --build build/$target" \
@@ -226,19 +227,26 @@ cmd_status() {
     run_dir_cmd "$sim" 'echo "running: $(cat $RUN/current 2>/dev/null || echo "launcher or nothing")"; cat $RUN/status 2>/dev/null; true'
 }
 
-# r36 test [game] [-- gtest options]: builds the game's TESTS (r36_game) for the laptop and runs them, headless.
+# r36 test [--asan] [game] [-- gtest options]: builds the game's TESTS (r36_game) for the laptop and runs them, headless.
+# --asan: the r36 libraries and the tests are built with AddressSanitizer and UBSan (memory bugs fail the run).
+# R36_WERROR=1 makes warnings in the r36 libraries errors (CI does).
 cmd_test() {
-    local dir
+    local dir asan=0 bdir=test cfg=""
+    while [[ "${1:-}" == --asan ]]; do asan=1; shift; done
     if [[ -n "${1:-}" && "${1:0:1}" != "-" ]]; then dir=$(game_dir "$1"); shift; else dir=$(game_dir .); fi
+    while [[ "${1:-}" == --asan ]]; do asan=1; shift; done
     [[ "${1:-}" == "--" ]] && shift
     local opts; opts=$(printf ' %q' "$@")   # GoogleTest options, e.g. --gtest_filter=*coin*
+    if [[ $asan == 1 ]]; then bdir=test-asan; cfg="-DR36_SANITIZE=ON"; fi
     ensure_image "$IMAGE" Dockerfile
-    docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -e R36_GAME_DIR="$dir" \
+    # (no docker -t: works without a terminal, as in CI)
+    docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -e R36_GAME_DIR="$dir" -e R36_WERROR="${R36_WERROR:-}" \
+        -e ASAN_OPTIONS=detect_leaks=0:abort_on_error=0 -e UBSAN_OPTIONS=print_stacktrace=1 \
         -v "$SDK:$SDK:ro" -v "$dir:$dir" -w "$dir" "$IMAGE" \
-        sh -c "cmake -S . -B build/test -G Ninja -DR36_SDK=$SDK -DR36_TARGET=desktop -DR36_TESTS=ON \
-                 > build-test.cmake.log 2>&1 || { cat build-test.cmake.log; exit 1; }; rm -f build-test.cmake.log
-               cmake --build build/test --target tests || exit 1
-               ./build/test/tests$opts" \
+        sh -c "cmake -S . -B build/$bdir -G Ninja -DR36_SDK=$SDK -DR36_TARGET=desktop -DR36_TESTS=ON $cfg \
+                 > build-$bdir.cmake.log 2>&1 || { cat build-$bdir.cmake.log; exit 1; }; rm -f build-$bdir.cmake.log
+               cmake --build build/$bdir --target tests || exit 1
+               ./build/$bdir/tests$opts" \
         || die "tests failed (see above)"
 }
 
