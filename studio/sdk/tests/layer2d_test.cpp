@@ -1,0 +1,135 @@
+// The 2D layer without a window (no drawing): colliders whose callbacks change the world, one-shot animations of
+// Flecs sprites, and small things that used to crash on bad arguments.
+#include <gtest/gtest.h>
+
+#include <cstdio>
+
+#include "r36_ecs.hpp"
+#include "../src/r36_internal.h"
+
+namespace {
+
+const float kFrame = 1 / 60.0f;
+
+R36Group *group;
+int hits, otherHits;
+
+void GrowGroup(R36Sprite *, R36Sprite *) {   // e.g. an enemy that splits when it is hit
+    hits++;
+    for (int i = 0; i < 200; i++) R36GroupAdd(group, R36AddZone(5000 + i * 10.0f, 5000, 4, 4));
+}
+
+void DropGroup(R36Sprite *, R36Sprite *) {
+    hits++;
+    R36Destroy(group);
+    group = nullptr;
+}
+
+void CountOther(R36Sprite *, R36Sprite *) { otherHits++; }
+
+void Sweep(std::initializer_list<R36Sprite *> sprites) {   // leave the shared 2D layer as it was
+    for (R36Sprite *s : sprites) R36Destroy(s);
+    R36World2DUpdate(kFrame);
+}
+
+}  // namespace
+
+// A hit callback that adds sprites to the group being looped over: the group's list moves (realloc), and the loop
+// used to keep reading the old one.
+TEST(Layer2D, AHitCallbackMayGrowItsGroup) {
+    int before = R36InternalObjectCount();
+    R36Sprite *player = R36AddZone(0, 0, 10, 10);
+    group = R36AddGroup();
+    for (int i = 0; i < 3; i++) R36GroupAdd(group, R36AddZone(2, 2, 10, 10));
+    hits = 0;
+    R36AddOverlap(player, group, GrowGroup);
+    R36World2DUpdate(kFrame);
+    EXPECT_EQ(hits, 3) << "the three that overlap, once each; the new ones are far away";
+    EXPECT_EQ(R36GroupCount(group), 603);
+    for (int i = R36GroupCount(group) - 1; i >= 0; i--) R36Destroy(R36GroupGet(group, i));
+    Sweep({player});
+    R36Destroy(group);
+    EXPECT_EQ(R36InternalObjectCount(), before);
+}
+
+// A hit callback that destroys its own group (the collider goes with it): the loop stops there, and the collider
+// that takes its place in the list still runs this step.
+TEST(Layer2D, AHitCallbackMayDestroyItsGroup) {
+    R36Sprite *player = R36AddZone(0, 0, 10, 10);
+    R36Sprite *one = R36AddZone(2, 2, 10, 10), *two = R36AddZone(3, 3, 10, 10), *wall = R36AddZone(4, 4, 10, 10);
+    group = R36AddGroup();
+    R36GroupAdd(group, one);
+    R36GroupAdd(group, two);
+    hits = otherHits = 0;
+    R36AddOverlap(player, group, DropGroup);
+    R36AddOverlap(player, wall, CountOther);
+    R36World2DUpdate(kFrame);
+    EXPECT_EQ(hits, 1);
+    EXPECT_EQ(otherHits, 1);
+    Sweep({player, one, two, wall});
+}
+
+// A Sprite's animation that does not loop plays once and stays on its last frame (SyncSprites used to call R36Play
+// every frame, which starts a finished animation again: one-shot animations looped).
+TEST(Layer2D, AOneShotAnimationOfAnEntityPlaysOnce) {
+    Image strip = GenImageColor(64, 16, WHITE);
+    R36AddSheet("layer2d_strip", strip, 16, 16);   // 4 frames
+    UnloadImage(strip);
+    R36AddAnim("layer2d_once", "layer2d_strip", 0, 3, 60, 0);
+    {
+        flecs::world world;
+        world.import<r36::drawing>();
+        flecs::entity e = world.entity().set(r36::Position{0, 0}).set(r36::Sprite{.sheet = "layer2d_strip", .anim = "layer2d_once"});
+        bool done = false;
+        for (int i = 0; i < 30; i++) {
+            r36::Step(world);
+            R36World2DUpdate(kFrame);
+            R36Sprite *s = r36::SpriteOf(e);
+            ASSERT_NE(s, nullptr);
+            if (done) {
+                EXPECT_TRUE(R36AnimDone(s)) << "frame " << i;
+                EXPECT_EQ(s->frame, 3) << "frame " << i;
+            }
+            done = done || R36AnimDone(s);
+        }
+        EXPECT_TRUE(done);
+        // another key, then the first again: it plays again
+        e.get_mut<r36::Sprite>().anim = nullptr;
+        r36::Step(world);
+        e.get_mut<r36::Sprite>().anim = "layer2d_once";
+        r36::Step(world);
+        EXPECT_FALSE(R36AnimDone(r36::SpriteOf(e)));
+        EXPECT_EQ(r36::SpriteOf(e)->frame, 0);
+    }
+    R36World2DUpdate(kFrame);
+}
+
+// Texts have no size without a window, and asking does not crash (no fonts or textures there).
+TEST(Layer2D, TextsWithoutAWindow) {
+    R36Text *t = R36AddText(0, 0, "hello", R36TextStyle{});
+    EXPECT_EQ(R36TextWidth(t), 0);
+    R36World2DUpdate(kFrame);
+    R36Destroy(t);
+    R36World2DUpdate(kFrame);
+}
+
+TEST(Layer2D, LoadNumberWithABadName) {
+    EXPECT_EQ(R36LoadNumber(nullptr, 7), 7);
+    EXPECT_EQ(R36LoadNumber("not a name!", 7), 7);
+}
+
+// A tileset without tilewidth/tileheight used to divide by zero.
+TEST(Layer2D, ATilesetWithoutATileSize) {
+    Image img = GenImageColor(32, 32, WHITE);
+    ASSERT_TRUE(ExportImage(img, "/tmp/r36-layer2d-tiles.png"));
+    UnloadImage(img);
+    FILE *f = fopen("/tmp/r36-layer2d-test.tmj", "w");
+    ASSERT_NE(f, nullptr);
+    fputs(R"({"type": "map", "orientation": "orthogonal", "width": 2, "height": 2, "tilewidth": 32, "tileheight": 32,
+              "tilesets": [{"firstgid": 1, "name": "broken", "image": "r36-layer2d-tiles.png"}],
+              "layers": [{"type": "tilelayer", "name": "ground", "data": [1, 0, 0, 1]}]})", f);
+    fclose(f);
+    R36Tilemap *map = R36LoadTilemap("/tmp/r36-layer2d-test.tmj");
+    ASSERT_NE(map, nullptr);
+    EXPECT_EQ(map->width, 2);
+}

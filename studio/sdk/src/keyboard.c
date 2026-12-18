@@ -87,7 +87,11 @@ void R36KeyboardOpen(char *text, int capacity, float x, float y, int flags) {
     K.open = true;
     K.target = text;
     K.capacity = capacity < MAX_TEXT ? capacity : MAX_TEXT;
-    if (text) {
+    if (K.capacity < 1) {   // no room for any text (the sizes below would wrap around): nothing can be typed
+        R36Log("keyboard: R36KeyboardOpen needs the size of the text buffer (got %d)", capacity);
+        K.capacity = 1;
+        K.target = NULL;
+    } else if (text) {
         strncpy(K.text, text, (size_t)K.capacity - 1);
         K.text[K.capacity - 1] = 0;
     }

@@ -21,6 +21,7 @@ struct SpriteHandle {
     R36Sprite *object = nullptr;
     long generation = 0;
     const char *sheet = nullptr;     // the sheet it shows (to notice a change)
+    const char *anim = nullptr;      // the animation asked for last (to notice a change)
 };
 struct TextHandle {
     R36Text *object = nullptr;
@@ -525,12 +526,15 @@ drawing::drawing(flecs::world &world) {
             h.sheet = s.sheet;
             o->x = p.x + s.offsetX;
             o->y = p.y + s.offsetY;
+            // Only a change of key starts an animation: R36Play every frame would start a finished one-shot
+            // animation again (it must stay on its last frame), and log an unknown key 60 times a second.
             if (s.anim) {
-                R36Play(o, s.anim);
+                if (s.anim != h.anim && (!h.anim || strcmp(s.anim, h.anim) != 0)) R36Play(o, s.anim);
             } else {
                 if (o->anim) R36StopAnim(o);
                 o->frame = s.frame;
             }
+            h.anim = s.anim;
             o->angle = s.angle;
             o->scaleX = s.scaleX;
             o->scaleY = s.scaleY;

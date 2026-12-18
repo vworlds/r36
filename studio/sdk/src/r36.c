@@ -546,6 +546,7 @@ void R36SaveNumber(const char *name, int value) {
 }
 
 int R36LoadNumber(const char *name, int fallback) {
+    if (!ValidName(name)) return fallback;   // as in browsers (and no crash on NULL)
     static char names[MAX_SAVED][65];
     static int values[MAX_SAVED];
     int n = ReadSaved(names, values);
