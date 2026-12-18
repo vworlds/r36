@@ -1,5 +1,5 @@
 // tilemap.c - maps made with the Tiled editor, saved as JSON (.tmj / .json; tilesets embedded or as .tsj).
-// Tile layers become R36TileLayer objects (drawn and collided in world2d.c); object layers and custom
+// Tile layers become R36TileLayer objects (drawn and collided in objects2d.c and scenery2d.c); object layers and custom
 // properties are read with R36MapObjects and R36Prop*.
 #include "world2d_internal.h"
 #include "cJSON.h"

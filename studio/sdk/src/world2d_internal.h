@@ -1,4 +1,4 @@
-// world2d_internal.h - shared between world2d.c (objects, update, drawing) and tilemap.c (Tiled maps).
+// world2d_internal.h - shared by the 2D layer's parts (assets2d.c, objects2d.c, camera2d.c, physics2d.c, tween2d.c, text2d.c, scenery2d.c, render2d.c) and tilemap.c (Tiled maps).
 #ifndef R36_WORLD2D_INTERNAL_H
 #define R36_WORLD2D_INTERNAL_H
 
@@ -6,6 +6,8 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdio.h>
+#include <string.h>
 
 enum { K_SPRITE = 1, K_TEXT, K_LAYER, K_DRAWING, K_TILELAYER, K_EMITTER, K_GROUP };
 
@@ -57,7 +59,7 @@ typedef struct TilemapImpl {
     int objectLayerCount;
 } TilemapImpl;
 
-// Painted scenery (layers and tile layers) is cached in 256x256 pieces of 4x4 cells (world2d.c).
+// Painted scenery (layers and tile layers) is cached in 256x256 pieces of 4x4 cells (scenery2d.c).
 #define LAYER_TILE 256
 #define LAYER_CELL 64
 #define CELLS_PER_TILE (LAYER_TILE / LAYER_CELL)
@@ -259,5 +261,48 @@ struct World2D {
 };
 
 extern struct World2D W;
+
+// What a fresh start looks like (World2DReset puts it back; objects2d.c).
+#define W2D_DEFAULTS \
+    { .cam = {0, 0, 1, {0, 0, 0, 255}, true}, .followLerpX = 1, .followLerpY = 1 }
+
+// Stores a key; a key that does not fit is logged (it would be cut, and then never found by its full name).
+static inline void StoreKey(char *dst, const char *key, const char *what) {
+    if (key && strlen(key) >= MAX_KEY) R36Log("2d: %s: key '%.20s...' is longer than %d characters and is cut", what, key, MAX_KEY - 1);
+    snprintf(dst, MAX_KEY, "%s", key ? key : "");
+}
+
+
+// Small helpers shared by the parts of the 2D layer
+static inline float ViewW(void) { return (float)R36CanvasWidth(); }
+static inline float ViewH(void) { return (float)R36CanvasHeight(); }
+static inline bool IsGroup(const void *p) { return p && ((const R36Group *)p)->kind_ == K_GROUP; }
+static inline float FrameW(const SpriteImpl *s) { return s->sheet >= 0 ? W.sheets[s->sheet].frameW * W.sheets[s->sheet].scale : s->pub.body.width; }
+static inline float FrameH(const SpriteImpl *s) { return s->sheet >= 0 ? W.sheets[s->sheet].frameH * W.sheets[s->sheet].scale : s->pub.body.height; }
+static inline bool Live(const R36Sprite *s) { return s->active && !HEADER(s)->destroyed; }
+
+// Functions shared between the parts of the 2D layer (assets2d.c, objects2d.c, camera2d.c, physics2d.c, tween2d.c,
+// text2d.c, scenery2d.c, render2d.c)
+int W2FindSheet(const char *key);
+int W2FindAnim(const char *key);
+const FontEntry *W2FindFont(const char *key);
+void *W2Grow(void *array, int count, int *capacity, size_t item);
+void W2ResetCamera(void);
+Vector2 W2ViewOffset(float sfX, float sfY);
+void W2StepCamera(float dt);
+Rectangle W2BodyBox(const R36Sprite *sp);
+void W2StepPhysics(float h);
+void W2StepTweens(float h);
+void W2StepTimers(float h);
+void W2PremultipliedPaint(void);
+void W2RenderText(TextImpl *t);
+void W2CacheFree(LayerCache *c);
+LayerCache *W2CacheOf(R36Object *o);
+void W2SlotOrigin(int slot, float *x, float *y);
+bool W2PieceRange(const R36Object *o, const LayerCache *c, int margin, int *x0, int *x1, int *y0, int *y1);
+void W2PrepareLayers(void);
+void W2QuadUV(unsigned tex, const Vector2 *p, const Vector2 *uv, float z, Color c);
+void W2Quad(unsigned tex, const Vector2 *p, float u0, float v0, float u1, float v1, float z, Color c);
+void W2RectQuad(unsigned tex, float x, float y, float w, float h, float u0, float v0, float u1, float v1, float z, Color c);
 
 #endif

@@ -27,7 +27,7 @@ bool R36InternalSkinEnabled(void);
 bool R36InternalPixelArt(void);
 int R36InternalTraceLevel(void);   // raylib's log level as r36 set it
 
-// world2d.c: the 2D layer, run by R36Run every frame (after the game's update; drawn before the game's draw)
+// objects2d.c: the 2D layer, run by R36Run every frame (after the game's update; drawn before the game's draw)
 void R36World2DBeginFrame(void);   // starts a pending scene
 long R36InternalWorldGeneration(void);   // changes when a scene start removed every object
 int R36InternalObjectCount(void);        // the 2D layer's live objects
