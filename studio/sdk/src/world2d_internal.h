@@ -180,7 +180,7 @@ typedef struct Collider {
     void *a, *b;
     R36HitFn fn;
     bool overlapOnly;
-    bool warned;                // a silent no-op of this collider was logged
+    bool warned;                // a silent no-op was logged (tile colliders: their sprites were checked, on the first step)
 } Collider;
 
 typedef struct TweenImpl {

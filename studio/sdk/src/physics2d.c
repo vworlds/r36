@@ -193,8 +193,12 @@ static bool StepTileCollider(int c) {
         W.colliders[c].warned = true;
         return false;
     }
-    // A collider (not an overlap) is done in the tile pass; here only a sprite without a body is reported, once.
-    if (!k.overlapOnly && W.colliders[c].warned) return false;
+    // A collider (not an overlap) is done in the tile pass. Here its sprites are checked for a body once, on the first
+    // step after it was added (the scene's create has set them up by then), not every step.
+    if (!k.overlapOnly) {
+        if (W.colliders[c].warned) return false;
+        W.colliders[c].warned = true;
+    }
     const TileLayerImpl *tl = layerSide;
     int n = MemberCount(other);
     for (int i = 0; i < n; i++) {
@@ -207,7 +211,6 @@ static bool StepTileCollider(int c) {
                 return true;
         } else if (!sp->body.enabled) {
             R36Log("2d: a collider with a tile layer: a sprite has no body right now (R36EnableBody), it is not stopped");
-            W.colliders[c].warned = true;
             return false;
         }
     }
