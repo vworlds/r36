@@ -4,7 +4,7 @@
 #include <cstdio>
 #include <vector>
 
-namespace smash {
+namespace snails {
 
 namespace {
 
@@ -14,8 +14,8 @@ bool OffTheWorld(const r36::Position &p, const Level &level) {
     return p.y > level.height + kMargin || p.x < -kMargin || p.x > level.width + kMargin;
 }
 
-// One hard hit on a slime: it loses a piece of armor, or is smashed when it has none (not again while safe).
-void HitSlime(Slime &s, const r36::Position &p, r36::Events<ArmorLost> &lost) {
+// One hard hit on a slug: it loses a piece of armor, or is smashed when it has none (not again while safe).
+void HitSlug(Slug &s, const r36::Position &p, r36::Events<ArmorLost> &lost) {
     if (s.safe > 0 || s.smashed) return;
     if (s.armor == 0) {
         s.smashed = true;
@@ -54,8 +54,8 @@ rules::rules(flecs::world &world) {
         .member(&Cannon::power, "power").member(&Cannon::charging, "charging")
         .member(&Cannon::waitForRelease, "waitForRelease");
     world.component<Ball>().member(&Ball::still, "still");
-    world.component<Slime>()
-        .member(&Slime::armor, "armor").member(&Slime::safe, "safe").member(&Slime::smashed, "smashed");
+    world.component<Slug>()
+        .member(&Slug::armor, "armor").member(&Slug::safe, "safe").member(&Slug::smashed, "smashed");
     world.component<Squashed>();
     world.component<PieceKind>();
     world.component<Piece>().member(&Piece::material, "material");
@@ -66,21 +66,22 @@ rules::rules(flecs::world &world) {
     world.component<Level>().add(flecs::Singleton);
     world.component<Level>()
         .member(&Level::number, "number").member(&Level::balls, "balls").member(&Level::shots, "shots")
-        .member(&Level::slimes, "slimes").member(&Level::squashed, "squashed")
+        .member(&Level::slugs, "slugs").member(&Level::squashed, "squashed")
         .member(&Level::width, "width").member(&Level::height, "height").member(&Level::waiting, "waiting")
         .member(&Level::won, "won").member(&Level::lost, "lost");
     world.set(Level{});
     r36::RegisterEvent<Fired>(world);
     r36::RegisterEvent<ArmorLost>(world);
-    r36::RegisterEvent<SlimeSquashed>(world);
+    r36::RegisterEvent<SlugSquashed>(world);
     r36::RegisterEvent<Crash>(world);
     r36::RegisterEvent<PieceBroken>(world);
+    r36::RegisterEvent<Taunt>(world);
     r36::RegisterEvent<Exploded>(world);
     r36::RegisterEvent<LevelWon>(world);
     r36::RegisterEvent<LevelLost>(world);
 
-    // Prefabs (outside the module, so their names are plain: the Tiled objects' classes say "wood", "slime").
-    // Pieces and slimes take the size of their Tiled object (r36::ObjectSize).
+    // Prefabs (outside the module, so their names are plain: the Tiled objects' classes say "wood", "slug").
+    // Pieces and slugs take the size of their Tiled object (r36::ObjectSize).
     flecs::entity scope = world.set_scope(0);
     world.prefab("cannon").add<Cannon>();
     world.prefab("wood").set(Piece{PieceKind::Wood}).set(Breakable{kWoodStrength})
@@ -98,11 +99,11 @@ rules::rules(flecs::world &world) {
     world.prefab("tnt").set(Piece{PieceKind::Tnt}).set(Explosive{})
         .set(r36::RigidBody{})
         .set(r36::Collider{.density = 1, .friction = 0.7f});
-    world.prefab("slime").set(Slime{})
+    world.prefab("slug").set(Slug{})
         .set(r36::RigidBody{.angularDamping = 2})
         .set(r36::Collider{.density = 0.8f, .friction = 0.9f});
-    world.prefab("helmet_slime").is_a(world.lookup("slime")).set(Slime{.armor = 1});
-    world.prefab("knight_slime").is_a(world.lookup("slime")).set(Slime{.armor = 2});
+    world.prefab("helmet_slug").is_a(world.lookup("slug")).set(Slug{.armor = 1});
+    world.prefab("knight_slug").is_a(world.lookup("slug")).set(Slug{.armor = 2});
     world.prefab("squashed").add<Squashed>().set(r36::Lifetime{kSquashTime});
     world.prefab("ball").set(Ball{})
         .set(r36::RigidBody{.bullet = true})
@@ -138,29 +139,29 @@ rules::rules(flecs::world &world) {
             }
         });
 
-    // PostUpdate: a hard hit (a ball, a falling piece, or the slime's own fall) knocks off a piece of armor, or
-    // smashes a slime that has none left. Pieces crash.
-    world.system<Slime>("ArmorWearsOff").kind(flecs::PostUpdate)
-        .each([](flecs::iter &it, size_t, Slime &s) { s.safe = std::max(0.0f, s.safe - (float)it.delta_time()); });
+    // PostUpdate: a hard hit (a ball, a falling piece, or the slug's own fall) knocks off a piece of armor, or
+    // smashes a slug that has none left. Pieces crash.
+    world.system<Slug>("ArmorWearsOff").kind(flecs::PostUpdate)
+        .each([](flecs::iter &it, size_t, Slug &s) { s.safe = std::max(0.0f, s.safe - (float)it.delta_time()); });
     world.system<const r36::Impacts, const r36::Contacts, r36::Events<ArmorLost>, r36::Events<Crash>>("Hurt")
         .kind(flecs::PostUpdate)
         .each([](const r36::Impacts &impacts, const r36::Contacts &contacts, r36::Events<ArmorLost> &lost,
                  r36::Events<Crash> &crash) {
-            for (const r36::Impact &i : impacts.On<Slime>()) {
-                if (i.speed > kHurtSpeed) HitSlime(i.a.get_mut<Slime>(), i.a.get<r36::Position>(), lost);
+            for (const r36::Impact &i : impacts.On<Slug>()) {
+                if (i.speed > kHurtSpeed) HitSlug(i.a.get_mut<Slug>(), i.a.get<r36::Position>(), lost);
             }
-            // A heavy piece (a stone) resting on a plain slime crushes it; armor takes hits, not weight.
-            for (const r36::Contact &c : contacts.Between<Slime, Piece>()) {
+            // A heavy piece (a stone) resting on a plain slug crushes it; armor takes hits, not weight.
+            for (const r36::Contact &c : contacts.Between<Slug, Piece>()) {
                 if (c.side != r36::Side::Top || r36::Mass(c.b) < kCrushMass) continue;
-                Slime &s = c.a.get_mut<Slime>();
+                Slug &s = c.a.get_mut<Slug>();
                 if (s.armor == 0) s.smashed = true;
             }
-            // A ball landing hard on a piece: the blow goes through it to the slimes it lies on (a roof, a pile
+            // A ball landing hard on a piece: the blow goes through it to the slugs it lies on (a roof, a pile
             // of planks: resting pieces would never hit them again by themselves).
             for (const r36::Impact &i : impacts.Between<Ball, Piece>()) {
                 if (i.speed <= kThroughSpeed) continue;
-                for (const r36::Contact &c : contacts.Between<Slime, Piece>()) {
-                    if (c.b == i.b) HitSlime(c.a.get_mut<Slime>(), c.a.get<r36::Position>(), lost);
+                for (const r36::Contact &c : contacts.Between<Slug, Piece>()) {
+                    if (c.b == i.b) HitSlug(c.a.get_mut<Slug>(), c.a.get<r36::Position>(), lost);
                 }
             }
             for (const r36::Impact &i : impacts.On<Piece>()) {
@@ -177,7 +178,7 @@ rules::rules(flecs::world &world) {
             }
         });
 
-    // PostUpdate: lit TNT burns down and explodes. The blast throws what is near, breaks pieces, hits slimes and
+    // PostUpdate: lit TNT burns down and explodes. The blast throws what is near, breaks pieces, hits slugs and
     // lights the TNT it reaches (which goes off a moment later: chain reactions).
     world.system<Explosive, const r36::Position, Blasts, r36::Events<Exploded>>("Fuses").kind(flecs::PostUpdate)
         .each([](flecs::iter &it, size_t i, Explosive &e, const r36::Position &p, Blasts &blasts,
@@ -190,7 +191,7 @@ rules::rules(flecs::world &world) {
             it.entity(i).destruct();
         });
     flecs::query<const r36::Position> bodies = world.query_builder<const r36::Position>().with<r36::RigidBody>().build();
-    flecs::query<const r36::Position, Slime> slimes = world.query<const r36::Position, Slime>();
+    flecs::query<const r36::Position, Slug> slugs = world.query<const r36::Position, Slug>();
     flecs::query<const r36::Position, Breakable> breakables = world.query<const r36::Position, Breakable>();
     flecs::query<const r36::Position, Explosive> explosives = world.query<const r36::Position, Explosive>();
     world.system<Blasts, r36::Events<ArmorLost>>("Blast").kind(flecs::PostUpdate)
@@ -207,8 +208,8 @@ rules::rules(flecs::world &world) {
                     const float dx = d > 1 ? (p.x - at.x) / d : 0, dy = d > 1 ? (p.y - at.y) / d : -1;
                     r36::Push(flecs::entity(it.world(), e.id()), dx * kBlastSpeed * k, (dy - 0.3f) * kBlastSpeed * k);
                 });
-                slimes.each([&](const r36::Position &p, Slime &s) {
-                    if (reach(p, d) > 0) HitSlime(s, p, lost);
+                slugs.each([&](const r36::Position &p, Slug &s) {
+                    if (reach(p, d) > 0) HitSlug(s, p, lost);
                 });
                 breakables.each([&](const r36::Position &p, Breakable &b) {
                     if (reach(p, d) > 0) b.broken = true;
@@ -231,17 +232,17 @@ rules::rules(flecs::world &world) {
             it.entity(i).destruct();
         });
 
-    // PostUpdate: a smashed slime, or one off the world, is squashed; the level is won when all are.
-    world.system<const r36::Position, const Slime, Level, r36::Events<SlimeSquashed>, r36::Events<LevelWon>>(
+    // PostUpdate: a smashed slug, or one off the world, is squashed; the level is won when all are.
+    world.system<const r36::Position, const Slug, Level, r36::Events<SlugSquashed>, r36::Events<LevelWon>>(
             "Squash").kind(flecs::PostUpdate)
-        .each([](flecs::iter &it, size_t i, const r36::Position &p, const Slime &slime, Level &level,
-                 r36::Events<SlimeSquashed> &squashed, r36::Events<LevelWon> &won) {
-            if (!slime.smashed && !OffTheWorld(p, level)) return;
+        .each([](flecs::iter &it, size_t i, const r36::Position &p, const Slug &slug, Level &level,
+                 r36::Events<SlugSquashed> &squashed, r36::Events<LevelWon> &won) {
+            if (!slug.smashed && !OffTheWorld(p, level)) return;
             it.stage().entity().is_a(it.world().lookup("squashed")).set(p);
             it.entity(i).destruct();
             squashed.items.push_back({p.x, p.y});
             level.squashed++;
-            if (level.squashed == level.slimes && !level.won && !level.lost) {
+            if (level.squashed == level.slugs && !level.won && !level.lost) {
                 level.won = true;
                 won.items.push_back({});
             }
@@ -265,8 +266,36 @@ rules::rules(flecs::world &world) {
             if (OffTheWorld(p, level) || ball.still > kBallRests) it.entity(i).destruct();
         });
 
-    // PostUpdate: no balls left and none flying: once things have settled, the level is lost.
+    // PostUpdate: once a shot's ball is gone (and a moment more for things to fall), the shot is judged: if it
+    // squashed no slug and knocked off no armor, it missed, and the slugs laugh (unless it was the last ball:
+    // then the level is lost, and they all laugh).
     flecs::query<const Ball> balls = world.query<const Ball>();
+    flecs::query<const Slug> allSlugs = world.query<const Slug>();
+    auto progress = [allSlugs](const Level &level) {   // goes up with every squash and every piece of armor lost
+        int armor = 0;
+        allSlugs.each([&](const Slug &s) { armor += s.armor; });
+        return 10 * level.squashed - armor;
+    };
+    world.system<Level, r36::Events<Taunt>>("JudgeShot").kind(flecs::PostUpdate)
+        .each([balls, progress](flecs::iter &it, size_t, Level &level, r36::Events<Taunt> &taunt) {
+            if (level.won || level.lost) {
+                level.judging = false;
+                return;
+            }
+            if (level.shots > level.judgedShots) {      // a new shot: remember how things stood
+                level.judgedShots = level.shots;
+                level.progressAtShot = progress(level);
+                level.judging = true;
+                level.judgeWait = 0;
+            }
+            if (!level.judging || balls.count() > 0) return;
+            level.judgeWait += (float)it.delta_time();
+            if (level.judgeWait < kTauntWait) return;
+            level.judging = false;
+            if (progress(level) == level.progressAtShot && level.BallsLeft() > 0) taunt.items.push_back({});
+        });
+
+    // PostUpdate: no balls left and none flying: once things have settled, the level is lost.
     world.system<Level, r36::Events<LevelLost>>("OutOfBalls").kind(flecs::PostUpdate)
         .each([balls](flecs::iter &it, size_t, Level &level, r36::Events<LevelLost> &lost) {
             if (level.won || level.lost || level.BallsLeft() > 0 || balls.count() > 0) {
@@ -302,8 +331,8 @@ bool StartLevel(flecs::world &world, int number) {
     world.set(level);
     r36::SpawnTileLayer(world, map, "ground", true);
     r36::SpawnMapObjects(world, map, "objects");
-    world.get_mut<Level>().slimes = world.query<const Slime>().count();   // (queries skip the prefab)
+    world.get_mut<Level>().slugs = world.query<const Slug>().count();   // (queries skip the prefab)
     return true;
 }
 
-}  // namespace smash
+}  // namespace snails

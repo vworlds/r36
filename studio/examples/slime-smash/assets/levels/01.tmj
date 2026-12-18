@@ -15,7 +15,7 @@
   {
    "name": "title",
    "type": "string",
-   "value": "Slime Hill"
+   "value": "Slug Hill"
   },
   {
    "name": "balls",
@@ -1038,7 +1038,7 @@
     {
      "id": 5,
      "name": "",
-     "type": "slime",
+     "type": "slug",
      "x": 698,
      "y": 642,
      "width": 44,
@@ -1082,7 +1082,7 @@
     {
      "id": 9,
      "name": "",
-     "type": "slime",
+     "type": "slug",
      "x": 698,
      "y": 502,
      "width": 44,
@@ -1126,7 +1126,7 @@
     {
      "id": 13,
      "name": "",
-     "type": "slime",
+     "type": "slug",
      "x": 1002,
      "y": 421,
      "width": 44,

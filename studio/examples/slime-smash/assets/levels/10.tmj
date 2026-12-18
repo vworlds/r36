@@ -15,7 +15,7 @@
   {
    "name": "title",
    "type": "string",
-   "value": "Slime King"
+   "value": "Slug King"
   },
   {
    "name": "balls",
@@ -1710,7 +1710,7 @@
     {
      "id": 5,
      "name": "",
-     "type": "helmet_slime",
+     "type": "helmet_slug",
      "x": 738,
      "y": 642,
      "width": 44,
@@ -1754,7 +1754,7 @@
     {
      "id": 9,
      "name": "",
-     "type": "knight_slime",
+     "type": "knight_slug",
      "x": 738,
      "y": 512,
      "width": 44,
@@ -1842,7 +1842,7 @@
     {
      "id": 17,
      "name": "",
-     "type": "knight_slime",
+     "type": "knight_slug",
      "x": 1208,
      "y": 642,
      "width": 44,
@@ -1853,7 +1853,7 @@
     {
      "id": 18,
      "name": "",
-     "type": "helmet_slime",
+     "type": "helmet_slug",
      "x": 1278,
      "y": 642,
      "width": 44,
@@ -1908,7 +1908,7 @@
     {
      "id": 23,
      "name": "",
-     "type": "slime",
+     "type": "slug",
      "x": 1188,
      "y": 526,
      "width": 44,
@@ -1952,7 +1952,7 @@
     {
      "id": 27,
      "name": "",
-     "type": "knight_slime",
+     "type": "knight_slug",
      "x": 1238,
      "y": 396,
      "width": 44,
@@ -2007,7 +2007,7 @@
     {
      "id": 32,
      "name": "",
-     "type": "helmet_slime",
+     "type": "helmet_slug",
      "x": 1578,
      "y": 450,
      "width": 44,

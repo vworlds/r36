@@ -1,7 +1,8 @@
-// Slime Smash
-// Slimes hide in buildings. Knock the buildings down with the cannon so the pieces fall on them: squash every slime
-// to finish the level. Left and right look around the level, up and down aim, hold A to charge, let go to fire,
-// X looks back at the cannon (the camera also goes back by itself after each shot), B starts the level again.
+// Snails Vs Slugs
+// A grumpy snail works a cannon; slugs hide in buildings and laugh at its misses. Knock the buildings down on them:
+// squash every slug to finish the level. Left and right look around the level, up and down aim (the snail turns
+// the crank), hold A to charge, let go to fire, X looks back at the cannon (the camera also goes back by itself
+// after each shot), B starts the level again.
 // Testing cheat: hold L1 and press R1 to skip to the next level (laptop: hold Q, press W).
 //   src/rules/  what happens (module `rules`, physics by Box2D): runs in the tests too (tests/, `r36 test`)
 //   this file   how it looks and sounds (module `looks`), the camera, and the screen it plays on
@@ -9,11 +10,12 @@
 // Guides: r36 docs box2d, r36 docs ecs, r36 docs flecs.
 #include <cmath>
 #include <memory>
+#include <vector>
 
 #include "r36.h"
 #include "rules/rules.hpp"
 
-using namespace smash;
+using namespace snails;
 
 namespace {
 
@@ -37,6 +39,24 @@ int levelNumber = 1;                  // the level being played (saved as "level
 R36Text *countText, *bigText, *subText, *titleText;
 float hintAlpha = 1;            // the controls hint fades out after a while
 const char *prompt = nullptr;   // a button prompt under the win/lose text ("{A} next"), or none
+
+// --- Looks-only components (the rules never see them).
+struct Laughing {                     // a slug laughing at the player: bouncing, "HA HA!", its laughing picture
+    float t = 0;                      // seconds so far
+    float length = 2.2f;              // how long it laughs (out of balls: until the level restarts)
+};
+struct Snail {                        // the snail who works the cannon's crank; not happy about the slugs
+    flecs::entity cannon;
+    float baseX = 0;                  // where it stands (it shakes when angry)
+    float crank = 0;                  // the crank's angle (degrees): turns as the cannon aims
+    float lastElevation = -1;
+    float cranking = 0;               // seconds it has been cranking (it bobs)
+    float angry = 0;                  // seconds left being angry (red, steaming, shaking)
+};
+constexpr float kCrankTurns = 10;     // crank degrees per degree of aim
+constexpr float kAngryTime = 2.5f;
+
+bool AnyLaughing() { return world->query<const Laughing>().count() > 0; }
 
 // --- The camera: looks at the buildings first, then glides to the cannon; follows a fired ball, looks at the
 // damage a moment and glides back to the cannon for the next shot. Left and right look around (and stop the
@@ -125,7 +145,7 @@ void UpdateCamera(float dt) {
             break;
         }
         case View::Watch:
-            if (cam.clock > kAfterShot && !level.won && !level.lost) GoHome(kIntroGlide);
+            if (cam.clock > kAfterShot && !AnyLaughing() && !level.won && !level.lost) GoHome(kIntroGlide);
             break;
         case View::Free:
             break;
@@ -135,7 +155,7 @@ void UpdateCamera(float dt) {
     R36MainCamera()->y = 0;
 }
 
-// --- Drawings in the world: the power bar above the cannon, and arrows at the screen's edges pointing at slimes
+// --- Drawings in the world: the power bar above the cannon, and arrows at the screen's edges pointing at slugs
 // out of sight.
 void DrawWorldExtras(R36Drawing *) {
     world->query<const r36::Position, const Cannon>().each([](const r36::Position &p, const Cannon &c) {
@@ -144,8 +164,29 @@ void DrawWorldExtras(R36Drawing *) {
         DrawRectangle((int)x, (int)y, 80, 12, Fade(BLACK, 0.5f));
         DrawRectangle((int)x + 2, (int)y + 2, (int)(76 * c.power), 8, c.power < 1 ? ORANGE : RED);
     });
+    // The crank on the cannon's back, turned by the snail.
+    world->query<const Snail>().each([](const Snail &sn) {
+        const r36::Position &p = sn.cannon.get<r36::Position>();
+        const int facing = sn.cannon.get<Cannon>().facing;
+        const Vector2 at = {p.x - facing * 26.0f, p.y + 12};   // (the snail's nose touches it)
+        DrawCircleV(at, 12, {90, 60, 40, 255});
+        DrawCircleV(at, 8, {200, 170, 90, 255});
+        const float a = sn.crank * DEG2RAD;
+        const Vector2 end = {at.x + std::cos(a) * 11, at.y + std::sin(a) * 11};
+        DrawLineEx(at, end, 4, {60, 64, 80, 255});
+        DrawCircleV(end, 4, {150, 40, 40, 255});
+    });
+    // Laughing slugs say so.
+    world->query<const r36::Position, const Laughing>().each([](const r36::Position &p, const Laughing &l) {
+        const char *ha = std::fmod(l.t, 0.6f) < 0.3f ? "HA HA!" : "HA!";
+        const int w = MeasureText(ha, 16);
+        const int x = (int)p.x - w / 2, y = (int)(p.y - 52 - 6 * std::fabs(std::sin(l.t * 12)));
+        for (int dx = -2; dx <= 2; dx += 2)
+            for (int dy = -2; dy <= 2; dy += 2) DrawText(ha, x + dx, y + dy, 16, INK);
+        DrawText(ha, x, y, 16, {255, 230, 90, 255});
+    });
     const float left = cam.x, right = cam.x + R36_SCREEN_WIDTH;
-    world->query<const r36::Position, const Slime>().each([&](const r36::Position &p, const Slime &) {
+    world->query<const r36::Position, const Slug>().each([&](const r36::Position &p, const Slug &) {
         if (p.x > left - 20 && p.x < right + 20) return;
         const float y = Clamp(p.y, 60, R36_SCREEN_HEIGHT - 20);
         if (p.x >= right) DrawTriangle({right - 6, y}, {right - 24, y - 12}, {right - 24, y + 12}, {120, 200, 60, 230});
@@ -153,8 +194,8 @@ void DrawWorldExtras(R36Drawing *) {
     });
 }
 
-// The slime sheet (assets/slime.png, 64x64 frames): the slime with its armor, squashed, and the pieces alone.
-enum SlimeFrame { kPlain, kHelmet, kKnight, kSquashed, kHelmetPiece, kShieldPiece };
+// The slug sheet (assets/slug.png, 64x64 frames): the slug with its armor, squashed, and the pieces alone.
+enum SlugFrame { kPlain, kHelmet, kKnight, kSquashed, kHelmetPiece, kShieldPiece, kLaughing };   // kLaughing + armor
 
 bool CannonIsRightOf(const flecs::query<const r36::Position, const Cannon> &cannons, float x) {
     bool right = false;
@@ -211,8 +252,8 @@ struct looks {
         w.lookup("glass").set(r36::Sprite{.sheet = "glass", .depth = 2});
         w.lookup("tnt").set(r36::Sprite{.sheet = "tnt", .depth = 2});
         w.component<Boom>();
-        w.lookup("slime").set(r36::Sprite{.sheet = "slime", .depth = 1});
-        w.lookup("squashed").set(r36::Sprite{.sheet = "slime", .frame = kSquashed, .depth = 1});
+        w.lookup("slug").set(r36::Sprite{.sheet = "slug", .depth = 1});
+        w.lookup("squashed").set(r36::Sprite{.sheet = "slug", .frame = kSquashed, .depth = 1});
         w.component<Flying>();
         w.lookup("ball").set(r36::Sprite{.sheet = "ball", .depth = 3});
         w.lookup("cannon").set(r36::Sprite{.sheet = "barrel", .depth = 4});
@@ -226,28 +267,88 @@ struct looks {
                 s.scaleX = size.w / fw;
                 s.scaleY = size.h / fh;
             });
-        // The barrel points where the cannon aims; slimes wear the armor they have left.
+        // The barrel points where the cannon aims; slugs wear the armor they have left.
         w.system<const Cannon, r36::Sprite>("PointBarrel").kind(flecs::PreStore)
             .each([](const Cannon &c, r36::Sprite &s) { s.angle = AimAngle(c); });
-        w.system<const Slime, r36::Sprite>("HurtSlimes").kind(flecs::PreStore)
-            .each([](const Slime &slime, r36::Sprite &s) { s.frame = slime.armor >= 2 ? kKnight : slime.armor; });
-        // Slimes look at the cannon (the picture looks left: turned when the cannon is to their right), squashed
+        w.system<const Slug, r36::Sprite>("HurtSlugs").kind(flecs::PreStore)
+            .each([](const Slug &slug, r36::Sprite &s) { s.frame = slug.armor >= 2 ? kKnight : slug.armor; });
+        // Slugs look at the cannon (the picture looks left: turned when the cannon is to their right), squashed
         // ones too.
         flecs::query<const r36::Position, const Cannon> cannons = w.query<const r36::Position, const Cannon>();
         w.system<const r36::Position, r36::Sprite>("FaceTheCannon").kind(flecs::PreStore)
-            .with<Slime>().oper(flecs::Or).with<Squashed>()
+            .with<Slug>().oper(flecs::Or).with<Squashed>()
             .each([cannons](const r36::Position &p, r36::Sprite &s) { s.flipX = CannonIsRightOf(cannons, p.x); });
 
-        // A lost piece of armor flies off the slime, spinning, and falls out of sight.
+        // A missed shot: one or two of the slugs the player can see laugh (any, if none is in sight). Out of
+        // balls: all of them, until the level restarts. The snail gets angry either way.
+        w.component<Laughing>();
+        w.component<Snail>();
+        flecs::query<const r36::Position, const Slug> slugs = w.query<const r36::Position, const Slug>();
+        w.system<const r36::Events<Taunt>, const r36::Events<LevelLost>>("SlugsLaugh").kind(flecs::PostUpdate)
+            .each([slugs](flecs::iter &it, size_t, const r36::Events<Taunt> &taunt,
+                          const r36::Events<LevelLost> &lost) {
+                if (taunt.items.empty() && lost.items.empty()) return;
+                const bool all = !lost.items.empty();
+                std::vector<flecs::entity> inSight, others;
+                slugs.each([&](flecs::entity e, const r36::Position &p, const Slug &) {
+                    (p.x > cam.x && p.x < cam.x + R36_SCREEN_WIDTH ? inSight : others).push_back(e);
+                });
+                std::vector<flecs::entity> laughers;
+                if (all) {                                   // every slug
+                    laughers = inSight;
+                    laughers.insert(laughers.end(), others.begin(), others.end());
+                } else {                                     // one or two, of those in sight if any
+                    laughers = inSight.empty() ? others : inSight;
+                    for (size_t i = laughers.size(); i > 1; i--)
+                        std::swap(laughers[i - 1], laughers[GetRandomValue(0, (int)i - 1)]);
+                    laughers.resize(std::min(laughers.size(), (size_t)GetRandomValue(1, 2)));
+                }
+                int voices = 0;
+                for (flecs::entity e : laughers) {
+                    flecs::entity(it.stage(), e.id()).set(Laughing{.length = all ? 1e9f : 2.2f});
+                    if (voices++ < 3) R36PlaySoundPitch("laugh", 0.85f + 0.12f * (float)voices);
+                }
+                it.world().query<Snail>().each([all](Snail &sn) { sn.angry = all ? 1e9f : kAngryTime; });
+                R36PlaySound("grumble");
+            });
+        w.system<Laughing, const Slug, r36::Sprite>("LaughBounce").kind(flecs::PreStore)
+            .each([](flecs::iter &it, size_t i, Laughing &l, const Slug &slug, r36::Sprite &s) {
+                l.t += (float)it.delta_time();
+                if (l.t > l.length) {
+                    s.scaleX = s.scaleY = 1;
+                    it.entity(i).remove<Laughing>();
+                    return;
+                }
+                const float bounce = std::fabs(std::sin(l.t * 12));
+                s.frame = kLaughing + std::min(slug.armor, 2);
+                s.scaleY = 1 + 0.14f * bounce;
+                s.scaleX = 1 - 0.06f * bounce;
+            });
+        // The snail turns the crank as the cannon aims (and bobs), and shakes, red and steaming, when angry.
+        w.system<Snail, r36::Position, r36::Sprite>("SnailWorks").kind(flecs::PreStore)
+            .each([](flecs::iter &it, size_t, Snail &sn, r36::Position &p, r36::Sprite &s) {
+                const float dt = (float)it.delta_time();
+                const float elevation = sn.cannon.get<Cannon>().elevation;
+                const float turned = sn.lastElevation < 0 ? 0 : elevation - sn.lastElevation;
+                sn.lastElevation = elevation;
+                sn.crank += turned * kCrankTurns;
+                sn.cranking = turned != 0 ? sn.cranking + dt : 0;
+                sn.angry = std::max(0.0f, sn.angry - dt);
+                s.frame = sn.angry > 0 ? 1 : 0;
+                s.scaleY = 1 - 0.05f * std::fabs(std::sin(sn.cranking * 14));
+                p.x = sn.baseX + (sn.angry > 0 ? (float)GetRandomValue(-2, 2) : 0);
+            });
+
+        // A lost piece of armor flies off the slug, spinning, and falls out of sight.
         w.system<const r36::Events<ArmorLost>>("KnockOffArmor").kind(flecs::PostUpdate)
             .each([cannons](flecs::iter &it, size_t, const r36::Events<ArmorLost> &ev) {
                 for (const ArmorLost &a : ev.items) {
                     const bool helmet = a.piece == 1;
-                    const float shieldX = CannonIsRightOf(cannons, a.x) ? -14 : 14;   // (on the turned side)
+                    const float m = CannonIsRightOf(cannons, a.x) ? -1.0f : 1.0f;   // (mirrored when turned)
                     const float side = GetRandomValue(0, 1) ? 1.0f : -1.0f;
                     it.stage().entity()
-                        .set(r36::Position{a.x + (helmet ? 0 : shieldX), a.y + (helmet ? -18 : 0)})
-                        .set(r36::Sprite{.sheet = "slime", .frame = helmet ? kHelmetPiece : kShieldPiece, .depth = 5})
+                        .set(r36::Position{a.x + m * (helmet ? -11 : 4), a.y + (helmet ? -9 : 3)})
+                        .set(r36::Sprite{.sheet = "slug", .frame = helmet ? kHelmetPiece : kShieldPiece, .depth = 5})
                         .set(Flying{side * (float)GetRandomValue(90, 180), -380, side * 500})
                         .set(r36::Lifetime{1.5f});
                 }
@@ -302,8 +403,8 @@ struct looks {
                 R36PlaySound("armor");
                 R36Vibrate(0.06f);
             });
-        w.system<const r36::Events<SlimeSquashed>>("SquashSounds").kind(flecs::OnStore)
-            .each([](const r36::Events<SlimeSquashed> &ev) {
+        w.system<const r36::Events<SlugSquashed>>("SquashSounds").kind(flecs::OnStore)
+            .each([](const r36::Events<SlugSquashed> &ev) {
                 if (ev.items.empty()) return;
                 R36PlaySound("squash");
                 R36Vibrate(0.08f);
@@ -332,7 +433,7 @@ struct looks {
     }
 };
 
-// Pictures made in code (the pieces and slimes are in assets/, drawn by art/make_assets.sh).
+// Pictures made in code (the pieces and slugs are in assets/, drawn by art/make_assets.sh).
 void MakePictures() {
     Image ball = GenImageColor((int)kBallSize, (int)kBallSize, BLANK);
     ImageDrawCircle(&ball, 14, 14, 13, {40, 44, 56, 255});
@@ -409,6 +510,13 @@ void PlayCreate() {
     hintAlpha = 1;
     R36TweenTo(&titleText->alpha, 0, 0.6f, R36_EASE_SINE_IN_OUT)->delay = 2.2f;
     R36TweenTo(&hintAlpha, 0, 1.0f, R36_EASE_SINE_IN_OUT)->delay = 8;
+    world->query<const r36::Position, const Cannon>().each([](flecs::entity c, const r36::Position &p, const Cannon &cn) {
+        const float x = p.x - cn.facing * 80.0f;   // behind the cannon, on the ground it stands on
+        world->entity()
+            .set(Snail{.cannon = c, .baseX = x})
+            .set(r36::Position{x, p.y + 24 - 32})
+            .set(r36::Sprite{.sheet = "snail", .depth = 4, .flipX = cn.facing > 0});
+    });
     R36AddDrawing(50, DrawWorldExtras);
     R36Drawing *prompts = R36AddDrawing(101, DrawPrompts);
     prompts->scrollFactorX = prompts->scrollFactorY = 0;
@@ -422,7 +530,7 @@ void PlayUpdate(float dt) {
     r36::Simulate(*world, dt);
     UpdateCamera(dt);
     const Level &level = world->get<Level>();
-    R36SetText(countText, "balls: %d    slimes: %d", level.BallsLeft(), level.slimes - level.squashed);
+    R36SetText(countText, "balls: %d    slugs: %d", level.BallsLeft(), level.slugs - level.squashed);
     if (level.won && !bigText) {
         R36SaveNumber("level", LevelExists(level.number + 1) ? level.number + 1 : 1);
         const char *big = LevelExists(level.number + 1) ? "Level complete!" : "You beat every level!";
@@ -455,7 +563,8 @@ void Init() {
     R36LoadSheet("stone", "assets/stone.png", 0, 0);
     R36LoadSheet("glass", "assets/glass.png", 0, 0);
     R36LoadSheet("tnt", "assets/tnt.png", 0, 0);
-    R36LoadSheet("slime", "assets/slime.png", 64, 64);
+    R36LoadSheet("slug", "assets/slug.png", 64, 64);
+    R36LoadSheet("snail", "assets/snail.png", 96, 72);
     MakePictures();
     levelNumber = R36LoadNumber("level", 1);
     if (!LevelExists(levelNumber)) levelNumber = 1;
@@ -465,6 +574,6 @@ void Init() {
 }  // namespace
 
 int main() {
-    R36Run({.title = "Slime Smash", .init = Init});
+    R36Run({.title = "Snails Vs Slugs", .init = Init});
     return 0;
 }
