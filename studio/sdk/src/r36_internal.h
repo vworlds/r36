@@ -34,6 +34,7 @@ int R36InternalObjectCount(void);        // the 2D layer's live objects
 void R36World2DUpdate(float dt);
 void R36World2DDraw(void);
 bool R36World2DActive(void);
+void R36World2DReset(void);   // frees everything and returns to a fresh start (the game ended; tests)
 void R36World2DStats(float *screens, int *objects);
 
 // lights.c

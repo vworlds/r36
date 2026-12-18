@@ -883,6 +883,7 @@ static void Shutdown(void) {
     if (skin) SaveWindowPlace();
 #endif
     if (G.close) G.close();
+    R36World2DReset();   // before the window goes: it frees textures
     R36VibrateClose();
     R36LightsClose();
     rlDrawRenderBatchActive();

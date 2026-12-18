@@ -17,67 +17,41 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define MAX_KEY 64
 
 // Stores a key; a key that does not fit is logged (it would be cut, and then never found by its full name).
 static void StoreKey(char *dst, const char *key, const char *what) {
     if (key && strlen(key) >= MAX_KEY) R36Log("2d: %s: key '%.20s...' is longer than %d characters and is cut", what, key, MAX_KEY - 1);
     snprintf(dst, MAX_KEY, "%s", key ? key : "");
 }
-#define MAX_LAYER_TILES 192   // cached scenery pieces at once: 3 atlas pages of 64 (17 MB each)
+
+// The 2D layer's state: the defaults a fresh start has (World2DReset puts them back).
+#define W2D_DEFAULTS \
+    { .cam = {0, 0, 1, {0, 0, 0, 255}, true}, .followLerpX = 1, .followLerpY = 1 }
+struct World2D W = W2D_DEFAULTS;
 
 // ------------------------------------------------------------------------------------------------ assets
 
-typedef struct Sheet {
-    char key[MAX_KEY];
-    Texture2D texture;
-    int frameW, frameH, columns, frames;
-    float scale;
-} Sheet;
-
-typedef struct Anim {
-    char key[MAX_KEY];
-    int sheet;
-    int *frames;
-    int count;
-    float fps;
-    int repeat;
-} Anim;
-
-typedef struct FontEntry {
-    char key[MAX_KEY];
-    Font font;
-    char fallback[MAX_KEY];
-} FontEntry;
-
-static Sheet *sheets;
-static int sheetCount;
-static Anim *anims;
-static int animCount;
-static FontEntry *fonts;
-static int fontCount;
-
 static int FindSheet(const char *key) {
-    for (int i = 0; key && i < sheetCount; i++)
-        if (strcmp(sheets[i].key, key) == 0) return i;
+    for (int i = 0; key && i < W.sheetCount; i++)
+        if (strcmp(W.sheets[i].key, key) == 0) return i;
     return -1;
 }
 
 static int FindAnim(const char *key) {
-    for (int i = 0; key && i < animCount; i++)
-        if (strcmp(anims[i].key, key) == 0) return i;
+    for (int i = 0; key && i < W.animCount; i++)
+        if (strcmp(W.anims[i].key, key) == 0) return i;
     return -1;
 }
 
 static int FindFontIndex(const char *key) {
-    for (int i = 0; key && i < fontCount; i++)
-        if (strcmp(fonts[i].key, key) == 0) return i;
+    for (int i = 0; key && i < W.fontCount; i++)
+        if (strcmp(W.fonts[i].key, key) == 0) return i;
     return -1;
 }
 
 static const FontEntry *FindFont(const char *key) {
     int i = FindFontIndex(key);
-    return i < 0 ? NULL : &fonts[i];
+    return i < 0 ? NULL : &W.fonts[i];
 }
 
 static void *Grow(void *array, int count, int *capacity, size_t item) {
@@ -86,7 +60,6 @@ static void *Grow(void *array, int count, int *capacity, size_t item) {
     return realloc(array, (size_t)*capacity * item);
 }
 
-static int sheetCap, animCap, fontCap;
 
 // Takes the image (and unloads it).
 static void AddSheetTexture(const char *key, Image img, int fw, int fh) {
@@ -98,15 +71,15 @@ static void AddSheetTexture(const char *key, Image img, int fw, int fh) {
     ImageAlphaPremultiply(&img);
     int i = FindSheet(key);
     if (i < 0) {
-        sheets = Grow(sheets, sheetCount, &sheetCap, sizeof(Sheet));
-        i = sheetCount++;
-        memset(&sheets[i], 0, sizeof(Sheet));
-        StoreKey(sheets[i].key, key, "sheet");
-        sheets[i].scale = 1;
-    } else if (sheets[i].texture.id) {
-        UnloadTexture(sheets[i].texture);
+        W.sheets = Grow(W.sheets, W.sheetCount, &W.sheetCap, sizeof(Sheet));
+        i = W.sheetCount++;
+        memset(&W.sheets[i], 0, sizeof(Sheet));
+        StoreKey(W.sheets[i].key, key, "sheet");
+        W.sheets[i].scale = 1;
+    } else if (W.sheets[i].texture.id) {
+        UnloadTexture(W.sheets[i].texture);
     }
-    Sheet *s = &sheets[i];
+    Sheet *s = &W.sheets[i];
     if (IsWindowReady()) {
         s->texture = LoadTextureFromImage(img);
         SetTextureFilter(s->texture, R36InternalPixelArt() ? TEXTURE_FILTER_POINT : TEXTURE_FILTER_BILINEAR);
@@ -138,14 +111,14 @@ void R36AddSheet(const char *key, Image image, int frameWidth, int frameHeight) 
 bool R36SheetFrameSize(const char *key, float *width, float *height) {
     int i = FindSheet(key);
     if (i < 0) return false;
-    if (width) *width = sheets[i].frameW * sheets[i].scale;
-    if (height) *height = sheets[i].frameH * sheets[i].scale;
+    if (width) *width = W.sheets[i].frameW * W.sheets[i].scale;
+    if (height) *height = W.sheets[i].frameH * W.sheets[i].scale;
     return true;
 }
 
 void R36SetSheetScale(const char *key, float scale) {
     int i = FindSheet(key);
-    if (i >= 0 && scale > 0) sheets[i].scale = scale;
+    if (i >= 0 && scale > 0) W.sheets[i].scale = scale;
     else if (i < 0) R36Log("2d: R36SetSheetScale: no sheet '%s'", key);
 }
 
@@ -178,11 +151,11 @@ void R36LoadFont(const char *key, const char *path, int size, const char *extraC
     int fi = FindFontIndex(key);
     FontEntry *e;
     if (fi >= 0) {   // loaded already: replaced in place (like R36LoadSheet)
-        e = &fonts[fi];
+        e = &W.fonts[fi];
         UnloadFont(e->font);
     } else {
-        fonts = Grow(fonts, fontCount, &fontCap, sizeof(FontEntry));
-        e = &fonts[fontCount++];
+        W.fonts = Grow(W.fonts, W.fontCount, &W.fontCap, sizeof(FontEntry));
+        e = &W.fonts[W.fontCount++];
     }
     memset(e, 0, sizeof *e);
     StoreKey(e->key, key, "R36LoadFont");
@@ -198,13 +171,13 @@ static void AddAnim(const char *key, const char *sheet, const int *frames, int c
     }
     int i = FindAnim(key);
     if (i < 0) {
-        anims = Grow(anims, animCount, &animCap, sizeof(Anim));
-        i = animCount++;
-        memset(&anims[i], 0, sizeof(Anim));
+        W.anims = Grow(W.anims, W.animCount, &W.animCap, sizeof(Anim));
+        i = W.animCount++;
+        memset(&W.anims[i], 0, sizeof(Anim));
     } else {
-        free(anims[i].frames);
+        free(W.anims[i].frames);
     }
-    Anim *a = &anims[i];
+    Anim *a = &W.anims[i];
     StoreKey(a->key, key, "animation");
     a->sheet = si;
     a->frames = malloc(sizeof(int) * (size_t)(count > 0 ? count : 1));
@@ -228,107 +201,16 @@ void R36AddAnimFrames(const char *key, const char *sheet, const int *frames, int
 
 // ------------------------------------------------------------------------------------------------ objects
 
-typedef struct SpriteImpl {
-    R36Sprite pub;
-    int sheet;          // -1: none (zones)
-    int anim;           // -1: none
-    float animTime;
-    bool animDone;
-} SpriteImpl;
 
-typedef struct TextImpl {
-    R36Text pub;
-    R36TextStyle style;
-    RenderTexture2D rt;
-    float w, h, pad;    // size of the text, and the outline margin around it in the texture
-    bool dirty;         // the picture (rt) is out of date: drawn by RenderText, before any drawing starts
-    bool measureDirty;  // w, h and pad are out of date: MeasureText (CPU only, safe to call anywhere)
-    bool cutLogged;     // "the text is cut" was said for this text
-} TextImpl;
 
-typedef struct LayerImpl {
-    R36Layer pub;
-    void (*paint)(R36Layer *self);
-    LayerCache cache;
-} LayerImpl;
 
-typedef struct Particle {
-    float x, y, vx, vy, age, life, angle, spin;
-    int frame;
-    Color tint;
-} Particle;
-
-typedef struct EmitterImpl {
-    R36Emitter pub;
-    R36EmitterConfig cfg;
-    int sheet;
-    Particle *ps;
-    int count;
-    float carry;        // time towards the next particle
-    int tintCount;
-} EmitterImpl;
-
-struct R36Group {
-    int kind_;
-    R36Sprite **items;
-    int count, cap;
-};
-
-typedef struct Collider {
-    void *a, *b;
-    R36HitFn fn;
-    bool overlapOnly;
-    bool warned;                // a silent no-op of this collider was logged
-} Collider;
-
-typedef struct TweenImpl {
-    R36Tween pub;
-    float *value;
-    float from, to, duration, t, holdLeft;
-    R36Ease ease;
-    int phase;          // 0 waiting (delay), 1 forward, 2 hold, 3 back
-    bool dead;
-} TweenImpl;
-
-struct R36Timer {
-    float left, interval;
-    bool repeat, cancelled, ignorePause;
-    void (*fn)(void *data);
-    void *data;
-};
-
-static R36Object **objs;
-static int objCount, objCap;
-static long seqCounter;
-static R36Group **groups;
-static int groupCount, groupCap;
-static Collider *colliders;
-static int colliderCount, colliderCap;
-static TweenImpl **tweens;
-static int tweenCount, tweenCap;
-static R36Timer **timers;
-static int timerCount, timerCap;
-static bool anyDestroyed;
-
-static const R36Scene *scene, *pendingScene;
-static void *sceneData, *pendingData;
-static bool scenePending, paused;
-static float fixedStep, stepCarry;
-
-static Vector2 gravity;
-static Rectangle worldBounds;   // width 0: the canvas
-static bool showBodies;
-static long frameNo;
-static bool sceneryFullLogged;   // "too much scenery" is said once per scene, not every frame
 
 // stats of the last drawn frame
-static double statScreens;
-static int statObjects;
 
 void *World2DNewObject(int kind, size_t size) {
     ObjHeader *h = calloc(1, sizeof(ObjHeader) + size);
     h->size = size;
-    h->seq = ++seqCounter;
+    h->seq = ++W.seqCounter;
     R36Object *o = (R36Object *)(h + 1);
     o->kind_ = kind;
     o->scaleX = o->scaleY = 1;
@@ -336,8 +218,8 @@ void *World2DNewObject(int kind, size_t size) {
     o->tint = WHITE;
     o->visible = true;
     o->scrollFactorX = o->scrollFactorY = 1;
-    objs = Grow(objs, objCount, &objCap, sizeof(R36Object *));
-    objs[objCount++] = o;
+    W.objs = Grow(W.objs, W.objCount, &W.objCap, sizeof(R36Object *));
+    W.objs[W.objCount++] = o;
     return o;
 }
 
@@ -362,18 +244,17 @@ static void FreeObject(R36Object *o) {
     free(HEADER(o));
 }
 
-static R36Sprite *followTarget;
 
 void R36Destroy(void *object) {
     if (!object) return;
     if (IsGroup(object)) {   // a group: just the list (its sprites stay)
-        for (int i = 0; i < groupCount; i++)
-            if (groups[i] == object) {
-                for (int c = colliderCount - 1; c >= 0; c--)
-                    if (colliders[c].a == object || colliders[c].b == object) colliders[c] = colliders[--colliderCount];
-                free(groups[i]->items);
-                free(groups[i]);
-                groups[i] = groups[--groupCount];
+        for (int i = 0; i < W.groupCount; i++)
+            if (W.groups[i] == object) {
+                for (int c = W.colliderCount - 1; c >= 0; c--)
+                    if (W.colliders[c].a == object || W.colliders[c].b == object) W.colliders[c] = W.colliders[--W.colliderCount];
+                free(W.groups[i]->items);
+                free(W.groups[i]);
+                W.groups[i] = W.groups[--W.groupCount];
                 return;
             }
         return;
@@ -382,138 +263,125 @@ void R36Destroy(void *object) {
     ObjHeader *h = HEADER(o);
     if (h->destroyed) return;
     h->destroyed = true;
-    anyDestroyed = true;
+    W.anyDestroyed = true;
     if (o->kind_ == K_SPRITE) ((R36Sprite *)o)->active = false;
     R36StopTweens(o);
-    if (followTarget == object) followTarget = NULL;
+    if (W.followTarget == object) W.followTarget = NULL;
 }
 
 // Removes destroyed objects (end of the frame).
 static void Sweep(void) {
-    if (!anyDestroyed) return;
-    anyDestroyed = false;
-    for (int g = 0; g < groupCount; g++) {
-        R36Group *gr = groups[g];
+    if (!W.anyDestroyed) return;
+    W.anyDestroyed = false;
+    for (int g = 0; g < W.groupCount; g++) {
+        R36Group *gr = W.groups[g];
         int n = 0;
         for (int i = 0; i < gr->count; i++)
             if (!HEADER(gr->items[i])->destroyed) gr->items[n++] = gr->items[i];
         gr->count = n;
     }
-    for (int c = colliderCount - 1; c >= 0; c--) {
-        void *a = colliders[c].a, *b = colliders[c].b;
+    for (int c = W.colliderCount - 1; c >= 0; c--) {
+        void *a = W.colliders[c].a, *b = W.colliders[c].b;
         bool dead = (!IsGroup(a) && HEADER(a)->destroyed) || (!IsGroup(b) && HEADER(b)->destroyed);
-        if (dead) colliders[c] = colliders[--colliderCount];
+        if (dead) W.colliders[c] = W.colliders[--W.colliderCount];
     }
     int n = 0;
-    for (int i = 0; i < objCount; i++) {
-        if (HEADER(objs[i])->destroyed) FreeObject(objs[i]);
-        else objs[n++] = objs[i];
+    for (int i = 0; i < W.objCount; i++) {
+        if (HEADER(W.objs[i])->destroyed) FreeObject(W.objs[i]);
+        else W.objs[n++] = W.objs[i];
     }
-    objCount = n;
+    W.objCount = n;
 }
 
-static long generation;   // changes when every object is removed (a scene starts)
-long R36InternalWorldGeneration(void) { return generation; }
+long R36InternalWorldGeneration(void) { return W.generation; }
 
 static void ClearWorld(void) {
-    generation++;
-    for (int i = 0; i < objCount; i++) FreeObject(objs[i]);
-    objCount = 0;
-    for (int i = 0; i < groupCount; i++) {
-        free(groups[i]->items);
-        free(groups[i]);
+    W.generation++;
+    for (int i = 0; i < W.objCount; i++) FreeObject(W.objs[i]);
+    W.objCount = 0;
+    for (int i = 0; i < W.groupCount; i++) {
+        free(W.groups[i]->items);
+        free(W.groups[i]);
     }
-    groupCount = 0;
-    colliderCount = 0;
-    for (int i = 0; i < tweenCount; i++) free(tweens[i]);
-    tweenCount = 0;
-    for (int i = 0; i < timerCount; i++) free(timers[i]);
-    timerCount = 0;
-    anyDestroyed = false;
-    sceneryFullLogged = false;
+    W.groupCount = 0;
+    W.colliderCount = 0;
+    for (int i = 0; i < W.tweenCount; i++) free(W.tweens[i]);
+    W.tweenCount = 0;
+    for (int i = 0; i < W.timerCount; i++) free(W.timers[i]);
+    W.timerCount = 0;
+    W.anyDestroyed = false;
+    W.sceneryFullLogged = false;
     TilemapsClear();
 }
 
 // ------------------------------------------------------------------------------------------------ scenes
 
 void R36StartScene(const R36Scene *s, void *data) {
-    pendingScene = s;
-    pendingData = data;
-    scenePending = true;
+    W.pendingScene = s;
+    W.pendingData = data;
+    W.scenePending = true;
 }
 
-void R36RestartScene(void) { R36StartScene(scene, sceneData); }
-const R36Scene *R36CurrentScene(void) { return scene; }
-void *R36SceneData(void) { return sceneData; }
-void R36Pause(bool p) { paused = p; }
-bool R36Paused(void) { return paused; }
-void R36SetFixedStep(float seconds) { fixedStep = seconds > 0 ? seconds : 0; }
+void R36RestartScene(void) { R36StartScene(W.scene, W.sceneData); }
+const R36Scene *R36CurrentScene(void) { return W.scene; }
+void *R36SceneData(void) { return W.sceneData; }
+void R36Pause(bool p) { W.paused = p; }
+bool R36Paused(void) { return W.paused; }
+void R36SetFixedStep(float seconds) { W.fixedStep = seconds > 0 ? seconds : 0; }
 
 // ------------------------------------------------------------------------------------------------ camera
 
-static R36Camera cam = {0, 0, 1, {0, 0, 0, 255}, true};
-static float followLerpX = 1, followLerpY = 1, followOffX, followOffY, deadW, deadH;
-static bool hasCamBounds;
-static Rectangle camBounds;
-static float shakeLeft, shakeTime, shakeStrength;
-static Vector2 shakeOffset;
-static float flashLeft, flashTime;
-static Color flashColor;
-static float fadeLeft, fadeTime;
-static Color fadeColor;
-static int fadeDir;    // 1 fading out (to the colour), -1 fading in, 0 none
-static bool fadedOut;
 
 static void ResetCamera(void) {
-    cam = (R36Camera){0, 0, 1, {0, 0, 0, 255}, true};
-    followTarget = NULL;
-    followLerpX = followLerpY = 1;
-    followOffX = followOffY = deadW = deadH = 0;
-    hasCamBounds = false;
-    shakeLeft = flashLeft = fadeLeft = 0;
-    fadeDir = 0;
-    fadedOut = false;
+    W.cam = (R36Camera){0, 0, 1, {0, 0, 0, 255}, true};
+    W.followTarget = NULL;
+    W.followLerpX = W.followLerpY = 1;
+    W.followOffX = W.followOffY = W.deadW = W.deadH = 0;
+    W.hasCamBounds = false;
+    W.shakeLeft = W.flashLeft = W.fadeLeft = 0;
+    W.fadeDir = 0;
+    W.fadedOut = false;
 }
 
-R36Camera *R36MainCamera(void) { return &cam; }
+R36Camera *R36MainCamera(void) { return &W.cam; }
 
 void R36CameraFollowEx(R36Sprite *target, float lerpX, float lerpY, float offsetX, float offsetY) {
-    followTarget = target;
-    followLerpX = lerpX <= 0 ? 1 : fminf(lerpX, 1);
-    followLerpY = lerpY <= 0 ? 1 : fminf(lerpY, 1);
-    followOffX = offsetX;
-    followOffY = offsetY;
+    W.followTarget = target;
+    W.followLerpX = lerpX <= 0 ? 1 : fminf(lerpX, 1);
+    W.followLerpY = lerpY <= 0 ? 1 : fminf(lerpY, 1);
+    W.followOffX = offsetX;
+    W.followOffY = offsetY;
 }
 
 void R36CameraFollow(R36Sprite *target, float lerp) { R36CameraFollowEx(target, lerp, lerp, 0, 0); }
-void R36CameraDeadzone(float width, float height) { deadW = width; deadH = height; }
+void R36CameraDeadzone(float width, float height) { W.deadW = width; W.deadH = height; }
 
 void R36CameraBounds(float x, float y, float width, float height) {
-    hasCamBounds = width > 0 && height > 0;
-    camBounds = (Rectangle){x, y, width, height};
+    W.hasCamBounds = width > 0 && height > 0;
+    W.camBounds = (Rectangle){x, y, width, height};
 }
 
 void R36CameraShake(float seconds, float strength) {
-    shakeLeft = shakeTime = seconds;
-    shakeStrength = strength;
+    W.shakeLeft = W.shakeTime = seconds;
+    W.shakeStrength = strength;
 }
 
 void R36CameraFlash(float seconds, Color color) {
-    flashLeft = flashTime = seconds;
-    flashColor = color;
+    W.flashLeft = W.flashTime = seconds;
+    W.flashColor = color;
 }
 
 void R36CameraFade(float seconds, Color color) {
-    fadeLeft = fadeTime = fmaxf(seconds, 0.001f);
-    fadeColor = color;
-    fadeDir = 1;
+    W.fadeLeft = W.fadeTime = fmaxf(seconds, 0.001f);
+    W.fadeColor = color;
+    W.fadeDir = 1;
 }
 
 void R36CameraFadeIn(float seconds, Color color) {
-    fadeLeft = fadeTime = fmaxf(seconds, 0.001f);
-    fadeColor = color;
-    fadeDir = -1;
-    fadedOut = false;
+    W.fadeLeft = W.fadeTime = fmaxf(seconds, 0.001f);
+    W.fadeColor = color;
+    W.fadeDir = -1;
+    W.fadedOut = false;
 }
 
 static float ViewW(void) { return (float)R36CanvasWidth(); }
@@ -521,9 +389,9 @@ static float ViewH(void) { return (float)R36CanvasHeight(); }
 
 // screen = world * zoom + offset, for an object with these scroll factors
 static Vector2 ViewOffset(float sfX, float sfY) {
-    float w = ViewW(), h = ViewH(), z = cam.zoom > 0 ? cam.zoom : 1;
-    Vector2 o = {(-cam.x * sfX - w / 2) * z + w / 2 + shakeOffset.x, (-cam.y * sfY - h / 2) * z + h / 2 + shakeOffset.y};
-    if (cam.roundPixels) {
+    float w = ViewW(), h = ViewH(), z = W.cam.zoom > 0 ? W.cam.zoom : 1;
+    Vector2 o = {(-W.cam.x * sfX - w / 2) * z + w / 2 + W.shakeOffset.x, (-W.cam.y * sfY - h / 2) * z + h / 2 + W.shakeOffset.y};
+    if (W.cam.roundPixels) {
         o.x = roundf(o.x);
         o.y = roundf(o.y);
     }
@@ -532,60 +400,60 @@ static Vector2 ViewOffset(float sfX, float sfY) {
 
 Vector2 R36WorldToScreen(Vector2 p) {
     Vector2 o = ViewOffset(1, 1);
-    float z = cam.zoom > 0 ? cam.zoom : 1;
+    float z = W.cam.zoom > 0 ? W.cam.zoom : 1;
     return (Vector2){p.x * z + o.x, p.y * z + o.y};
 }
 
 Vector2 R36ScreenToWorld(Vector2 p) {
     Vector2 o = ViewOffset(1, 1);
-    float z = cam.zoom > 0 ? cam.zoom : 1;
+    float z = W.cam.zoom > 0 ? W.cam.zoom : 1;
     return (Vector2){(p.x - o.x) / z, (p.y - o.y) / z};
 }
 
 static void StepCamera(float dt) {
-    float w = ViewW(), h = ViewH(), z = cam.zoom > 0 ? cam.zoom : 1;
-    if (followTarget && followTarget->active) {
+    float w = ViewW(), h = ViewH(), z = W.cam.zoom > 0 ? W.cam.zoom : 1;
+    if (W.followTarget && W.followTarget->active) {
         // Phaser: scroll = target - offset - half the view
-        float tx = followTarget->x - followOffX - w / 2, ty = followTarget->y - followOffY - h / 2;
-        if (deadW > 0 || deadH > 0) {   // only move when the target leaves the box around the centre
-            float dx = tx - cam.x, dy = ty - cam.y;
-            float hx = deadW / 2 / z, hy = deadH / 2 / z;
-            tx = cam.x + (dx > hx ? dx - hx : dx < -hx ? dx + hx : 0);
-            ty = cam.y + (dy > hy ? dy - hy : dy < -hy ? dy + hy : 0);
+        float tx = W.followTarget->x - W.followOffX - w / 2, ty = W.followTarget->y - W.followOffY - h / 2;
+        if (W.deadW > 0 || W.deadH > 0) {   // only move when the target leaves the box around the centre
+            float dx = tx - W.cam.x, dy = ty - W.cam.y;
+            float hx = W.deadW / 2 / z, hy = W.deadH / 2 / z;
+            tx = W.cam.x + (dx > hx ? dx - hx : dx < -hx ? dx + hx : 0);
+            ty = W.cam.y + (dy > hy ? dy - hy : dy < -hy ? dy + hy : 0);
         }
-        float kx = 1 - powf(1 - followLerpX, dt * 60), ky = 1 - powf(1 - followLerpY, dt * 60);
-        if (followLerpX >= 1) kx = 1;
-        if (followLerpY >= 1) ky = 1;
-        cam.x += (tx - cam.x) * kx;
-        cam.y += (ty - cam.y) * ky;
+        float kx = 1 - powf(1 - W.followLerpX, dt * 60), ky = 1 - powf(1 - W.followLerpY, dt * 60);
+        if (W.followLerpX >= 1) kx = 1;
+        if (W.followLerpY >= 1) ky = 1;
+        W.cam.x += (tx - W.cam.x) * kx;
+        W.cam.y += (ty - W.cam.y) * ky;
     }
-    if (hasCamBounds) {   // the visible part (view / zoom, centred) stays inside the bounds
+    if (W.hasCamBounds) {   // the visible part (view / zoom, centred) stays inside the bounds
         float vw = w / z, vh = h / z, mx = (w - vw) / 2, my = (h - vh) / 2;
-        float minX = camBounds.x - mx, maxX = camBounds.x + camBounds.width - vw - mx;
-        float minY = camBounds.y - my, maxY = camBounds.y + camBounds.height - vh - my;
-        cam.x = maxX < minX ? (minX + maxX) / 2 : fminf(fmaxf(cam.x, minX), maxX);
-        cam.y = maxY < minY ? (minY + maxY) / 2 : fminf(fmaxf(cam.y, minY), maxY);
+        float minX = W.camBounds.x - mx, maxX = W.camBounds.x + W.camBounds.width - vw - mx;
+        float minY = W.camBounds.y - my, maxY = W.camBounds.y + W.camBounds.height - vh - my;
+        W.cam.x = maxX < minX ? (minX + maxX) / 2 : fminf(fmaxf(W.cam.x, minX), maxX);
+        W.cam.y = maxY < minY ? (minY + maxY) / 2 : fminf(fmaxf(W.cam.y, minY), maxY);
     }
-    shakeOffset = (Vector2){0, 0};
-    if (shakeLeft > 0) {
-        shakeLeft -= dt;
-        float k = shakeStrength * fmaxf(shakeLeft, 0) / fmaxf(shakeTime, 0.001f);
-        shakeOffset = (Vector2){((float)GetRandomValue(-1000, 1000) / 1000) * k, ((float)GetRandomValue(-1000, 1000) / 1000) * k};
+    W.shakeOffset = (Vector2){0, 0};
+    if (W.shakeLeft > 0) {
+        W.shakeLeft -= dt;
+        float k = W.shakeStrength * fmaxf(W.shakeLeft, 0) / fmaxf(W.shakeTime, 0.001f);
+        W.shakeOffset = (Vector2){((float)GetRandomValue(-1000, 1000) / 1000) * k, ((float)GetRandomValue(-1000, 1000) / 1000) * k};
     }
-    if (flashLeft > 0) flashLeft -= dt;
-    if (fadeDir != 0) {
-        fadeLeft -= dt;
-        if (fadeLeft <= 0) {
-            fadedOut = fadeDir > 0;
-            fadeDir = 0;
+    if (W.flashLeft > 0) W.flashLeft -= dt;
+    if (W.fadeDir != 0) {
+        W.fadeLeft -= dt;
+        if (W.fadeLeft <= 0) {
+            W.fadedOut = W.fadeDir > 0;
+            W.fadeDir = 0;
         }
     }
 }
 
 // ------------------------------------------------------------------------------------------------ sprites
 
-static float FrameW(const SpriteImpl *s) { return s->sheet >= 0 ? sheets[s->sheet].frameW * sheets[s->sheet].scale : s->pub.body.width; }
-static float FrameH(const SpriteImpl *s) { return s->sheet >= 0 ? sheets[s->sheet].frameH * sheets[s->sheet].scale : s->pub.body.height; }
+static float FrameW(const SpriteImpl *s) { return s->sheet >= 0 ? W.sheets[s->sheet].frameW * W.sheets[s->sheet].scale : s->pub.body.width; }
+static float FrameH(const SpriteImpl *s) { return s->sheet >= 0 ? W.sheets[s->sheet].frameH * W.sheets[s->sheet].scale : s->pub.body.height; }
 
 R36Sprite *R36AddSprite(float x, float y, const char *sheet) {
     SpriteImpl *s = World2DNewObject(K_SPRITE, sizeof(SpriteImpl));
@@ -618,9 +486,9 @@ void R36Play(R36Sprite *sp, const char *key) {
     s->anim = a;
     s->animTime = 0;
     s->animDone = false;
-    s->sheet = anims[a].sheet;
-    sp->anim = anims[a].key;
-    sp->frame = anims[a].frames[0];
+    s->sheet = W.anims[a].sheet;
+    sp->anim = W.anims[a].key;
+    sp->frame = W.anims[a].frames[0];
 }
 
 void R36StopAnim(R36Sprite *sp) {
@@ -643,7 +511,7 @@ void R36SetDisplaySize(R36Sprite *sp, float width, float height) {
 
 static void UpdateAnim(SpriteImpl *s, float dt) {
     if (s->anim < 0 || s->animDone) return;
-    const Anim *a = &anims[s->anim];
+    const Anim *a = &W.anims[s->anim];
     s->animTime += dt;
     int step = (int)(s->animTime * a->fps);
     int total = a->repeat < 0 ? -1 : a->count * (a->repeat + 1);
@@ -658,8 +526,8 @@ static void UpdateAnim(SpriteImpl *s, float dt) {
 R36Group *R36AddGroup(void) {
     R36Group *g = calloc(1, sizeof *g);
     g->kind_ = K_GROUP;
-    groups = Grow(groups, groupCount, &groupCap, sizeof(R36Group *));
-    groups[groupCount++] = g;
+    W.groups = Grow(W.groups, W.groupCount, &W.groupCap, sizeof(R36Group *));
+    W.groups[W.groupCount++] = g;
     return g;
 }
 
@@ -690,9 +558,9 @@ void R36SetBodySize(R36Sprite *sp, float width, float height, float offsetX, flo
     sp->body.offsetY = offsetY;
 }
 
-void R36SetGravity(float x, float y) { gravity = (Vector2){x, y}; }
-void R36SetWorldBounds(float x, float y, float width, float height) { worldBounds = (Rectangle){x, y, width, height}; }
-void R36ShowBodies(bool show) { showBodies = show; }
+void R36SetGravity(float x, float y) { W.gravity = (Vector2){x, y}; }
+void R36SetWorldBounds(float x, float y, float width, float height) { W.worldBounds = (Rectangle){x, y, width, height}; }
+void R36ShowBodies(bool show) { W.showBodies = show; }
 
 R36Sprite *R36AddZone(float x, float y, float width, float height) {
     R36Sprite *z = R36AddSprite(x, y, NULL);
@@ -728,14 +596,14 @@ bool R36Overlaps(const R36Sprite *a, const R36Sprite *b) {
 
 void R36AddCollider(void *a, void *b, R36HitFn onHit) {
     if (!a || !b) return;
-    colliders = Grow(colliders, colliderCount, &colliderCap, sizeof(Collider));
-    colliders[colliderCount++] = (Collider){a, b, onHit, false, false};
+    W.colliders = Grow(W.colliders, W.colliderCount, &W.colliderCap, sizeof(Collider));
+    W.colliders[W.colliderCount++] = (Collider){a, b, onHit, false, false};
 }
 
 void R36AddOverlap(void *a, void *b, R36HitFn onHit) {
     if (!a || !b) return;
-    colliders = Grow(colliders, colliderCount, &colliderCap, sizeof(Collider));
-    colliders[colliderCount++] = (Collider){a, b, onHit, true, false};
+    W.colliders = Grow(W.colliders, W.colliderCount, &W.colliderCap, sizeof(Collider));
+    W.colliders[W.colliderCount++] = (Collider){a, b, onHit, true, false};
 }
 
 static bool SideHas(void *side, R36Sprite *s) {
@@ -790,8 +658,8 @@ static void CollideTilesAxis(R36Sprite *sp, TileLayerImpl *tl, bool xAxis, float
 }
 
 static void CollideTiles(R36Sprite *sp, bool xAxis, float delta) {
-    for (int c = 0; c < colliderCount; c++) {
-        Collider *k = &colliders[c];
+    for (int c = 0; c < W.colliderCount; c++) {
+        Collider *k = &W.colliders[c];
         if (k->overlapOnly) continue;
         if (IsTileLayer(k->b) && SideHas(k->a, sp)) CollideTilesAxis(sp, (TileLayerImpl *)k->b, xAxis, delta, k->fn);
         else if (IsTileLayer(k->a) && SideHas(k->b, sp)) CollideTilesAxis(sp, (TileLayerImpl *)k->a, xAxis, delta, k->fn);
@@ -799,7 +667,7 @@ static void CollideTiles(R36Sprite *sp, bool xAxis, float delta) {
 }
 
 static void KeepInBounds(R36Sprite *sp) {
-    Rectangle wb = worldBounds.width > 0 ? worldBounds : (Rectangle){0, 0, ViewW(), ViewH()};
+    Rectangle wb = W.worldBounds.width > 0 ? W.worldBounds : (Rectangle){0, 0, ViewW(), ViewH()};
     Rectangle b = BodyBox(sp);
     R36Body *body = &sp->body;
     if (b.x < wb.x) { sp->x += wb.x - b.x; body->blocked.left = true; body->vx = -body->vx * body->bounce; }
@@ -876,11 +744,11 @@ static bool OverlapsAnyTile(const R36Sprite *sp, const TileLayerImpl *tl) {
 // A collider or overlap with a tile layer on a side: overlaps report once per step for each sprite touching a
 // non-empty tile (onHit(sprite, NULL)); colliders run in CollideTiles, here only their silent no-ops are logged.
 static void StepTileCollider(int c) {
-    Collider k = colliders[c];
+    Collider k = W.colliders[c];
     void *layerSide = IsTileLayer(k.a) ? k.a : k.b, *other = layerSide == k.a ? k.b : k.a;
     if (IsTileLayer(other)) {
-        if (!colliders[c].warned) R36Log("2d: a collider between two tile layers does nothing: put a sprite on one side");
-        colliders[c].warned = true;
+        if (!W.colliders[c].warned) R36Log("2d: a collider between two tile layers does nothing: put a sprite on one side");
+        W.colliders[c].warned = true;
         return;
     }
     const TileLayerImpl *tl = layerSide;
@@ -891,28 +759,28 @@ static void StepTileCollider(int c) {
         if (k.overlapOnly) {
             if (!k.fn || !OverlapsAnyTile(sp, tl)) continue;
             k.fn(sp, NULL);
-            if (c >= colliderCount || colliders[c].a != k.a || colliders[c].b != k.b || colliders[c].fn != k.fn) return;
-        } else if (!sp->body.enabled && !colliders[c].warned) {
+            if (c >= W.colliderCount || W.colliders[c].a != k.a || W.colliders[c].b != k.b || W.colliders[c].fn != k.fn) return;
+        } else if (!sp->body.enabled && !W.colliders[c].warned) {
             R36Log("2d: a collider with a tile layer needs a body on the sprite (R36EnableBody): it does nothing without");
-            colliders[c].warned = true;
+            W.colliders[c].warned = true;
         }
     }
 }
 
 static void StepPhysics(float h) {
     bool any = false;
-    for (int i = 0; i < objCount && !any; i++)
-        any = objs[i]->kind_ == K_SPRITE && ((R36Sprite *)objs[i])->body.enabled;
-    if (!any && colliderCount == 0) return;   // games that only draw pay nothing
-    for (int i = 0; i < objCount; i++) {
-        if (objs[i]->kind_ != K_SPRITE) continue;
-        R36Sprite *s = (R36Sprite *)objs[i];
+    for (int i = 0; i < W.objCount && !any; i++)
+        any = W.objs[i]->kind_ == K_SPRITE && ((R36Sprite *)W.objs[i])->body.enabled;
+    if (!any && W.colliderCount == 0) return;   // games that only draw pay nothing
+    for (int i = 0; i < W.objCount; i++) {
+        if (W.objs[i]->kind_ != K_SPRITE) continue;
+        R36Sprite *s = (R36Sprite *)W.objs[i];
         R36Body *b = &s->body;
-        if (!b->enabled || !Live(s) || (paused && !s->ignorePause)) continue;
+        if (!b->enabled || !Live(s) || (W.paused && !s->ignorePause)) continue;
         memset(&b->blocked, 0, sizeof b->blocked);
         memset(&b->touching, 0, sizeof b->touching);
         if (b->immovable && b->vx == 0 && b->vy == 0 && b->ax == 0 && b->ay == 0) continue;
-        float gx = b->allowGravity && !b->immovable ? gravity.x : 0, gy = b->allowGravity && !b->immovable ? gravity.y : 0;
+        float gx = b->allowGravity && !b->immovable ? W.gravity.x : 0, gy = b->allowGravity && !b->immovable ? W.gravity.y : 0;
         b->vx += (b->ax + gx) * h;
         b->vy += (b->ay + gy) * h;
         if (b->ax == 0 && b->dragX > 0) b->vx = Approach(b->vx, 0, b->dragX * h);
@@ -926,8 +794,8 @@ static void StepPhysics(float h) {
         CollideTiles(s, false, dy);
         if (b->collideWorldBounds) KeepInBounds(s);
     }
-    for (int c = 0; c < colliderCount; c++) {
-        Collider k = colliders[c];
+    for (int c = 0; c < W.colliderCount; c++) {
+        Collider k = W.colliders[c];
         if (IsTileLayer(k.a) || IsTileLayer(k.b)) {
             StepTileCollider(c);
             continue;
@@ -950,13 +818,13 @@ static void StepPhysics(float h) {
                 }
                 if (!hit || !k.fn) continue;
                 k.fn(a, b);
-                gone = c >= colliderCount || colliders[c].a != k.a || colliders[c].b != k.b || colliders[c].fn != k.fn;
+                gone = c >= W.colliderCount || W.colliders[c].a != k.a || W.colliders[c].b != k.b || W.colliders[c].fn != k.fn;
             }
         if (gone) c--;   // another collider took this place in the list
     }
-    for (int i = 0; i < objCount; i++)
-        if (objs[i]->kind_ == K_SPRITE) {
-            R36Body *b = &((R36Sprite *)objs[i])->body;
+    for (int i = 0; i < W.objCount; i++)
+        if (W.objs[i]->kind_ == K_SPRITE) {
+            R36Body *b = &((R36Sprite *)W.objs[i])->body;
             b->onFloor = b->blocked.down || b->touching.down;
         }
 }
@@ -991,9 +859,9 @@ static float Ease(R36Ease e, float p) {
 
 R36Tween *R36TweenTo(float *value, float to, float seconds, R36Ease ease) {
     if (!value) return NULL;
-    for (int i = 0; i < objCount; i++) {   // a field of an object already destroyed: it would be freed under the tween
-        const char *lo = (const char *)objs[i], *v = (const char *)value;
-        if (HEADER(objs[i])->destroyed && v >= lo && v < lo + HEADER(objs[i])->size) {
+    for (int i = 0; i < W.objCount; i++) {   // a field of an object already destroyed: it would be freed under the tween
+        const char *lo = (const char *)W.objs[i], *v = (const char *)value;
+        if (HEADER(W.objs[i])->destroyed && v >= lo && v < lo + HEADER(W.objs[i])->size) {
             R36Log("2d: R36TweenTo: the object was destroyed; no tween made");
             return NULL;
         }
@@ -1003,29 +871,29 @@ R36Tween *R36TweenTo(float *value, float to, float seconds, R36Ease ease) {
     t->to = to;
     t->duration = fmaxf(seconds, 0.0001f);
     t->ease = ease;
-    tweens = Grow(tweens, tweenCount, &tweenCap, sizeof(TweenImpl *));
-    tweens[tweenCount++] = t;
+    W.tweens = Grow(W.tweens, W.tweenCount, &W.tweenCap, sizeof(TweenImpl *));
+    W.tweens[W.tweenCount++] = t;
     return &t->pub;
 }
 
 void R36StopTweens(const void *object) {
     if (!object) return;
     const char *lo = object, *hi = lo + sizeof(float);
-    for (int i = 0; i < objCount; i++)   // a known object: every field of it
-        if (objs[i] == object) {
-            hi = lo + HEADER(objs[i])->size;
+    for (int i = 0; i < W.objCount; i++)   // a known object: every field of it
+        if (W.objs[i] == object) {
+            hi = lo + HEADER(W.objs[i])->size;
             break;
         }
-    for (int i = 0; i < tweenCount; i++) {
-        const char *v = (const char *)tweens[i]->value;
-        if (v >= lo && v < hi) tweens[i]->dead = true;
+    for (int i = 0; i < W.tweenCount; i++) {
+        const char *v = (const char *)W.tweens[i]->value;
+        if (v >= lo && v < hi) W.tweens[i]->dead = true;
     }
 }
 
 static void StepTweens(float h) {
-    for (int i = 0; i < tweenCount; i++) {
-        TweenImpl *t = tweens[i];
-        if (t->dead || (paused && !t->pub.ignorePause)) continue;
+    for (int i = 0; i < W.tweenCount; i++) {
+        TweenImpl *t = W.tweens[i];
+        if (t->dead || (W.paused && !t->pub.ignorePause)) continue;
         float left = h;
         if (t->phase == 0) {
             t->pub.delay -= left;
@@ -1068,11 +936,11 @@ static void StepTweens(float h) {
         if (t->pub.onComplete) t->pub.onComplete(t->pub.data);
     }
     int n = 0;
-    for (int i = 0; i < tweenCount; i++) {
-        if (tweens[i]->dead) free(tweens[i]);
-        else tweens[n++] = tweens[i];
+    for (int i = 0; i < W.tweenCount; i++) {
+        if (W.tweens[i]->dead) free(W.tweens[i]);
+        else W.tweens[n++] = W.tweens[i];
     }
-    tweenCount = n;
+    W.tweenCount = n;
 }
 
 static R36Timer *AddTimer(float seconds, bool repeat, void (*fn)(void *), void *data) {
@@ -1081,8 +949,8 @@ static R36Timer *AddTimer(float seconds, bool repeat, void (*fn)(void *), void *
     t->repeat = repeat;
     t->fn = fn;
     t->data = data;
-    timers = Grow(timers, timerCount, &timerCap, sizeof(R36Timer *));
-    timers[timerCount++] = t;
+    W.timers = Grow(W.timers, W.timerCount, &W.timerCap, sizeof(R36Timer *));
+    W.timers[W.timerCount++] = t;
     return t;
 }
 
@@ -1092,10 +960,10 @@ void R36CancelTimer(R36Timer *t) { if (t) t->cancelled = true; }
 void R36TimerIgnorePause(R36Timer *t, bool ignore) { if (t) t->ignorePause = ignore; }
 
 static void StepTimers(float h) {
-    int count = timerCount;   // timers added by callbacks start next step
+    int count = W.timerCount;   // timers added by callbacks start next step
     for (int i = 0; i < count; i++) {
-        R36Timer *t = timers[i];
-        if (t->cancelled || (paused && !t->ignorePause)) continue;
+        R36Timer *t = W.timers[i];
+        if (t->cancelled || (W.paused && !t->ignorePause)) continue;
         t->left -= h;
         while (t->left <= 0 && !t->cancelled) {
             if (t->fn) t->fn(t->data);
@@ -1107,11 +975,11 @@ static void StepTimers(float h) {
         }
     }
     int n = 0;
-    for (int i = 0; i < timerCount; i++) {
-        if (timers[i]->cancelled) free(timers[i]);
-        else timers[n++] = timers[i];
+    for (int i = 0; i < W.timerCount; i++) {
+        if (W.timers[i]->cancelled) free(W.timers[i]);
+        else W.timers[n++] = W.timers[i];
     }
-    timerCount = n;
+    W.timerCount = n;
 }
 
 // ------------------------------------------------------------------------------------------------ text
@@ -1317,16 +1185,7 @@ float R36TextHeight(const R36Text *tp) {
 // plus a 1-pixel border copied from its edges, so smoothed (zoomed) drawing shows no seams between pieces.
 // A piece with nothing in it takes no slot.
 
-#define SLOT (LAYER_TILE + 2)
-#define PAGE_SLOTS 8                       // 8x8 slots per page
-#define PAGE_SIZE (SLOT * PAGE_SLOTS)      // 2064 pixels, 17 MB
-#define MAX_PAGES (MAX_LAYER_TILES / (PAGE_SLOTS * PAGE_SLOTS))
 
-static RenderTexture2D pages[MAX_PAGES];
-static bool slotUsed[MAX_PAGES * PAGE_SLOTS * PAGE_SLOTS];
-static RenderTexture2D scratch;            // a piece is painted here first, to look at its pixels
-static Rectangle paintArea;                // the part of the layer being painted (R36PaintArea)
-static bool painting;
 
 static void Quad(unsigned tex, const Vector2 *p, float u0, float v0, float u1, float v1, float z, Color c);
 static void RectQuad(unsigned tex, float x, float y, float w, float h, float u0, float v0, float u1, float v1, float z, Color c);
@@ -1343,7 +1202,7 @@ static void CacheInit(LayerCache *c, float width, float height) {
 
 static void CacheFree(LayerCache *c) {
     for (int i = 0; c->tiles && i < c->nx * c->ny; i++)
-        if (c->tiles[i].slot >= 0) slotUsed[c->tiles[i].slot] = false;
+        if (c->tiles[i].slot >= 0) W.slotUsed[c->tiles[i].slot] = false;
     free(c->tiles);
     c->tiles = NULL;
 }
@@ -1361,21 +1220,21 @@ static LayerCache *CacheOf(R36Object *o) {
 // A free slot: an unused one, else the one of the piece unseen for longest (not one on screen now).
 static int AllocSlot(void) {
     for (int i = 0; i < MAX_PAGES * PAGE_SLOTS * PAGE_SLOTS; i++) {
-        if (slotUsed[i]) continue;
+        if (W.slotUsed[i]) continue;
         int page = i / (PAGE_SLOTS * PAGE_SLOTS);
-        if (!pages[page].id) {
-            pages[page] = LoadRenderTexture(PAGE_SIZE, PAGE_SIZE);
-            SetTextureFilter(pages[page].texture, R36InternalPixelArt() ? TEXTURE_FILTER_POINT : TEXTURE_FILTER_BILINEAR);
+        if (!W.pages[page].id) {
+            W.pages[page] = LoadRenderTexture(PAGE_SIZE, PAGE_SIZE);
+            SetTextureFilter(W.pages[page].texture, R36InternalPixelArt() ? TEXTURE_FILTER_POINT : TEXTURE_FILTER_BILINEAR);
         }
-        slotUsed[i] = true;
+        W.slotUsed[i] = true;
         return i;
     }
     LayerTile *oldest = NULL;
-    for (int i = 0; i < objCount; i++) {
-        LayerCache *c = CacheOf(objs[i]);
+    for (int i = 0; i < W.objCount; i++) {
+        LayerCache *c = CacheOf(W.objs[i]);
         for (int k = 0; c && k < c->nx * c->ny; k++) {
             LayerTile *t = &c->tiles[k];
-            if (t->slot >= 0 && t->usedFrame < frameNo && (!oldest || t->usedFrame < oldest->usedFrame)) oldest = t;
+            if (t->slot >= 0 && t->usedFrame < W.frameNo && (!oldest || t->usedFrame < oldest->usedFrame)) oldest = t;
         }
     }
     if (!oldest) return -1;
@@ -1436,8 +1295,8 @@ static void PaintTiles(const TileLayerImpl *tl, int tx, int ty) {
 
 static void PaintPiece(R36Object *o, LayerCache *c, int tx, int ty) {
     LayerTile *t = &c->tiles[ty * c->nx + tx];
-    if (!scratch.id) scratch = LoadRenderTexture(LAYER_TILE, LAYER_TILE);
-    BeginTextureMode(scratch);
+    if (!W.scratch.id) W.scratch = LoadRenderTexture(LAYER_TILE, LAYER_TILE);
+    BeginTextureMode(W.scratch);
     // Cleared by drawing, not glClear: Intel's driver (Mesa iris) skips a glClear of a texture that was cleared,
     // drawn and read back before, leaving ghosts of the previous piece.
     rlDisableColorBlend();
@@ -1451,10 +1310,10 @@ static void PaintPiece(R36Object *o, LayerCache *c, int tx, int ty) {
         cam2.target = (Vector2){(float)tx * LAYER_TILE, (float)ty * LAYER_TILE};
         cam2.zoom = 1;
         BeginMode2D(cam2);
-        paintArea = (Rectangle){(float)tx * LAYER_TILE, (float)ty * LAYER_TILE, LAYER_TILE, LAYER_TILE};
-        painting = true;
+        W.paintArea = (Rectangle){(float)tx * LAYER_TILE, (float)ty * LAYER_TILE, LAYER_TILE, LAYER_TILE};
+        W.painting = true;
         if (l->paint) l->paint(&l->pub);
-        painting = false;
+        W.painting = false;
         EndMode2D();
         EndBlendMode();
     } else {                     // tiles (premultiplied already)
@@ -1467,7 +1326,7 @@ static void PaintPiece(R36Object *o, LayerCache *c, int tx, int ty) {
     rlDrawRenderBatchActive();
     unsigned char *px = rlR36ReadPixelsRGBA(LAYER_TILE, LAYER_TILE);
     EndTextureMode();
-    Color bg = cam.background;
+    Color bg = W.cam.background;
     t->bg = bg;
     bool any = false;
     for (int cy = 0; cy < CELLS_PER_TILE; cy++)
@@ -1490,23 +1349,23 @@ static void PaintPiece(R36Object *o, LayerCache *c, int tx, int ty) {
     free(px);
     t->painted = true;
     if (!any) {   // nothing there: no slot needed
-        if (t->slot >= 0) slotUsed[t->slot] = false;
+        if (t->slot >= 0) W.slotUsed[t->slot] = false;
         t->slot = -1;
         return;
     }
     if (t->slot < 0) t->slot = AllocSlot();
     if (t->slot < 0) {
-        if (!sceneryFullLogged) R36Log("2d: too much scenery on screen at once (more than %d pieces of 256x256)", MAX_LAYER_TILES);
-        sceneryFullLogged = true;
+        if (!W.sceneryFullLogged) R36Log("2d: too much scenery on screen at once (more than %d pieces of 256x256)", MAX_LAYER_TILES);
+        W.sceneryFullLogged = true;
         t->painted = false;
         return;
     }
     // copy it into its slot, exactly (no blending), with the 1-pixel border
     float x, y, h = 0.5f / LAYER_TILE;
     SlotOrigin(t->slot, &x, &y);
-    BeginTextureMode(pages[t->slot / (PAGE_SLOTS * PAGE_SLOTS)]);
+    BeginTextureMode(W.pages[t->slot / (PAGE_SLOTS * PAGE_SLOTS)]);
     rlDisableColorBlend();
-    unsigned id = scratch.texture.id;
+    unsigned id = W.scratch.texture.id;
     RectQuad(id, x, y, LAYER_TILE, LAYER_TILE, 0, 1, 1, 0, 0, WHITE);
     RectQuad(id, x - 1, y, 1, LAYER_TILE, h, 1, h, 0, 0, WHITE);                       // left
     RectQuad(id, x + LAYER_TILE, y, 1, LAYER_TILE, 1 - h, 1, 1 - h, 0, 0, WHITE);      // right
@@ -1536,7 +1395,7 @@ void R36RepaintLayerArea(R36Layer *lp, Rectangle area) {
         for (int tx = x0 < 0 ? 0 : x0; tx <= x1 && tx < c->nx; tx++) c->tiles[ty * c->nx + tx].painted = false;
 }
 
-Rectangle R36PaintArea(void) { return painting ? paintArea : (Rectangle){-1e9f, -1e9f, 2e9f, 2e9f}; }
+Rectangle R36PaintArea(void) { return W.painting ? W.paintArea : (Rectangle){-1e9f, -1e9f, 2e9f, 2e9f}; }
 
 void World2DTileLayerCreated(TileLayerImpl *tl) { CacheInit(&tl->cache, tl->pub.map->widthPixels, tl->pub.map->heightPixels); }
 
@@ -1558,7 +1417,7 @@ float R36ParallaxSize(float levelSize, float factor) {
 
 // The part of a layer on screen, in pieces (with `margin` pieces more around it).
 static bool PieceRange(const R36Object *o, const LayerCache *c, int margin, int *x0, int *x1, int *y0, int *y1) {
-    float z = cam.zoom > 0 ? cam.zoom : 1;
+    float z = W.cam.zoom > 0 ? W.cam.zoom : 1;
     Vector2 off = ViewOffset(o->scrollFactorX, o->scrollFactorY);
     float lx0 = (0 - off.x) / z - o->x, lx1 = (ViewW() - off.x) / z - o->x;
     float ly0 = (0 - off.y) / z - o->y, ly1 = (ViewH() - off.y) / z - o->y;
@@ -1576,8 +1435,8 @@ static bool PieceRange(const R36Object *o, const LayerCache *c, int margin, int 
 // Paints the pieces on screen now, and up to two more near the screen per frame (so scrolling finds them ready).
 static void PrepareLayers(void) {
     int budget = 2;
-    for (int i = 0; i < objCount; i++) {
-        R36Object *o = objs[i];
+    for (int i = 0; i < W.objCount; i++) {
+        R36Object *o = W.objs[i];
         LayerCache *c = CacheOf(o);
         if (!c || !c->tiles || !o->visible || HEADER(o)->destroyed) continue;
         int x0, x1, y0, y1;
@@ -1585,7 +1444,7 @@ static void PrepareLayers(void) {
             for (int ty = y0; ty <= y1; ty++)
                 for (int tx = x0; tx <= x1; tx++) {
                     LayerTile *t = &c->tiles[ty * c->nx + tx];
-                    t->usedFrame = frameNo;
+                    t->usedFrame = W.frameNo;
                     if (!t->painted) PaintPiece(o, c, tx, ty);
                 }
         if (PieceRange(o, c, 1, &x0, &x1, &y0, &y1))
@@ -1593,7 +1452,7 @@ static void PrepareLayers(void) {
                 for (int tx = x0; tx <= x1 && budget > 0; tx++) {
                     LayerTile *t = &c->tiles[ty * c->nx + tx];
                     if (t->painted) continue;
-                    t->usedFrame = frameNo;
+                    t->usedFrame = W.frameNo;
                     PaintPiece(o, c, tx, ty);
                     budget--;
                 }
@@ -1640,7 +1499,7 @@ static void Emit(EmitterImpl *e) {
     *p = (Particle){e->pub.x, e->pub.y, cosf(a) * sp, sinf(a) * sp, 0, c->lifespan, Rand(0, 360) * (c->spinMax != 0 || c->spinMin != 0),
                     Rand(c->spinMin, c->spinMax), 0, c->tint};
     if (e->tintCount) p->tint = c->tints[GetRandomValue(0, e->tintCount - 1)];
-    if (c->randomFrame && e->sheet >= 0) p->frame = GetRandomValue(0, sheets[e->sheet].frames - 1);
+    if (c->randomFrame && e->sheet >= 0) p->frame = GetRandomValue(0, W.sheets[e->sheet].frames - 1);
 }
 
 void R36Burst(R36Emitter *ep, int count) {
@@ -1678,53 +1537,80 @@ static void Step(float h) {
 }
 
 void R36World2DBeginFrame(void) {
-    if (scenePending) {
-        scenePending = false;
+    if (W.scenePending) {
+        W.scenePending = false;
         ClearWorld();
         ResetCamera();
-        gravity = (Vector2){0, 0};
-        worldBounds = (Rectangle){0};
-        paused = false;
-        scene = pendingScene;
-        sceneData = pendingData;
-        if (scene && scene->create) scene->create();
+        W.gravity = (Vector2){0, 0};
+        W.worldBounds = (Rectangle){0};
+        W.paused = false;
+        W.scene = W.pendingScene;
+        W.sceneData = W.pendingData;
+        if (W.scene && W.scene->create) W.scene->create();
     }
 }
 
 void R36World2DUpdate(float dt) {
-    frameNo++;
-    if (scene && scene->update) scene->update(dt);
-    if (fixedStep > 0) {
-        stepCarry += dt;
+    W.frameNo++;
+    if (W.scene && W.scene->update) W.scene->update(dt);
+    if (W.fixedStep > 0) {
+        W.stepCarry += dt;
         int n = 0;
-        while (stepCarry >= fixedStep && n++ < 8) {
-            Step(fixedStep);
-            stepCarry -= fixedStep;
+        while (W.stepCarry >= W.fixedStep && n++ < 8) {
+            Step(W.fixedStep);
+            W.stepCarry -= W.fixedStep;
         }
-        if (stepCarry > fixedStep) stepCarry = 0;   // far behind: drop time rather than spiral
+        if (W.stepCarry > W.fixedStep) W.stepCarry = 0;   // far behind: drop time rather than spiral
     } else {
         Step(dt);
     }
-    for (int i = 0; i < objCount; i++) {
-        R36Object *o = objs[i];
-        if (HEADER(o)->destroyed || (paused && !o->ignorePause)) continue;
+    for (int i = 0; i < W.objCount; i++) {
+        R36Object *o = W.objs[i];
+        if (HEADER(o)->destroyed || (W.paused && !o->ignorePause)) continue;
         if (o->kind_ == K_SPRITE) UpdateAnim((SpriteImpl *)o, dt);
         else if (o->kind_ == K_EMITTER) UpdateEmitter((EmitterImpl *)o, dt);
     }
     StepCamera(dt);
     Sweep();
     if (!IsWindowReady()) return;   // no window (tests): nothing to prepare for drawing
-    for (int i = 0; i < objCount; i++)
-        if (objs[i]->kind_ == K_TEXT && ((TextImpl *)objs[i])->dirty) RenderText((TextImpl *)objs[i]);
+    for (int i = 0; i < W.objCount; i++)
+        if (W.objs[i]->kind_ == K_TEXT && ((TextImpl *)W.objs[i])->dirty) RenderText((TextImpl *)W.objs[i]);
     PrepareLayers();
 }
 
-bool R36World2DActive(void) { return objCount > 0 || scene != NULL; }
+// Frees everything the 2D layer holds (objects, groups, colliders, tweens, timers, maps, sheets, fonts, atlas pages,
+// text pictures) and returns to a fresh start, as before the first scene. GPU resources are freed only while a window
+// exists (without one there are none). R36Run calls it when the game ends; tests call it to start from an empty layer.
+void R36World2DReset(void) {
+    ClearWorld();   // objects (and their pictures), groups, tweens, timers, maps
+    bool gpu = IsWindowReady();
+    for (int i = 0; i < W.sheetCount; i++)
+        if (gpu && W.sheets[i].texture.id) UnloadTexture(W.sheets[i].texture);
+    for (int i = 0; i < W.animCount; i++) free(W.anims[i].frames);
+    for (int i = 0; i < W.fontCount; i++)
+        if (gpu && W.fonts[i].font.texture.id) UnloadFont(W.fonts[i].font);
+    for (int i = 0; i < MAX_PAGES; i++)
+        if (gpu && W.pages[i].id) UnloadRenderTexture(W.pages[i]);
+    if (gpu && W.scratch.id) UnloadRenderTexture(W.scratch);
+    free(W.sheets);
+    free(W.anims);
+    free(W.fonts);
+    free(W.objs);
+    free(W.groups);
+    free(W.colliders);
+    free(W.tweens);
+    free(W.timers);
+    free(W.sorted);
+    TilemapsReset();
+    long generation = W.generation;
+    W = (struct World2D)W2D_DEFAULTS;
+    W.generation = generation + 1;   // anything keyed on it (the keyboard, lights) sees a new world
+}
+
+bool R36World2DActive(void) { return W.objCount > 0 || W.scene != NULL; }
 
 // ------------------------------------------------------------------------------------------------ drawing
 
-static float viewArea;
-static double drawnArea;
 
 static Color Premul(Color tint, float alpha) {
     float a = fminf(fmaxf(alpha, 0), 1) * tint.a / 255.0f;
@@ -1744,7 +1630,7 @@ static void QuadUV(unsigned tex, const Vector2 *p, const Vector2 *uv, float z, C
     }
     rlEnd();
     // area for the stats (parallelogram)
-    drawnArea += fabsf((p[3].x - p[0].x) * (p[1].y - p[0].y) - (p[3].y - p[0].y) * (p[1].x - p[0].x));
+    W.drawnArea += fabsf((p[3].x - p[0].x) * (p[1].y - p[0].y) - (p[3].y - p[0].y) * (p[1].x - p[0].x));
 }
 
 // The same with one rectangle of the texture (u0, v0 at the top-left, u1, v1 at the bottom-right).
@@ -1762,7 +1648,7 @@ static void RectQuad(unsigned tex, float x, float y, float w, float h, float u0,
 static void ObjectQuad(const R36Object *o, unsigned tex, float w, float h, float u0, float v0, float u1, float v1, float z,
                        Color c, float x, float y, float angle) {
     Vector2 off = ViewOffset(o->scrollFactorX, o->scrollFactorY);
-    float zm = cam.zoom > 0 ? cam.zoom : 1;
+    float zm = W.cam.zoom > 0 ? W.cam.zoom : 1;
     float ox = o->originX * w, oy = o->originY * h;
     Vector2 corners[4] = {{-ox, -oy}, {-ox, h - oy}, {w - ox, h - oy}, {w - ox, -oy}};
     float s = sinf(angle * DEG2RAD), co = cosf(angle * DEG2RAD);
@@ -1778,7 +1664,7 @@ static void ObjectQuad(const R36Object *o, unsigned tex, float w, float h, float
 static void DrawSprite(const SpriteImpl *s, float z) {
     if (s->sheet < 0) return;
     const R36Sprite *sp = &s->pub;
-    const Sheet *sh = &sheets[s->sheet];
+    const Sheet *sh = &W.sheets[s->sheet];
     int frame = sp->frame % sh->frames;
     if (frame < 0) frame = 0;
     float tw = (float)sh->texture.width, th = (float)sh->texture.height;
@@ -1814,13 +1700,13 @@ static void DrawCached(const R36Object *o, const LayerCache *c, float z, bool so
     int x0, x1, y0, y1;
     if (!c->tiles || !PieceRange(o, c, 0, &x0, &x1, &y0, &y1)) return;
     Vector2 off = ViewOffset(o->scrollFactorX, o->scrollFactorY);
-    float zm = cam.zoom > 0 ? cam.zoom : 1, cs = LAYER_CELL * zm, k = 1.0f / PAGE_SIZE;
+    float zm = W.cam.zoom > 0 ? W.cam.zoom : 1, cs = LAYER_CELL * zm, k = 1.0f / PAGE_SIZE;
     Color col = Premul(o->tint, o->alpha);
     for (int ty = y0; ty <= y1; ty++)
         for (int tx = x0; tx <= x1; tx++) {
             const LayerTile *t = &c->tiles[ty * c->nx + tx];
             if (!t->painted || t->slot < 0) continue;
-            unsigned tex = pages[t->slot / (PAGE_SLOTS * PAGE_SLOTS)].texture.id;
+            unsigned tex = W.pages[t->slot / (PAGE_SLOTS * PAGE_SLOTS)].texture.id;
             float sx, sy;
             SlotOrigin(t->slot, &sx, &sy);
             for (int cy = 0; cy < CELLS_PER_TILE; cy++)
@@ -1828,8 +1714,8 @@ static void DrawCached(const R36Object *o, const LayerCache *c, float z, bool so
                     int kind = t->cell[cy * CELLS_PER_TILE + cx];
                     if (kind == 0) continue;
                     // plain background cells need no drawing on the backmost layer, while the clear colour is still theirs
-                    if (kind == 3 && backmost && t->bg.r == cam.background.r && t->bg.g == cam.background.g &&
-                        t->bg.b == cam.background.b)
+                    if (kind == 3 && backmost && t->bg.r == W.cam.background.r && t->bg.g == W.cam.background.g &&
+                        t->bg.b == W.cam.background.b)
                         continue;
                     if ((kind >= 2) != solid) continue;
                     float x = (o->x + tx * LAYER_TILE + cx * LAYER_CELL) * zm + off.x;
@@ -1844,7 +1730,7 @@ static void DrawCached(const R36Object *o, const LayerCache *c, float z, bool so
 
 static void DrawEmitter(const EmitterImpl *e, float z) {
     const R36EmitterConfig *c = &e->cfg;
-    const Sheet *sh = e->sheet >= 0 ? &sheets[e->sheet] : NULL;
+    const Sheet *sh = e->sheet >= 0 ? &W.sheets[e->sheet] : NULL;
     unsigned tex = sh ? sh->texture.id : rlGetTextureIdDefault();
     R36Object o = *(const R36Object *)&e->pub;
     o.originX = o.originY = 0.5f;
@@ -1874,13 +1760,10 @@ static int ByDepth(const void *a, const void *b) {
     return sx < sy ? -1 : sx > sy;
 }
 
-static R36Object **sorted;
-static int sortedCap;
-static R36BlendMode currentBlend;
 
 static void SetBlend(R36BlendMode m) {
-    if (m == currentBlend) return;
-    currentBlend = m;
+    if (m == W.currentBlend) return;
+    W.currentBlend = m;
     rlDrawRenderBatchActive();
     if (m == R36_BLEND_ADD) {
         rlSetBlendFactors(RL_ONE, RL_ONE, RL_FUNC_ADD);
@@ -1891,19 +1774,19 @@ static void SetBlend(R36BlendMode m) {
 }
 
 void R36World2DDraw(void) {
-    drawnArea = 0;
-    viewArea = ViewW() * ViewH();
+    W.drawnArea = 0;
+    W.viewArea = ViewW() * ViewH();
     rlDrawRenderBatchActive();
-    ClearBackground(cam.background);   // colour and depth
+    ClearBackground(W.cam.background);   // colour and depth
     int n = 0;
-    if (sortedCap < objCount) {
-        sortedCap = objCount + 64;
-        sorted = realloc(sorted, sizeof(R36Object *) * (size_t)sortedCap);
+    if (W.sortedCap < W.objCount) {
+        W.sortedCap = W.objCount + 64;
+        W.sorted = realloc(W.sorted, sizeof(R36Object *) * (size_t)W.sortedCap);
     }
-    for (int i = 0; i < objCount; i++)
-        if (objs[i]->visible && objs[i]->alpha > 0 && !HEADER(objs[i])->destroyed) sorted[n++] = objs[i];
-    qsort(sorted, (size_t)n, sizeof(R36Object *), ByDepth);
-    statObjects = n;
+    for (int i = 0; i < W.objCount; i++)
+        if (W.objs[i]->visible && W.objs[i]->alpha > 0 && !HEADER(W.objs[i])->destroyed) W.sorted[n++] = W.objs[i];
+    qsort(W.sorted, (size_t)n, sizeof(R36Object *), ByDepth);
+    W.statObjects = n;
     // depth value of each object: back -0.99 .. front -0.01 (raylib's 2D projection sees z in -1..0)
 #define ZOF(i) (-0.99f + 0.98f * (float)((i) + 1) / (float)(n + 1))
 
@@ -1912,7 +1795,7 @@ void R36World2DDraw(void) {
     rlEnableDepthMask();
     rlDisableColorBlend();
     for (int i = n - 1; i >= 0; i--) {
-        R36Object *o = sorted[i];
+        R36Object *o = W.sorted[i];
         if (o->blend != R36_BLEND_NORMAL || o->alpha < 1 || o->tint.a < 255) continue;
         const LayerCache *c = CacheOf(o);
         if (c) DrawCached(o, c, ZOF(i), true, i == 0);
@@ -1922,10 +1805,10 @@ void R36World2DDraw(void) {
     // 2. blended pass
     rlEnableColorBlend();
     rlDisableDepthMask();
-    currentBlend = (R36BlendMode)-1;
+    W.currentBlend = (R36BlendMode)-1;
     SetBlend(R36_BLEND_NORMAL);
     for (int i = 0; i < n; i++) {
-        R36Object *o = sorted[i];
+        R36Object *o = W.sorted[i];
         float z = ZOF(i);
         bool opaqueSolid = o->blend == R36_BLEND_NORMAL && o->alpha >= 1 && o->tint.a == 255;
         SetBlend(o->blend);
@@ -1944,7 +1827,7 @@ void R36World2DDraw(void) {
                 rlDrawRenderBatchActive();   // also restarts raylib's own 2D depth at -1
                 rlSetBlendMode(RL_BLEND_ALPHA);
                 Vector2 off = ViewOffset(o->scrollFactorX, o->scrollFactorY);
-                float zm = cam.zoom > 0 ? cam.zoom : 1;
+                float zm = W.cam.zoom > 0 ? W.cam.zoom : 1;
                 rlPushMatrix();
                 rlTranslatef(off.x, off.y, z + 1.0f);   // raylib draws 2D at depth -1 and up
                 rlScalef(zm, zm, 1);
@@ -1952,7 +1835,7 @@ void R36World2DDraw(void) {
                 d->draw(d);
                 rlDrawRenderBatchActive();
                 rlPopMatrix();
-                currentBlend = (R36BlendMode)-1;
+                W.currentBlend = (R36BlendMode)-1;
                 SetBlend(o->blend);
                 break;
             }
@@ -1963,35 +1846,35 @@ void R36World2DDraw(void) {
     rlDisableDepthTest();
     rlEnableDepthMask();
     rlSetBlendMode(RL_BLEND_ALPHA);
-    currentBlend = R36_BLEND_NORMAL;
+    W.currentBlend = R36_BLEND_NORMAL;
 #undef ZOF
 
     // 3. on top: collision boxes, flash and fade
-    if (showBodies) {
+    if (W.showBodies) {
         Vector2 off = ViewOffset(1, 1);
-        float zm = cam.zoom > 0 ? cam.zoom : 1;
-        for (int i = 0; i < objCount; i++) {
-            if (objs[i]->kind_ != K_SPRITE) continue;
-            R36Sprite *s = (R36Sprite *)objs[i];
+        float zm = W.cam.zoom > 0 ? W.cam.zoom : 1;
+        for (int i = 0; i < W.objCount; i++) {
+            if (W.objs[i]->kind_ != K_SPRITE) continue;
+            R36Sprite *s = (R36Sprite *)W.objs[i];
             if (!s->body.enabled || !Live(s)) continue;
             Rectangle b = BodyBox(s);
             DrawRectangleLinesEx((Rectangle){b.x * zm + off.x, b.y * zm + off.y, b.width * zm, b.height * zm}, 2,
                                  s->body.immovable ? ORANGE : LIME);
         }
     }
-    if (flashLeft > 0) DrawRectangle(0, 0, (int)ViewW(), (int)ViewH(), Fade(flashColor, flashLeft / fmaxf(flashTime, 0.001f)));
-    float fade = fadeDir > 0 ? 1 - fadeLeft / fadeTime : fadeDir < 0 ? fadeLeft / fadeTime : fadedOut ? 1 : 0;
-    if (fade > 0) DrawRectangle(0, 0, (int)ViewW(), (int)ViewH(), Fade(fadeColor, fminf(fade, 1)));
-    statScreens = viewArea > 0 ? drawnArea / viewArea : 0;
+    if (W.flashLeft > 0) DrawRectangle(0, 0, (int)ViewW(), (int)ViewH(), Fade(W.flashColor, W.flashLeft / fmaxf(W.flashTime, 0.001f)));
+    float fade = W.fadeDir > 0 ? 1 - W.fadeLeft / W.fadeTime : W.fadeDir < 0 ? W.fadeLeft / W.fadeTime : W.fadedOut ? 1 : 0;
+    if (fade > 0) DrawRectangle(0, 0, (int)ViewW(), (int)ViewH(), Fade(W.fadeColor, fminf(fade, 1)));
+    W.statScreens = W.viewArea > 0 ? W.drawnArea / W.viewArea : 0;
 }
 
 int R36InternalObjectCount(void) {   // live objects (tests: nothing leaks)
     int n = 0;
-    for (int i = 0; i < objCount; i++) n += !HEADER(objs[i])->destroyed;
+    for (int i = 0; i < W.objCount; i++) n += !HEADER(W.objs[i])->destroyed;
     return n;
 }
 
 void R36World2DStats(float *screens, int *objects) {
-    *screens = (float)statScreens;
-    *objects = statObjects;
+    *screens = (float)W.statScreens;
+    *objects = W.statObjects;
 }

@@ -498,3 +498,9 @@ void TilemapsClear(void) {
     }
     mapCount = 0;
 }
+
+void TilemapsReset(void) {
+    TilemapsClear();
+    free(maps);
+    maps = NULL;
+}
