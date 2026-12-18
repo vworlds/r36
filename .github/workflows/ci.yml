@@ -46,7 +46,7 @@ jobs:
       - name: Rule tests of the examples
         working-directory: studio
         run: |
-          for g in platformer slime-smash; do
+          for g in platformer snails-vs-slugs; do
             tools/r36 test examples/$g
             tools/r36 test --asan examples/$g
           done
@@ -64,8 +64,8 @@ jobs:
           - { target: web,     game: games/stars }
           - { target: r36,     game: examples/platformer }     # ECS
           - { target: web,     game: examples/platformer }
-          - { target: r36,     game: examples/slime-smash }    # ECS + BOX2D
-          - { target: web,     game: examples/slime-smash }
+          - { target: r36,     game: examples/snails-vs-slugs }    # ECS + BOX2D
+          - { target: web,     game: examples/snails-vs-slugs }
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3

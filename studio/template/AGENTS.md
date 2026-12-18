@@ -40,7 +40,7 @@ keep it well organised (small parts, one job each, tuning values in one place).
   - **Real physics: Box2D** (`r36 docs box2d`), for Flecs games about physics: things that tumble, stack, roll,
     swing or bounce (crates, balls, catapults, ropes, cars). `r36_game(ECS BOX2D ...)`, then entities get
     `r36::RigidBody` + `r36::Collider`. Platformers and shooters are usually better with the basic physics
-    (`r36::Body`). Example: `examples/slime-smash`.
+    (`r36::Body`). Example: `examples/snails-vs-slugs`.
   - Buttons: `R36ButtonPressed(R36_A)`, `R36ButtonDown(R36_LEFT)`, `R36Stick(0)` (the left stick also follows
     the d-pad). Buttons: UP DOWN LEFT RIGHT A B X Y L1 R1 L2 R2 SELECT START L3 R3. START+SELECT held for one
     second is reserved: it goes back to the console's menu.

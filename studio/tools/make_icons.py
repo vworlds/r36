@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Draws the launcher icons (icon.png, 256x256) of the studio's demos and system entries. Needs Pillow: run
 tools/make_icons.sh (in Docker). Each icon is drawn at 4x and shrunk, with rounded corners like the launcher's
-cards. Hill Hopper's and Slime Smash's icons use Kenney's art (examples/platformer/art/kenney, CC0).
-Draw only some: make_icons.py slime-smash platformer ..."""
+cards. Hill Hopper's and Snails Vs Slugs' icons use Kenney's art (examples/platformer/art/kenney, CC0).
+Draw only some: make_icons.py snails-vs-slugs platformer ..."""
 import math
 import os
 
@@ -120,39 +120,51 @@ def platformer_icon():
     save(im, 'examples/platformer')
 
 
-# ------------------------------------------------------------------------------------------------ Slime Smash
-def slime_smash_icon():
-    game = os.path.join(STUDIO, 'examples/slime-smash/assets')
-    sheet = Image.open(os.path.join(game, 'slime.png')).convert('RGBA')
+# ------------------------------------------------------------------------------------------------ Snails Vs Slugs
+def snails_vs_slugs_icon():
+    game = os.path.join(STUDIO, 'examples/snails-vs-slugs/assets')
+    slugs = Image.open(os.path.join(game, 'slug.png')).convert('RGBA')
+    snails = Image.open(os.path.join(game, 'snail.png')).convert('RGBA')
 
-    def frame(i, size):
-        return sheet.crop((i * 64, 0, i * 64 + 64, 64)).resize((size, size), Image.LANCZOS)
-
-    def wood(w, h, angle=0):
+    def wood(w, h):
         name = 'wood.png' if w >= h else 'woodV.png'
-        im = Image.open(os.path.join(game, name)).convert('RGBA').resize((w, h), Image.LANCZOS)
-        return im.rotate(angle, resample=Image.BICUBIC, expand=True)
+        return Image.open(os.path.join(game, name)).convert('RGBA').resize((w, h), Image.LANCZOS)
 
     im = gradient((110, 186, 244), (200, 234, 252))
     d = ImageDraw.Draw(im)
-    d.rectangle([0, 860, S, S], fill=(214, 160, 100))                   # the ground
-    d.rectangle([0, 840, S, 880], fill=(120, 200, 70))
-    for img, at in ((wood(60, 380), (300, 470)), (wood(60, 330, -18), (690, 500)),     # the hut, falling apart
-                    (wood(560, 64, 14), (260, 300))):
-        im.alpha_composite(img, at)
-    im.alpha_composite(frame(0, 420), (300, 845 - 420 * 47 // 64))      # a slime inside, its armor knocked off:
-    helmet = frame(4, 300).rotate(-35, resample=Image.BICUBIC, expand=True)
-    im.alpha_composite(helmet, (560, 60))                               # the helmet flying away,
-    shield = frame(5, 280).rotate(25, resample=Image.BICUBIC, expand=True)
-    im.alpha_composite(shield, (700, 520))                              # the shield tumbling
-    for i in range(5):                                                  # the ball's trail
-        r = 16 + i * 8
-        cx, cy = 60 + i * 52, 250 + i * 20
-        d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(255, 255, 255, 80 + i * 22))
-    cx, cy, r = 330, 360, 80                                            # the cannonball, smashing in
-    d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(40, 44, 56))
-    d.ellipse([cx - 46, cy - 50, cx - 6, cy - 10], fill=(120, 128, 150))
-    save(im, 'examples/slime-smash')
+    ground = 840
+    d.rectangle([0, ground + 20, S, S], fill=(214, 160, 100))
+    d.rectangle([0, ground, S, ground + 40], fill=(120, 200, 70))
+    # A slug laughing in its hut, on the right.
+    im.alpha_composite(wood(40, 300), (640, ground - 300))
+    im.alpha_composite(wood(40, 300), (930, ground - 300))
+    im.alpha_composite(wood(420, 48), (590, ground - 340))
+    slug = slugs.crop((6 * 64, 0, 7 * 64, 64)).resize((400, 400), Image.LANCZOS)   # (it looks left: at the snail)
+    im.alpha_composite(slug, (600, ground - 400 * 47 // 64 + 6))
+    d = ImageDraw.Draw(im)
+    d.text((612, 130), 'HA HA!', font=font(118), fill=(255, 230, 90), stroke_width=12, stroke_fill=(30, 40, 70))
+    # The grumpy snail at its cannon, on the left, turning the crank.
+    cx, cy = 400, ground - 120                                          # the cannon's pivot
+    barrel = Image.new('RGBA', (440, 120), (0, 0, 0, 0))
+    ImageDraw.Draw(barrel).rounded_rectangle([200, 26, 430, 94], 16, fill=(60, 64, 80))
+    ImageDraw.Draw(barrel).rectangle([400, 14, 440, 106], fill=(40, 44, 56))
+    barrel = barrel.rotate(32, resample=Image.BICUBIC, expand=True)
+    im.alpha_composite(barrel, (cx - barrel.width // 2, cy - barrel.height // 2))
+    d = ImageDraw.Draw(im)
+    d.ellipse([cx - 90, cy - 90, cx + 90, cy + 90], fill=(90, 60, 40))
+    d.ellipse([cx - 34, cy - 34, cx + 34, cy + 34], fill=(200, 170, 90))
+    kx, ky = cx - 130, cy + 50                                          # the crank
+    d.ellipse([kx - 44, ky - 44, kx + 44, ky + 44], fill=(90, 60, 40))
+    d.ellipse([kx - 28, ky - 28, kx + 28, ky + 28], fill=(200, 170, 90))
+    d.line([(kx, ky), (kx - 30, ky - 34)], fill=(60, 64, 80), width=16)
+    d.ellipse([kx - 48, ky - 52, kx - 14, ky - 18], fill=(150, 40, 40))
+    snail = snails.crop((0, 0, 96, 72)).resize((480, 360), Image.LANCZOS).transpose(Image.FLIP_LEFT_RIGHT)
+    im.alpha_composite(snail, (-150, ground - 340 + 20))
+    for i in range(4):                                                  # a ball's smoke trail, missing high
+        r = 20 + i * 8
+        x, y = 560 + i * 40, 470 - i * 70
+        d.ellipse([x - r, y - r, x + r, y + r], fill=(255, 255, 255, 90 + i * 30))
+    save(im, 'examples/snails-vs-slugs')
 
 
 # ------------------------------------------------------------------------------------------------ Football 3D
@@ -294,7 +306,7 @@ def options_icon():
 
 if __name__ == '__main__':
     import sys
-    icons = {'stars': stars_icon, 'platformer': platformer_icon, 'slime-smash': slime_smash_icon, 'football': football_icon,
+    icons = {'stars': stars_icon, 'platformer': platformer_icon, 'snails-vs-slugs': snails_vs_slugs_icon, 'football': football_icon,
              'buttons': buttons_icon, 'terminal': terminal_icon, 'soundboard': soundboard_icon,
              'options': options_icon}
     for name in sys.argv[1:] or icons:

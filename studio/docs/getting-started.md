@@ -127,7 +127,7 @@ int main(void) {
 - 2D games: the 2D layer (`r36 docs 2d`) works like Phaser (scenes, sprites, Tiled maps, camera, physics).
 - Games that will grow: `r36 new <folder> --ecs` starts a Flecs game (rules, looks and tests apart); read
   `r36 docs ecs` and follow the Flecs guide (`r36 docs flecs`).
-- See `r36 docs api` for everything, and the examples in the studio: `examples/platformer` (the 2D layer and Flecs), `examples/slime-smash` (Box2D physics),
+- See `r36 docs api` for everything, and the examples in the studio: `examples/platformer` (the 2D layer and Flecs), `examples/snails-vs-slugs` (Box2D physics),
   `games/stars` (a complete 2D game in plain raylib),
   `examples/football` (3D with batches), `examples/buttons` (all the inputs).
 
