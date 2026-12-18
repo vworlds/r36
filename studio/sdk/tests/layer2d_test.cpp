@@ -233,6 +233,7 @@ TEST_F(Layer2D, ABodyOverTilesOfASceneryLayerGetsAContact) {
     world.import<r36::sim>();
     flecs::entity layer = r36::SpawnTileLayer(world, map, "spikes", false);
     ASSERT_TRUE(layer);
+    layer.add<r36::TileSensor>();
     flecs::entity in = world.entity().set(r36::Position{12, 4}).set(r36::Body{.w = 4, .h = 4});
     flecs::entity out = world.entity().set(r36::Position{28, 4}).set(r36::Body{.w = 4, .h = 4});
     r36::Step(world);
@@ -246,6 +247,19 @@ TEST_F(Layer2D, ABodyOverTilesOfASceneryLayerGetsAContact) {
     }
     EXPECT_EQ(n, 1);
     (void)out;
+    layer.destruct();
+}
+
+TEST_F(Layer2D, ADecorLayerWithoutTileSensorGivesNoContacts) {
+    R36Tilemap *map = HazardMap();
+    ASSERT_NE(map, nullptr);
+    flecs::world world;
+    world.import<r36::sim>();
+    flecs::entity layer = r36::SpawnTileLayer(world, map, "spikes", false);
+    ASSERT_TRUE(layer);
+    world.entity().set(r36::Position{12, 4}).set(r36::Body{.w = 4, .h = 4});
+    r36::Step(world);
+    for (const r36::Contact &c : world.get<r36::Contacts>().items) EXPECT_NE(c.b, layer);
     layer.destruct();
 }
 

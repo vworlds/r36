@@ -140,7 +140,7 @@ struct Layer {
 // record every contact. (Entity handles here come from world queries: world handles, stored in Contacts.)
 void Physics(float h, const Gravity *g, const WorldBounds *wb, Contacts &out,
              const flecs::query<const TileLayer, const TileCollider> &colliders,
-             const flecs::query<const TileLayer> &scenery,
+             const flecs::query<const TileLayer> &sensors,
              const flecs::query<Position, Body, const Sprite *> &bodies) {
     static std::vector<Layer> layers;   // scratch, kept between steps (clear() keeps the capacity)
     layers.clear();
@@ -149,9 +149,9 @@ void Physics(float h, const Gravity *g, const WorldBounds *wb, Contacts &out,
         R36SetTileCollision(tl.layer, tc.all);
         layers.push_back({e, tl.layer});
     });
-    static std::vector<Layer> touchable;   // tile layers without TileCollider: bodies overlapping a tile are reported
+    static std::vector<Layer> touchable;   // TileSensor layers: bodies overlapping a tile are reported
     touchable.clear();
-    scenery.each([&](flecs::entity e, const TileLayer &tl) {
+    sensors.each([&](flecs::entity e, const TileLayer &tl) {
         if (tl.layer && Live(tl.generation_)) touchable.push_back({e, tl.layer});
     });
     static std::vector<Mover> movers;
@@ -340,6 +340,7 @@ sim::sim(flecs::world &world) {
         })
         .member(&TileLayer::depth, "depth").member(&TileLayer::visible, "visible");
     world.component<TileCollider>().member(&TileCollider::all, "all");
+    world.component<TileSensor>();
     world.component<Contacts>().add(flecs::Singleton);
     world.component<Lifetime>().member(&Lifetime::seconds, "seconds");
     world.component<ObjectSize>().member(&ObjectSize::w, "w").member(&ObjectSize::h, "h")
@@ -367,7 +368,7 @@ sim::sim(flecs::world &world) {
     world.set(Contacts{});
 
     auto colliders = world.query_builder<const TileLayer, const TileCollider>().cached().build();
-    auto scenery = world.query_builder<const TileLayer>().without<TileCollider>().cached().build();
+    auto sensors = world.query_builder<const TileLayer>().with<TileSensor>().without<TileCollider>().cached().build();
     auto bodies = world.query_builder<Position, Body, const Sprite *>().cached().build();
 
     world.system<Clock>("Clock").kind(flecs::OnLoad).each([](flecs::iter &it, size_t, Clock &c) {
@@ -376,9 +377,9 @@ sim::sim(flecs::world &world) {
     });
     world.system<Contacts>("ClearContacts").kind(flecs::PostLoad).each([](Contacts &c) { c.items.clear(); });
     world.system<Contacts>("Physics").kind(flecs::OnValidate)
-        .each([colliders, scenery, bodies](flecs::iter &it, size_t, Contacts &contacts) {
+        .each([colliders, sensors, bodies](flecs::iter &it, size_t, Contacts &contacts) {
             flecs::world w = it.world();
-            Physics((float)it.delta_time(), w.try_get<Gravity>(), w.try_get<WorldBounds>(), contacts, colliders, scenery, bodies);
+            Physics((float)it.delta_time(), w.try_get<Gravity>(), w.try_get<WorldBounds>(), contacts, colliders, sensors, bodies);
         });
     world.system<Lifetime>("Lifetimes").kind(flecs::PostUpdate).each([](flecs::iter &it, size_t i, Lifetime &l) {
         l.seconds -= (float)it.delta_time();

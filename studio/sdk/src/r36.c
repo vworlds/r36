@@ -871,6 +871,7 @@ static void WebHide(void) {
     if (G.close) G.close();
 }
 static void WebShow(void) { webClosed = 0; }
+EM_JS_DEPS(r36_web_hooks, "$getWasmTableEntry");   // used below: declared, so the build always includes it
 EM_JS(void, R36WebHooks, (int hide, int show), {
     const call = (f) => getWasmTableEntry(f)();
     window.addEventListener('pagehide', () => call(hide));

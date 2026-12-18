@@ -35,7 +35,7 @@ r36_game(ECS
 
 | Module | Import in | What it gives |
 |---|---|---|
-| `r36::sim` | game and tests (first) | `Position`, `Body` (arcade physics), `TileLayer` + `TileCollider`, `Contacts`, `Events<E>`, `Lifetime`, `ObjectSize`, singletons `Pad`, `Clock`, `Gravity`, `WorldBounds` |
+| `r36::sim` | game and tests (first) | `Position`, `Body` (arcade physics), `TileLayer` + `TileCollider` / `TileSensor`, `Contacts`, `Events<E>`, `Lifetime`, `ObjectSize`, singletons `Pad`, `Clock`, `Gravity`, `WorldBounds` |
 | `r36::drawing` | game only | `Sprite`, `Label`, `CameraTarget` become 2D-layer objects; removing the component or the entity removes them |
 | `r36::box2d` | game and tests, with `r36_game(BOX2D)` | Box2D bodies: `RigidBody`, `Collider`, `PhysicsScale`; contacts into `Contacts` (`r36 docs box2d`) |
 
@@ -86,8 +86,9 @@ tests read them after each step.
 
 - `r36::SpawnTileLayer(world, map, "ground", true)` makes an entity named `ground` owning the 2D-layer tile layer.
   `true` adds a `TileCollider` (tiles with the bool property `collides` stop bodies). Without it the layer does not
-  stop anything, but every body whose box overlaps a non-empty tile gets a `Contact` each step (`b` = the layer's
-  entity, side `None`): hazard tiles, water, ladders.
+  stop anything. Add the `r36::TileSensor` tag (`layer.add<r36::TileSensor>()`) to a layer that is not a collider
+  and every body whose box overlaps one of its non-empty tiles gets a `Contact` each step (`b` = the layer's
+  entity, side `None`): hazard tiles, water, ladders. Decor layers without the tag cost nothing.
 - `r36::SpawnMapObjects(world, map, "objects")`: an object whose Class is a prefab's name becomes an instance at
   the object's centre. A Body with no size takes the object's size (goals, doors). Properties named
   `Component.field` (for example `Patrol.speed`) set reflected fields, so level designers tune things per object.

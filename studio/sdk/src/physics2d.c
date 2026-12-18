@@ -184,14 +184,17 @@ static bool OverlapsAnyTile(const R36Sprite *sp, const TileLayerImpl *tl) {
 
 // A collider or overlap with a tile layer on a side: overlaps report once per step for each sprite touching a
 // non-empty tile (onHit(sprite, NULL)); colliders run in CollideTiles, here only their silent no-ops are logged.
-static void StepTileCollider(int c) {
+// Returns true when a callback removed this collider (another one took its place in the list).
+static bool StepTileCollider(int c) {
     Collider k = W.colliders[c];
     void *layerSide = IsTileLayer(k.a) ? k.a : k.b, *other = layerSide == k.a ? k.b : k.a;
     if (IsTileLayer(other)) {
         if (!W.colliders[c].warned) R36Log("2d: a collider between two tile layers does nothing: put a sprite on one side");
         W.colliders[c].warned = true;
-        return;
+        return false;
     }
+    // A collider (not an overlap) is done in the tile pass; here only a sprite without a body is reported, once.
+    if (!k.overlapOnly && W.colliders[c].warned) return false;
     const TileLayerImpl *tl = layerSide;
     int n = MemberCount(other);
     for (int i = 0; i < n; i++) {
@@ -200,12 +203,15 @@ static void StepTileCollider(int c) {
         if (k.overlapOnly) {
             if (!k.fn || !OverlapsAnyTile(sp, tl)) continue;
             k.fn(sp, NULL);
-            if (c >= W.colliderCount || W.colliders[c].a != k.a || W.colliders[c].b != k.b || W.colliders[c].fn != k.fn) return;
-        } else if (!sp->body.enabled && !W.colliders[c].warned) {
-            R36Log("2d: a collider with a tile layer needs a body on the sprite (R36EnableBody): it does nothing without");
+            if (c >= W.colliderCount || W.colliders[c].a != k.a || W.colliders[c].b != k.b || W.colliders[c].fn != k.fn)
+                return true;
+        } else if (!sp->body.enabled) {
+            R36Log("2d: a collider with a tile layer: a sprite has no body right now (R36EnableBody), it is not stopped");
             W.colliders[c].warned = true;
+            return false;
         }
     }
+    return false;
 }
 
 void W2StepPhysics(float h) {
@@ -236,7 +242,7 @@ void W2StepPhysics(float h) {
     for (int c = 0; c < W.colliderCount; c++) {
         Collider k = W.colliders[c];
         if (IsTileLayer(k.a) || IsTileLayer(k.b)) {
-            StepTileCollider(c);
+            if (StepTileCollider(c)) c--;   // another collider took this place in the list
             continue;
         }
         // The callbacks may change what is being looped over: sprites added to a group start colliding next step

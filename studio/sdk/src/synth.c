@@ -48,7 +48,9 @@ struct SynthBank {
     char palette[64];
     char paletteAbout[160];
     Sound sounds[MAX_SOUNDS];
-    float *rawCache[MAX_SOUNDS];   // what SynthLoad's warning pass rendered; SynthRender takes it (one render per sound)
+    // What SynthLoad's warning pass rendered; SynthRender takes it (one render per sound). All of a pack is held until
+    // played or freed: fine for real packs, at most ~110 MB with the limits' worst case (128 sounds of 5 s).
+    float *rawCache[MAX_SOUNDS];
     int rawFrames[MAX_SOUNDS];
     int count;
 };

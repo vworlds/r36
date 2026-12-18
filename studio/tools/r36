@@ -45,6 +45,7 @@ Building
   r36 test [--asan] [game] [-- gtest options]   build and run a Flecs game's GoogleTest suite (no window needed),
                               e.g. r36 test -- --gtest_filter=*coin*
                               (--asan: with AddressSanitizer and UBSan on the r36 libraries and the tests)
+                              (the --asan container runs with seccomp=unconfined, to turn off address randomisation)
   r36 clean [game]            delete the build folders
 
 Debugging (add --sim to talk to the game running on the laptop instead of the console)

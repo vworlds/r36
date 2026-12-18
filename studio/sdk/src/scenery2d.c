@@ -91,6 +91,8 @@ static void PaintTiles(const TileLayerImpl *tl, int tx, int ty) {
     for (int i = 0; i < map->tilesetCount; i++)
         if (map->tilesets[i].tileW > widest) widest = map->tilesets[i].tileW;
     // tiles sit on the bottom-left of their cell: tall ones reach up from rows below, wide ones right from the left
+    // a turned (diagonal flip) tile swaps its width and height: a wide tile becomes tall, so both ranges use the larger
+    if (widest > tallest) tallest = widest; else widest = tallest;
     int c0 = (int)floorf((x0 - (widest - tw)) / tw), c1 = (int)floorf((x0 + LAYER_TILE - 1) / tw);
     int r0 = (int)floorf(y0 / th), r1 = (int)floorf((y0 + LAYER_TILE - 1 + (tallest - th)) / th);
     if (c0 < 0) c0 = 0;

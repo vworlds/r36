@@ -39,7 +39,7 @@ static float Ease(R36Ease e, float p) {
 
 R36Tween *R36TweenTo(float *value, float to, float seconds, R36Ease ease) {
     if (!value) return NULL;
-    for (int i = 0; i < W.objCount; i++) {   // a field of an object already destroyed: it would be freed under the tween
+    for (int i = 0; W.anyDestroyed && i < W.objCount; i++) {   // a field of an object already destroyed: it would be freed under the tween
         const char *lo = (const char *)W.objs[i], *v = (const char *)value;
         if (HEADER(W.objs[i])->destroyed && v >= lo && v < lo + HEADER(W.objs[i])->size) {
             R36Log("2d: R36TweenTo: the object was destroyed; no tween made");

@@ -318,7 +318,8 @@ bool TileCollides(const TileLayerImpl *l, int gid) {
 }
 
 // A map freed by a scene start leaves its empty shell behind (a few bytes), so a game that kept the pointer gets one
-// clear line instead of reading freed memory.
+// clear line instead of reading freed memory. The shells are NEVER freed (not even by TilemapsReset), on purpose:
+// freeing them would turn that check into a use after free. (LeakSanitizer would list them if leak checks are on.)
 static bool Stale(const R36Tilemap *mp, const char *fn) {
     if (!mp || !((const TilemapImpl *)mp)->dead) return false;
     R36Log("2d: %s: this map was loaded before the scene started: load it in the scene's create", fn);

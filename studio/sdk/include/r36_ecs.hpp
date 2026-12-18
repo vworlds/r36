@@ -101,9 +101,13 @@ struct TileCollider {
     bool all = false;
 };
 
+// A tag for a tile layer that reports overlaps (hazard tiles, water, ladders): each body whose box overlaps one of
+// its non-empty tiles gets a contact with it every step. Opt-in, like R36AddOverlap in the 2D layer.
+struct TileSensor {};
+
 // One contact of this step: a touched b (another body, or a TileCollider layer's entity), on a's side `side`.
-// A TileLayer without TileCollider does not stop bodies: each body whose box overlaps one of its non-empty tiles
-// gets a contact with b = the layer's entity and side None, every step (hazard tiles, water, ladders).
+// A TileLayer with the TileSensor tag (and no TileCollider) does not stop bodies: each body whose box overlaps one
+// of its non-empty tiles gets a contact with b = the layer's entity and side None, every step.
 // The entities are world handles: change them from a system with a.stage(it) (guide: commands-and-staging).
 struct Contact {
     flecs::entity a, b;
