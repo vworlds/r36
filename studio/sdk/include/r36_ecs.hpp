@@ -102,6 +102,8 @@ struct TileCollider {
 };
 
 // One contact of this step: a touched b (another body, or a TileCollider layer's entity), on a's side `side`.
+// A TileLayer without TileCollider does not stop bodies: each body whose box overlaps one of its non-empty tiles
+// gets a contact with b = the layer's entity and side None, every step (hazard tiles, water, ladders).
 // The entities are world handles: change them from a system with a.stage(it) (guide: commands-and-staging).
 struct Contact {
     flecs::entity a, b;
@@ -114,7 +116,7 @@ struct Contact {
 //           for (const r36::Contact &c : contacts.Between<Player, Coin>()) { level.score++; c.b.stage(it).destruct(); }
 //       });
 struct Contacts {
-    std::vector<Contact> items;      // each pair of bodies once; a tile stop once, with a = the body
+    std::vector<Contact> items;      // each pair of bodies once; a tile stop (or overlap) once, with a = the body
     // The contacts where one entity has A and the other has B, ordered so that a has A (side: a's side).
     template <typename A, typename B>
     std::vector<Contact> Between() const;

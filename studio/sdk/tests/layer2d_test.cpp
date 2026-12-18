@@ -163,3 +163,76 @@ TEST(Layer2D, AMapKeptAcrossSceneStartsIsRefused) {
     ASSERT_NE(fresh, nullptr);
     EXPECT_EQ(R36MapObjects(fresh, "things", objs, 4), 1);
 }
+
+// Overlaps and contacts with a tile layer: any non-empty tile of the layer counts.
+namespace {
+R36Tilemap *HazardMap() {
+    FILE *f = fopen("/tmp/r36-layer2d-hazard.tmj", "w");
+    if (!f) return nullptr;
+    fputs(R"({"type": "map", "orientation": "orthogonal", "width": 4, "height": 1, "tilewidth": 8, "tileheight": 8,
+              "tilesets": [], "layers": [{"type": "tilelayer", "name": "spikes", "data": [0, 1, 0, 0]}]})", f);
+    fclose(f);
+    return R36LoadTilemap("/tmp/r36-layer2d-hazard.tmj");
+}
+int hazardHits;
+R36Sprite *hazardSprite;
+void OnHazard(R36Sprite *s, R36Sprite *other) {
+    if (!other) {
+        hazardHits++;
+        hazardSprite = s;
+    }
+}
+}  // namespace
+
+TEST(Layer2D, AnOverlapWithATileLayerReports) {
+    R36Tilemap *map = HazardMap();
+    ASSERT_NE(map, nullptr);
+    R36TileLayer *spikes = R36AddTileLayer(map, "spikes");
+    ASSERT_NE(spikes, nullptr);
+    R36Sprite *near = R36AddZone(9, 0, 4, 4), *far = R36AddZone(20, 0, 4, 4);   // the tile is x 8..16
+    hazardHits = 0;
+    hazardSprite = nullptr;
+    R36AddOverlap(near, spikes, OnHazard);
+    R36AddOverlap(spikes, far, OnHazard);   // either order
+    R36World2DUpdate(kFrame);
+    EXPECT_EQ(hazardHits, 1);
+    EXPECT_EQ(hazardSprite, near);
+    far->x = 10;
+    R36World2DUpdate(kFrame);
+    EXPECT_EQ(hazardHits, 3) << "once per step for each sprite touching";
+    Sweep({near, far, (R36Sprite *)spikes});
+}
+
+TEST(Layer2D, TileLayerColliderNoOpsLogOnce) {
+    R36Tilemap *map = HazardMap();
+    ASSERT_NE(map, nullptr);
+    R36TileLayer *a = R36AddTileLayer(map, "spikes"), *b = R36AddTileLayer(map, "spikes");
+    R36Sprite *noBody = R36AddZone(9, 0, 4, 4);
+    R36AddCollider(a, b, nullptr);
+    R36AddCollider(noBody, a, nullptr);
+    for (int i = 0; i < 3; i++) R36World2DUpdate(kFrame);   // does not crash or loop; the log lines are one each
+    Sweep({noBody, (R36Sprite *)a, (R36Sprite *)b});
+}
+
+TEST(Layer2D, ABodyOverTilesOfASceneryLayerGetsAContact) {
+    R36Tilemap *map = HazardMap();
+    ASSERT_NE(map, nullptr);
+    flecs::world world;
+    world.import<r36::sim>();
+    flecs::entity layer = r36::SpawnTileLayer(world, map, "spikes", false);
+    ASSERT_TRUE(layer);
+    flecs::entity in = world.entity().set(r36::Position{12, 4}).set(r36::Body{.w = 4, .h = 4});
+    flecs::entity out = world.entity().set(r36::Position{28, 4}).set(r36::Body{.w = 4, .h = 4});
+    r36::Step(world);
+    int n = 0;
+    for (const r36::Contact &c : world.get<r36::Contacts>().items) {
+        if (c.b == layer) {
+            n++;
+            EXPECT_EQ(c.a, in);
+            EXPECT_EQ(c.side, r36::Side::None);
+        }
+    }
+    EXPECT_EQ(n, 1);
+    (void)out;
+    layer.destruct();
+}

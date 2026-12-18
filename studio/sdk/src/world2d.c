@@ -258,6 +258,7 @@ typedef struct Collider {
     void *a, *b;
     R36HitFn fn;
     bool overlapOnly;
+    bool warned;                // a silent no-op of this collider was logged
 } Collider;
 
 typedef struct TweenImpl {
@@ -708,13 +709,13 @@ bool R36Overlaps(const R36Sprite *a, const R36Sprite *b) {
 void R36AddCollider(void *a, void *b, R36HitFn onHit) {
     if (!a || !b) return;
     colliders = Grow(colliders, colliderCount, &colliderCap, sizeof(Collider));
-    colliders[colliderCount++] = (Collider){a, b, onHit, false};
+    colliders[colliderCount++] = (Collider){a, b, onHit, false, false};
 }
 
 void R36AddOverlap(void *a, void *b, R36HitFn onHit) {
     if (!a || !b) return;
     colliders = Grow(colliders, colliderCount, &colliderCap, sizeof(Collider));
-    colliders[colliderCount++] = (Collider){a, b, onHit, true};
+    colliders[colliderCount++] = (Collider){a, b, onHit, true, false};
 }
 
 static bool SideHas(void *side, R36Sprite *s) {
@@ -835,6 +836,49 @@ static R36Sprite *MemberAt(void *side, int i) {
 
 static bool Live(const R36Sprite *s) { return s->active && !HEADER(s)->destroyed; }
 
+// Whether the sprite's box touches any non-empty tile of the layer (an overlap with a tile layer).
+static bool OverlapsAnyTile(const R36Sprite *sp, const TileLayerImpl *tl) {
+    const R36Tilemap *m = tl->pub.map;
+    float tw = (float)m->tileWidth, th = (float)m->tileHeight;
+    Rectangle b = DisplayBox(sp);
+    int c0 = (int)floorf((b.x - tl->pub.x) / tw), c1 = (int)floorf((b.x + b.width - 0.001f - tl->pub.x) / tw);
+    int r0 = (int)floorf((b.y - tl->pub.y) / th), r1 = (int)floorf((b.y + b.height - 0.001f - tl->pub.y) / th);
+    if (c0 < 0) c0 = 0;
+    if (r0 < 0) r0 = 0;
+    if (c1 >= m->width) c1 = m->width - 1;
+    if (r1 >= m->height) r1 = m->height - 1;
+    for (int r = r0; r <= r1; r++)
+        for (int c = c0; c <= c1; c++)
+            if (tl->gids[r * m->width + c] & GID_MASK) return true;
+    return false;
+}
+
+// A collider or overlap with a tile layer on a side: overlaps report once per step for each sprite touching a
+// non-empty tile (onHit(sprite, NULL)); colliders run in CollideTiles, here only their silent no-ops are logged.
+static void StepTileCollider(int c) {
+    Collider k = colliders[c];
+    void *layerSide = IsTileLayer(k.a) ? k.a : k.b, *other = layerSide == k.a ? k.b : k.a;
+    if (IsTileLayer(other)) {
+        if (!colliders[c].warned) R36Log("2d: a collider between two tile layers does nothing: put a sprite on one side");
+        colliders[c].warned = true;
+        return;
+    }
+    const TileLayerImpl *tl = layerSide;
+    int n = MemberCount(other);
+    for (int i = 0; i < n; i++) {
+        R36Sprite *sp = MemberAt(other, i);   // read again each time: onHit may change the group
+        if (!sp || !Live(sp)) continue;
+        if (k.overlapOnly) {
+            if (!k.fn || !OverlapsAnyTile(sp, tl)) continue;
+            k.fn(sp, NULL);
+            if (c >= colliderCount || colliders[c].a != k.a || colliders[c].b != k.b || colliders[c].fn != k.fn) return;
+        } else if (!sp->body.enabled && !colliders[c].warned) {
+            R36Log("2d: a collider with a tile layer needs a body on the sprite (R36EnableBody): it does nothing without");
+            colliders[c].warned = true;
+        }
+    }
+}
+
 static void StepPhysics(float h) {
     bool any = false;
     for (int i = 0; i < objCount && !any; i++)
@@ -864,7 +908,10 @@ static void StepPhysics(float h) {
     }
     for (int c = 0; c < colliderCount; c++) {
         Collider k = colliders[c];
-        if (IsTileLayer(k.a) || IsTileLayer(k.b)) continue;
+        if (IsTileLayer(k.a) || IsTileLayer(k.b)) {
+            StepTileCollider(c);
+            continue;
+        }
         // The callbacks may change what is being looped over: sprites added to a group start colliding next step
         // (the counts are taken now, the lists read again each time), and when the collider itself is gone
         // (R36Destroy of its group, which frees the group) the loop stops.

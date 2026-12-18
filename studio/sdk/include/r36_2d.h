@@ -164,6 +164,9 @@ void R36SetGravity(float x, float y);                            // e.g. R36SetG
 void R36SetWorldBounds(float x, float y, float width, float height);   // default: the canvas
 // What happens when two things touch, checked every frame. `a` and `b` can each be a sprite, a group or a tile
 // layer. A collider pushes them apart; an overlap only reports. onHit may be NULL; for a tile it gets b = NULL.
+// An overlap with a tile layer calls onHit(sprite, NULL) once per step while the sprite's box touches any non-empty
+// tile (hazards, ladders, water; R36TileAt tells which tile). A collider between two tile layers does nothing, and
+// a collider with a tile layer needs a body on the sprite: both log a line once.
 typedef void (*R36HitFn)(R36Sprite *a, R36Sprite *b);
 void R36AddCollider(void *a, void *b, R36HitFn onHit);
 void R36AddOverlap(void *a, void *b, R36HitFn onHit);

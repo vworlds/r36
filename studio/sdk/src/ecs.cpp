@@ -107,6 +107,20 @@ Side CollideTiles(Position &p, Body &b, Box box, R36TileLayer *layer, bool xAxis
     return delta > 0 ? Side::Bottom : Side::Top;
 }
 
+// Whether the box touches any non-empty tile of the layer.
+bool OverlapsAnyTile(Box box, const R36TileLayer *layer) {
+    const R36Tilemap *m = layer->map;
+    float tw = (float)m->tileWidth, th = (float)m->tileHeight;
+    int c0 = std::max(0, (int)std::floor((box.x - layer->x) / tw));
+    int c1 = std::min(m->width - 1, (int)std::floor((box.x + box.w - 0.001f - layer->x) / tw));
+    int r0 = std::max(0, (int)std::floor((box.y - layer->y) / th));
+    int r1 = std::min(m->height - 1, (int)std::floor((box.y + box.h - 0.001f - layer->y) / th));
+    for (int r = r0; r <= r1; r++)
+        for (int c = c0; c <= c1; c++)
+            if (R36GetTile(layer, c, r) != 0) return true;
+    return false;
+}
+
 struct Mover {
     flecs::entity e;
     Position *p;
@@ -124,12 +138,17 @@ struct Layer {
 // record every contact. (Entity handles here come from world queries: world handles, stored in Contacts.)
 void Physics(float h, const Gravity *g, const WorldBounds *wb, Contacts &out,
              const flecs::query<const TileLayer, const TileCollider> &colliders,
+             const flecs::query<const TileLayer> &scenery,
              const flecs::query<Position, Body, const Sprite *> &bodies) {
     std::vector<Layer> layers;
     colliders.each([&](flecs::entity e, const TileLayer &tl, const TileCollider &tc) {
         if (!tl.layer || !Live(tl.generation_)) return;
         R36SetTileCollision(tl.layer, tc.all);
         layers.push_back({e, tl.layer});
+    });
+    std::vector<Layer> touchable;   // tile layers without TileCollider: bodies overlapping a tile are reported
+    scenery.each([&](flecs::entity e, const TileLayer &tl) {
+        if (tl.layer && Live(tl.generation_)) touchable.push_back({e, tl.layer});
     });
     std::vector<Mover> movers;
     bodies.each([&](flecs::entity e, Position &p, Body &b, const Sprite *sprite) {
@@ -170,6 +189,9 @@ void Physics(float h, const Gravity *g, const WorldBounds *wb, Contacts &out,
                 }
             }
         }
+        if (b.tiles)
+            for (const Layer &l : touchable)
+                if (OverlapsAnyTile(BodyBox(p, b, sprite), l.layer)) out.items.push_back({e, l.e, Side::None});
         movers.push_back({e, &p, &b, sprite, {}});
     });
     // bodies against bodies: sweep along x
@@ -363,6 +385,7 @@ sim::sim(flecs::world &world) {
     world.set(Contacts{});
 
     auto colliders = world.query_builder<const TileLayer, const TileCollider>().cached().build();
+    auto scenery = world.query_builder<const TileLayer>().without<TileCollider>().cached().build();
     auto bodies = world.query_builder<Position, Body, const Sprite *>().cached().build();
 
     world.system<Clock>("Clock").kind(flecs::OnLoad).each([](flecs::iter &it, size_t, Clock &c) {
@@ -371,9 +394,9 @@ sim::sim(flecs::world &world) {
     });
     world.system<Contacts>("ClearContacts").kind(flecs::PostLoad).each([](Contacts &c) { c.items.clear(); });
     world.system<Contacts>("Physics").kind(flecs::OnValidate)
-        .each([colliders, bodies](flecs::iter &it, size_t, Contacts &contacts) {
+        .each([colliders, scenery, bodies](flecs::iter &it, size_t, Contacts &contacts) {
             flecs::world w = it.world();
-            Physics((float)it.delta_time(), w.try_get<Gravity>(), w.try_get<WorldBounds>(), contacts, colliders, bodies);
+            Physics((float)it.delta_time(), w.try_get<Gravity>(), w.try_get<WorldBounds>(), contacts, colliders, scenery, bodies);
         });
     world.system<Lifetime>("Lifetimes").kind(flecs::PostUpdate).each([](flecs::iter &it, size_t i, Lifetime &l) {
         l.seconds -= (float)it.delta_time();
