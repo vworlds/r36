@@ -16,6 +16,8 @@ using namespace hopper;
 namespace {
 
 constexpr int W = 1024, H = 768;   // the whole screen: 32x24 tiles of 32 pixels
+constexpr float ZOOM = 2;
+constexpr float kDeadW = 120, kDeadH = 160;   // the camera's dead zone: the hero moves inside it without scrolling          // the game scene's camera zoom (the title is not zoomed)
 
 const R36TextStyle BIG = {.size = 80, .color = {255, 236, 120, 255}, .outline = {60, 30, 20, 255},
                           .outlineWidth = 6, .align = R36_ALIGN_CENTER};
@@ -31,9 +33,13 @@ void PaintHills(R36Layer *self) {
     bool far = self->tag == 0;
     Color c = far ? Color{150, 196, 222, 255} : Color{104, 170, 112, 255};
     float base = far ? 500 : 600, amp = far ? 120 : 80, freq = far ? 0.005f : 0.0095f;
-    for (int x = 0; x < (int)self->width; x += 4) {
-        float top = base - amp * (0.6f * sinf(x * freq) + 0.4f * sinf(x * freq * 2.7f + 1));
-        DrawRectangle(x, (int)top, 4, (int)(self->height - top), c);
+    // a smooth outline (thin triangles, not columns: the camera's zoom would show the steps)
+    auto top = [&](float x) { return base - amp * (0.6f * sinf(x * freq) + 0.4f * sinf(x * freq * 2.7f + 1)); };
+    float bottom = self->height;
+    for (float x = 0; x < self->width; x += 2) {
+        Vector2 a = {x, top(x)}, b = {x + 2, top(x + 2)}, al = {x, bottom}, bl = {x + 2, bottom};
+        DrawTriangle(a, al, b, c);   // counter-clockwise, as raylib wants
+        DrawTriangle(b, al, bl, c);
     }
     if (far)   // a few clouds
         for (int i = 0; i < (int)self->width / 600; i++) {
@@ -42,18 +48,31 @@ void PaintHills(R36Layer *self) {
         }
 }
 
-void AddHills(float levelWidth) {
+// zoom: the camera's zoom. The camera zooms layers around the screen's centre, which pushes the hills down off the
+// screen; they are moved up so their bases stay where they are without zoom.
+void AddHills(float levelWidth, float zoom) {
     for (int i = 0; i < 2; i++) {
-        float factor = i == 0 ? 0.2f : 0.5f;
+        float factor = i == 0 ? 0.2f : 0.5f, base = i == 0 ? 500 : 600;   // the bases in PaintHills
         R36Layer *l = R36AddLayer(R36ParallaxSize(levelWidth, factor), H, PaintHills);
         l->tag = i;
         l->depth = -20 + i;
         l->scrollFactorX = factor;
         l->scrollFactorY = 0;   // hills stay put vertically
+        l->y = -(base - H / 2) * (1 - 1 / zoom);
     }
 }
 
 // ------------------------------------------------------------------------------------------------ title
+// Text fixed on the screen, at screen position (x, y). The camera zooms these too (around the screen's centre), so they
+// are placed and shrunk to look the same at any zoom: their scale is 1 / ZOOM.
+R36Text *ScreenText(float x, float y, const char *text, R36TextStyle style) {
+    R36Text *t = R36AddText(W / 2 + (x - W / 2) / ZOOM, H / 2 + (y - H / 2) / ZOOM, text, style);
+    t->scrollFactorX = t->scrollFactorY = 0;   // stays on the screen
+    t->scaleX = t->scaleY = 1 / ZOOM;
+    t->depth = 100;
+    return t;
+}
+
 void TitleCreate();
 void TitleUpdate(float dt);
 void GameCreate();
@@ -67,7 +86,7 @@ bool onTitle = false;
 void TitleCreate() {
     world.reset();
     R36MainCamera()->background = SKY;
-    AddHills(W);
+    AddHills(W, 1);
     R36Text *t = R36AddText(W / 2, 220, "HILL HOPPER", BIG);
     t->originX = 0.5f;
     t->angle = -3;
@@ -144,6 +163,21 @@ struct looks {
                 s.scaleY = 1 - 0.8f * std::fmin(t / 0.15f, 1);
                 s.alpha = t < 0.2f ? 1 : std::fmax(0, 1 - (t - 0.2f) / 0.3f);
             });
+        // Standing still, up and down look up and down (after a moment, so a quick tap does nothing); the camera
+        // eases back when the hero lets go or moves.
+        w.system<r36::CameraTarget, const r36::Body, const r36::Pad>("LookUpDown").kind(flecs::PreStore)
+            .with<Player>().without<Dead>()
+            .each([](flecs::iter &it, size_t, r36::CameraTarget &ct, const r36::Body &b, const r36::Pad &pad) {
+                static float held = 0;
+                constexpr float kRest = 80, kLook = 150;   // offsets: normal, and how far it looks
+                bool still = b.onFloor && std::fabs(b.vx) < 20;
+                int dir = still ? (pad.Down(R36_UP) || pad.stickY < -0.5f) - (pad.Down(R36_DOWN) || pad.stickY > 0.5f) : 0;
+                held = dir ? held + (float)it.delta_time() : 0;
+                float goal = held > 0.25f ? kRest + dir * kLook : kRest;
+                ct.offsetY += (goal - ct.offsetY) * std::fmin(1, 6 * (float)it.delta_time());
+                // no vertical dead zone while looking or easing back, so the camera comes back to the same place
+                R36CameraDeadzone(kDeadW, std::fabs(ct.offsetY - kRest) > 1 ? 0 : kDeadH);
+            });
         // The camera stops following a hero who lost.
         w.system("CameraLetsGo").kind(flecs::PreStore).with<r36::CameraTarget>().with<Dead>()
             .each([](flecs::entity e) { e.remove<r36::CameraTarget>(); });
@@ -162,9 +196,9 @@ struct looks {
                     R36PlaySfx(R36_SFX_COIN);
                     R36FlashStickLights(GOLD, 0.1f, 1);
                     Burst(sparks, c.x, c.y, 10);
-                    scoreText->scaleX = scoreText->scaleY = 1.3f;   // the score jumps a little
-                    R36TweenTo(&scoreText->scaleX, 1, 0.25f, R36_EASE_BACK_OUT);
-                    R36TweenTo(&scoreText->scaleY, 1, 0.25f, R36_EASE_BACK_OUT);
+                    scoreText->scaleX = scoreText->scaleY = 1.3f / ZOOM;   // the score jumps a little
+                    R36TweenTo(&scoreText->scaleX, 1 / ZOOM, 0.25f, R36_EASE_BACK_OUT);
+                    R36TweenTo(&scoreText->scaleY, 1 / ZOOM, 0.25f, R36_EASE_BACK_OUT);
                 }
             });
         w.system<const r36::Events<Stomped>>("StompDust").kind(flecs::OnStore)
@@ -193,14 +227,12 @@ struct looks {
                     if (won.score > best) best = won.score;
                     R36PlaySfx(R36_SFX_POWERUP);
                     R36StickLightEffect(R36_LIGHTS_RAINBOW, WHITE, 1.5f);   // a party
-                    R36Text *t = R36AddText(W / 2, H / 2 - 80, "", BIG);
+                    R36Text *t = ScreenText(W / 2, H / 2 - 80, "", BIG);
                     R36SetText(t, "YOU WIN!\n%d points", won.score);
                     t->originX = 0.5f;
-                    t->scrollFactorX = t->scrollFactorY = 0;
-                    t->depth = 100;
-                    t->scaleX = t->scaleY = 0.2f;
-                    R36TweenTo(&t->scaleX, 1, 0.5f, R36_EASE_ELASTIC_OUT);
-                    R36TweenTo(&t->scaleY, 1, 0.5f, R36_EASE_ELASTIC_OUT);
+                    t->scaleX = t->scaleY = 0.2f / ZOOM;
+                    R36TweenTo(&t->scaleX, 1 / ZOOM, 0.5f, R36_EASE_ELASTIC_OUT);
+                    R36TweenTo(&t->scaleY, 1 / ZOOM, 0.5f, R36_EASE_ELASTIC_OUT);
                     sparks->emitting = true;
                     R36After(3, BackToTitle, nullptr);
                 }
@@ -208,17 +240,11 @@ struct looks {
     }
 };
 
-R36Text *ScreenText(float x, float y, const char *text, R36TextStyle style) {
-    R36Text *t = R36AddText(x, y, text, style);
-    t->scrollFactorX = t->scrollFactorY = 0;   // stays on the screen
-    t->depth = 100;
-    return t;
-}
-
 void GameCreate() {
     onTitle = false;
     R36SetAllStickLights(Color{20, 70, 25, 255});   // a dim green while playing; events flash over it
     R36MainCamera()->background = SKY;
+    R36MainCamera()->zoom = ZOOM;
     sparks = R36AddEmitter(0, 0, {.width = 6, .height = 6, .speedMin = 80, .speedMax = 240, .lifespan = 0.5f,
                                   .gravityY = 400, .tints = {{255, 230, 90, 255}, {255, 255, 255, 255}}});
     sparks->depth = 6;
@@ -236,8 +262,8 @@ void GameCreate() {
     world->import<looks>();   // (imports r36::sim, r36::drawing and the rules)
     if (!StartLevel(*world, "assets/level1.tmj")) return;
     const Level &level = world->get<Level>();
-    AddHills(level.map->widthPixels);
-    R36CameraDeadzone(120, 160);
+    AddHills(level.map->widthPixels, ZOOM);
+    R36CameraDeadzone(kDeadW, kDeadH);
     R36CameraBounds(0, 0, level.map->widthPixels, level.map->heightPixels);
     R36MainCamera()->x = world->query_builder().with<Player>().build().first().get<r36::Position>().x - W / 2;
 

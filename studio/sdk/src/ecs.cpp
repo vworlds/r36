@@ -585,8 +585,9 @@ drawing::drawing(flecs::world &world) {
                         ct = c[i];
                     }
             }
-            if (target && target != following) R36CameraFollowEx(target, ct.lerpX, ct.lerpY, ct.offsetX, ct.offsetY);
-            else if (!target && following) R36CameraFollow(nullptr, 0);
+            // every frame, so changes to the CameraTarget (an offset to look up, say) apply at once
+            if (target) R36CameraFollowEx(target, ct.lerpX, ct.lerpY, ct.offsetX, ct.offsetY);
+            else if (following) R36CameraFollow(nullptr, 0);
             following = target;
         });
 }

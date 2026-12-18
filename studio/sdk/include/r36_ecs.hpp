@@ -229,7 +229,8 @@ struct Label {
     bool visible = true;
 };
 
-// The camera follows the entity with this and a Sprite (Phaser: startFollow).
+// The camera follows the entity with this and a Sprite (Phaser: startFollow). Changing it while it is followed
+// works (offsetY to look up or down, say). offsetX/offsetY > 0 put the target left of / above the centre.
 struct CameraTarget {
     float lerpX = 0.15f, lerpY = 0.15f, offsetX = 0, offsetY = 0;
 };
