@@ -1,6 +1,7 @@
 // physics2d.c - the 2D layer: arcade physics: bodies, colliders, overlaps, tile collisions.
 // (r36_2d.h; the shared state is `W` in world2d_internal.h.)
 #include "world2d_internal.h"
+#include "arcade.h"
 #include "rlgl.h"
 
 #include <math.h>
@@ -85,42 +86,41 @@ static bool SideHas(void *side, R36Sprite *s) {
 static bool IsTileLayer(void *p) { return p && !IsGroup(p) && ((R36Object *)p)->kind_ == K_TILELAYER; }
 
 // Pushes the sprite out of solid tiles along one axis after it moved `delta` along it.
+// The kernel's view of a sprite's body (arcade.h), and back.
+static ArcadeBody ToKernel(const R36Sprite *sp) {
+    const R36Body *b = &sp->body;
+    Rectangle box = W2BodyBox(sp);
+    ArcadeBody k = {sp->x, sp->y, box.x - sp->x, box.y - sp->y, box.width, box.height,
+                    b->vx, b->vy, b->ax, b->ay, b->dragX, b->dragY, b->maxVx, b->maxVy, b->bounce, b->immovable,
+                    {b->blocked.up, b->blocked.down, b->blocked.left, b->blocked.right},
+                    {b->touching.up, b->touching.down, b->touching.left, b->touching.right}};
+    return k;
+}
+
+static void FromKernel(R36Sprite *sp, const ArcadeBody *k) {
+    R36Body *b = &sp->body;
+    sp->x = k->x;
+    sp->y = k->y;
+    b->vx = k->vx;
+    b->vy = k->vy;
+    b->blocked.up = k->blocked.up; b->blocked.down = k->blocked.down;
+    b->blocked.left = k->blocked.left; b->blocked.right = k->blocked.right;
+    b->touching.up = k->touching.up; b->touching.down = k->touching.down;
+    b->touching.left = k->touching.left; b->touching.right = k->touching.right;
+}
+
+static bool TileSolid(void *ctx, int col, int row) {
+    const TileLayerImpl *tl = ctx;
+    return TileCollides(tl, tl->gids[row * tl->pub.map->width + col]);
+}
+
 static void CollideTilesAxis(R36Sprite *sp, TileLayerImpl *tl, bool xAxis, float delta, R36HitFn fn) {
     if (delta == 0) return;
     const R36Tilemap *m = tl->pub.map;
-    float tw = (float)m->tileWidth, th = (float)m->tileHeight, lx = tl->pub.x, ly = tl->pub.y;
-    Rectangle b = W2BodyBox(sp);
-    int c0 = (int)floorf((b.x - lx) / tw), c1 = (int)floorf((b.x + b.width - 0.001f - lx) / tw);
-    int r0 = (int)floorf((b.y - ly) / th), r1 = (int)floorf((b.y + b.height - 0.001f - ly) / th);
-    if (c0 < 0) c0 = 0;
-    if (r0 < 0) r0 = 0;
-    if (c1 >= m->width) c1 = m->width - 1;
-    if (r1 >= m->height) r1 = m->height - 1;
-    float push = 0;
-    bool hit = false;
-    for (int r = r0; r <= r1; r++)
-        for (int c = c0; c <= c1; c++) {
-            int gid = tl->gids[r * m->width + c];
-            if (!TileCollides(tl, gid)) continue;
-            float tx = lx + c * tw, ty = ly + r * th, p;
-            if (xAxis) p = delta > 0 ? (b.x + b.width) - tx : -((tx + tw) - b.x);
-            else p = delta > 0 ? (b.y + b.height) - ty : -((ty + th) - b.y);
-            if (!hit || fabsf(p) > fabsf(push)) push = p;
-            hit = true;
-        }
-    if (!hit) return;
-    R36Body *body = &sp->body;
-    if (xAxis) {
-        sp->x -= push;
-        if (delta > 0) body->blocked.right = true;
-        else body->blocked.left = true;
-        body->vx = -body->vx * body->bounce;
-    } else {
-        sp->y -= push;
-        if (delta > 0) body->blocked.down = true;
-        else body->blocked.up = true;
-        body->vy = -body->vy * body->bounce;
-    }
+    ArcadeTiles tiles = {tl->pub.x, tl->pub.y, (float)m->tileWidth, (float)m->tileHeight, m->width, m->height, TileSolid, tl};
+    ArcadeBody k = ToKernel(sp);
+    if (ArcadeCollideTiles(&k, &tiles, xAxis, delta) == ARCADE_NONE) return;
+    FromKernel(sp, &k);
     if (fn) fn(sp, NULL);
 }
 
@@ -135,45 +135,20 @@ static void CollideTiles(R36Sprite *sp, bool xAxis, float delta) {
 
 static void KeepInBounds(R36Sprite *sp) {
     Rectangle wb = W.worldBounds.width > 0 ? W.worldBounds : (Rectangle){0, 0, ViewW(), ViewH()};
-    Rectangle b = W2BodyBox(sp);
-    R36Body *body = &sp->body;
-    if (b.x < wb.x) { sp->x += wb.x - b.x; body->blocked.left = true; body->vx = -body->vx * body->bounce; }
-    if (b.x + b.width > wb.x + wb.width) { sp->x -= b.x + b.width - wb.x - wb.width; body->blocked.right = true; body->vx = -body->vx * body->bounce; }
-    if (b.y < wb.y) { sp->y += wb.y - b.y; body->blocked.up = true; body->vy = -body->vy * body->bounce; }
-    if (b.y + b.height > wb.y + wb.height) { sp->y -= b.y + b.height - wb.y - wb.height; body->blocked.down = true; body->vy = -body->vy * body->bounce; }
+    ArcadeBody k = ToKernel(sp);
+    ArcadeKeepInBounds(&k, (ArcadeBox){wb.x, wb.y, wb.width, wb.height});
+    FromKernel(sp, &k);
 }
 
-static float Approach(float v, float target, float amount) {
-    if (v < target) return fminf(v + amount, target);
-    return fmaxf(v - amount, target);
-}
-
-// Separates two overlapping bodies along the axis where they overlap least.
-static void Separate(R36Sprite *a, R36Sprite *b) {
-    Rectangle ra = W2BodyBox(a), rb = W2BodyBox(b);
-    float ox = fminf(ra.x + ra.width, rb.x + rb.width) - fmaxf(ra.x, rb.x);
-    float oy = fminf(ra.y + ra.height, rb.y + rb.height) - fmaxf(ra.y, rb.y);
-    if (ox <= 0 || oy <= 0) return;
-    bool ia = a->body.immovable, ib = b->body.immovable;
-    if (ia && ib) return;
-    float shareA = ia ? 0 : ib ? 1 : 0.5f, shareB = 1 - shareA;
-    if (ox < oy) {
-        float dir = ra.x + ra.width / 2 < rb.x + rb.width / 2 ? -1 : 1;   // a is left of b: a goes left
-        a->x += dir * ox * shareA;
-        b->x -= dir * ox * shareB;
-        if (dir < 0) { a->body.touching.right = true; b->body.touching.left = true; }
-        else { a->body.touching.left = true; b->body.touching.right = true; }
-        if (!ia) a->body.vx = ib ? b->body.vx - a->body.vx * a->body.bounce : (a->body.vx + b->body.vx) / 2;
-        if (!ib) b->body.vx = ia ? a->body.vx - b->body.vx * b->body.bounce : a->body.vx;
-    } else {
-        float dir = ra.y + ra.height / 2 < rb.y + rb.height / 2 ? -1 : 1;   // a above b: a goes up
-        a->y += dir * oy * shareA;
-        b->y -= dir * oy * shareB;
-        if (dir < 0) { a->body.touching.down = true; b->body.touching.up = true; }
-        else { a->body.touching.up = true; b->body.touching.down = true; }
-        if (!ia) a->body.vy = ib ? b->body.vy - a->body.vy * a->body.bounce : (a->body.vy + b->body.vy) / 2;
-        if (!ib) b->body.vy = ia ? a->body.vy - b->body.vy * b->body.bounce : a->body.vy;
-    }
+// Pushes two overlapping bodies apart along the axis where they overlap least; false when they do not overlap.
+static bool Separate(R36Sprite *a, R36Sprite *b) {
+    ArcadeBody ka = ToKernel(a), kb = ToKernel(b);
+    ArcadeSide side = ArcadeContactSide(&ka, &kb);
+    if (side == ARCADE_NONE) return false;
+    ArcadeSeparate(&ka, &kb, side);
+    FromKernel(a, &ka);
+    FromKernel(b, &kb);
+    return true;
 }
 
 // The sprites of a collider's side: a group's, or the sprite itself. Read one at a time: a hit callback may add
@@ -245,14 +220,12 @@ void W2StepPhysics(float h) {
         if (!b->enabled || !Live(s) || (W.paused && !s->ignorePause)) continue;
         memset(&b->blocked, 0, sizeof b->blocked);
         memset(&b->touching, 0, sizeof b->touching);
-        if (b->immovable && b->vx == 0 && b->vy == 0 && b->ax == 0 && b->ay == 0) continue;
+        ArcadeBody k = ToKernel(s);
+        if (ArcadeAtRest(&k)) continue;
         float gx = b->allowGravity && !b->immovable ? W.gravity.x : 0, gy = b->allowGravity && !b->immovable ? W.gravity.y : 0;
-        b->vx += (b->ax + gx) * h;
-        b->vy += (b->ay + gy) * h;
-        if (b->ax == 0 && b->dragX > 0) b->vx = Approach(b->vx, 0, b->dragX * h);
-        if (b->ay == 0 && b->dragY > 0) b->vy = Approach(b->vy, 0, b->dragY * h);
-        if (b->maxVx > 0) b->vx = fminf(fmaxf(b->vx, -b->maxVx), b->maxVx);
-        if (b->maxVy > 0) b->vy = fminf(fmaxf(b->vy, -b->maxVy), b->maxVy);
+        ArcadeIntegrate(&k, gx, gy, h);
+        b->vx = k.vx;
+        b->vy = k.vy;
         float dx = b->vx * h, dy = b->vy * h;
         s->x += dx;
         CollideTiles(s, true, dx);
@@ -278,9 +251,8 @@ void W2StepPhysics(float h) {
                 bool hit = false;
                 if (k.overlapOnly) {
                     hit = CheckCollisionRecs(DisplayBox(a), DisplayBox(b));
-                } else if (a->body.enabled && b->body.enabled && CheckCollisionRecs(W2BodyBox(a), W2BodyBox(b))) {
-                    Separate(a, b);
-                    hit = true;
+                } else if (a->body.enabled && b->body.enabled) {
+                    hit = Separate(a, b);
                 }
                 if (!hit || !k.fn) continue;
                 k.fn(a, b);

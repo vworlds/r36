@@ -44,7 +44,7 @@ add_library(r36 STATIC
   "${R36_SDK_DIR}/src/vibrate.c" "${R36_SDK_DIR}/src/lights.c"
   "${R36_SDK_DIR}/src/assets2d.c" "${R36_SDK_DIR}/src/objects2d.c" "${R36_SDK_DIR}/src/camera2d.c"
   "${R36_SDK_DIR}/src/physics2d.c" "${R36_SDK_DIR}/src/tween2d.c" "${R36_SDK_DIR}/src/text2d.c" "${R36_SDK_DIR}/src/scenery2d.c"
-  "${R36_SDK_DIR}/src/render2d.c" "${R36_SDK_DIR}/src/tilemap.c"
+  "${R36_SDK_DIR}/src/render2d.c" "${R36_SDK_DIR}/src/arcade.c" "${R36_SDK_DIR}/src/tilemap.c"
   "${R36_SDK_DIR}/third_party/cjson/cJSON.c")
 target_include_directories(r36 PUBLIC "${R36_SDK_DIR}/include")
 target_include_directories(r36 PRIVATE "${CMAKE_BINARY_DIR}/r36_generated")
