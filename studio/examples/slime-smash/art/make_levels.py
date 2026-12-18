@@ -155,36 +155,162 @@ def level1():
 
 
 def level2():
-    """Helmets: a slime needs two hits. Two small buildings, plenty of balls."""
-    lv = Level('Helmet Hideout', balls=6, width=40)
+    """A stone shelter and a crate bridge, plain slimes only: knock the roofs down on them."""
+    lv = Level('Hideout', balls=6, width=40)
     lv.meadow(0, 39)
     lv.cannon(128)
-    # A stone shelter with a helmet slime inside, and a wooden hut with a plain slime on its roof.
+    # A slime under a plank roof on stone walls, another in a hut on the roof.
     for x in (680, 800):
         lv.stone(x, lv.stone(x, GROUND_Y))
     roof = lv.plank(640, 840, GROUND_Y - 96)
-    lv.slime(740, GROUND_Y, armor=1)
+    lv.slime(740, GROUND_Y)
     lv.hut(740, roof, 160, 90)
-    # A helmet slime on a plank over two crate stacks, a plain slime hiding between them.
+    # A slime on a plank over two crate stacks, and one hiding between them.
     for x in (1050, 1150):
         lv.crates(x, GROUND_Y, 2)
     top = lv.plank(1010, 1190, GROUND_Y - 96)
-    lv.slime(1100, top, armor=1)
+    lv.slime(1100, top)
     lv.slime(1100, GROUND_Y)
     return lv
 
 
 def level3():
-    """Glass breaks, TNT explodes: one good shot sets off a chain reaction."""
-    lv = Level('Boom Town', balls=4, width=40)
+    """Glass breaks, TNT explodes. The TNT crates are too far apart to set each other off: each needs its own shot."""
+    lv = Level('Boom Town', balls=4, width=44)
+    lv.meadow(0, 43)
+    lv.cannon(128)
+    roof = lv.hut(560, GROUND_Y, 160, 100, walls='glass')   # a glass hut
+    lv.crates(560, roof, 1)
+    lv.tnt(760, GROUND_Y)                                    # TNT between the glass hut and a wooden one
+    lv.hut(900, GROUND_Y, 140, 90)
+    lv.tnt(1160, GROUND_Y)                                   # TNT by a two-storey hut, far from the first
+    roof = lv.hut(1290, GROUND_Y, 160, 110)
+    lv.slime(1290, roof)
+    return lv
+
+
+def level4():
+    """Helmets: a slime with a helmet needs two hits. A TNT crate next to the keep helps."""
+    lv = Level("Helmet Keep", balls=5, width=40)
     lv.meadow(0, 39)
     lv.cannon(128)
-    roof = lv.hut(600, GROUND_Y, 160, 100, walls='glass')   # a glass hut
-    lv.crates(600, roof, 1)
-    for x in (800, 930, 1060):                              # a line of TNT, each in reach of the next
+    roof = lv.hut(640, GROUND_Y, 180, 110, slime=1)        # a helmet slime on the ground floor,
+    roof = lv.hut(640, roof, 140, 90)                      # a plain slime upstairs
+    lv.crates(640, roof, 1)
+    lv.tnt(790, GROUND_Y)
+    top = lv.crates(1000, GROUND_Y, 3)                     # a plain slime on a crate tower
+    lv.slime(1000, top)
+    lv.hut(1120, GROUND_Y, 120, 80)                        # and a plain one in a little hut
+    return lv
+
+
+def level5():
+    """The cannon is on the right this time: shoot left."""
+    lv = Level('Backfire', balls=5, width=44)
+    lv.meadow(0, 43)
+    lv.cannon(44 * T - 128, facing=-1)
+    top = lv.crates(360, GROUND_Y, 2)                      # a slime on two crates
+    lv.slime(360, top)
+    roof = lv.hut(560, GROUND_Y, 180, 110, slime=1)        # a helmet slime's hut with a slime on the roof
+    lv.slime(560, roof)
+    lv.tnt(700, GROUND_Y)
+    roof = lv.hut(840, GROUND_Y, 140, 100, slime=1, walls='glass')
+    lv.crates(840, roof, 1)
+    return lv
+
+
+def level6():
+    """Knights (a helmet and a shield: three hits) appear. Stone never breaks: the bunker is opened with TNT."""
+    lv = Level('Stone Bunker', balls=5, width=44)
+    lv.meadow(0, 43)
+    lv.cannon(128)
+    for x in (680, 840):                                   # stone walls, two blocks high
+        lv.stone(x, lv.stone(x, GROUND_Y))
+    roof = lv.stone(760, GROUND_Y - 96, w=240, h=28)       # a stone slab on top
+    lv.slime(760, GROUND_Y, armor=1)                       # a helmet slime inside
+    lv.tnt(760, roof)                                      # TNT on the roof: its blast reaches inside
+    lv.tnt(960, GROUND_Y)
+    roof = lv.hut(1100, GROUND_Y, 160, 100, slime=2)       # a knight in a wooden tower, a slime on top
+    roof = lv.hut(1100, roof, 120, 80, walls='glass')
+    return lv
+
+
+def level7():
+    """A rock hill hides the buildings: shoot high, over it."""
+    lv = Level('Over the Hill', balls=6, width=56)
+    lv.meadow(0, 55)
+    lv.cannon(128)
+    lv.rock(17, 22, 15)                                    # the hill (6 tiles high)
+    lv.rock(18, 21, 13)
+    roof = lv.hut(900, GROUND_Y, 160, 100, slime=1)
+    lv.crates(900, roof, 1)
+    roof = lv.hut(1080, GROUND_Y, 140, 90, walls='glass')
+    lv.crates(1080, roof, 1)
+    for x in (1220, 1340):
         lv.tnt(x, GROUND_Y)
-    roof = lv.hut(1160, GROUND_Y, 160, 110, slime=1)        # a helmet slime in a wooden hut,
-    lv.slime(1160, roof)                                    # and a plain one on its roof
+    roof = lv.hut(1480, GROUND_Y, 180, 110, slime=2)       # a knight, with a slime on the roof
+    lv.slime(1480, roof)
+    return lv
+
+
+def level8():
+    """The cannon stands on a high ledge. Slimes knocked into the pit are gone."""
+    lv = Level('High Ground', balls=5, width=48)
+    lv.rock(0, 6, 15)                                      # the ledge
+    lv.meadow(7, 15)
+    lv.meadow(20, 47)                                      # (columns 16 to 19: the pit)
+    lv.cannon(128, bottom=15 * T)
+    lv.hut(720, GROUND_Y, 120, 80, walls='glass')          # a slime by the pit's edge
+    roof = lv.hut(900, GROUND_Y, 180, 110, slime=2)
+    lv.crates(900, roof, 1)
+    for x in (1040, 1160):
+        lv.tnt(x, GROUND_Y)
+    roof = lv.hut(1300, GROUND_Y, 160, 100, slime=1)
+    lv.slime(1300, roof)
+    return lv
+
+
+def level9():
+    """A three-storey fortress: stone below, wood, then glass, with TNT inside."""
+    lv = Level('Fortress', balls=6, width=56)
+    lv.meadow(0, 55)
+    lv.cannon(128)
+    lv.hut(700, GROUND_Y, 120, 80, slime=1)                # a guard house
+    for x in (900, 1100):                                  # the stone base
+        lv.stone(x, lv.stone(x, GROUND_Y))
+    floor = lv.plank(860, 1140, GROUND_Y - 96)
+    lv.slime(960, GROUND_Y, armor=2)                       # a knight and TNT downstairs
+    lv.tnt(1040, GROUND_Y)
+    roof = lv.hut(1000, floor, 240, 100, slime=1)          # a helmet slime on the wooden floor
+    roof = lv.hut(1000, roof, 160, 80, walls='glass')      # a plain one in the glass top
+    lv.crates(1000, roof, 1)
+    top = lv.crates(1300, GROUND_Y, 3)                     # a knight on a crate tower
+    lv.slime(1300, top, armor=2)
+    return lv
+
+
+def level10():
+    """Everything together: the cannon on a ledge, a pit, two castles, TNT, and the knight king on top."""
+    lv = Level('Slime King', balls=7, width=64)
+    lv.rock(0, 5, 16)                                      # the ledge
+    lv.meadow(6, 13)
+    lv.meadow(17, 63)                                      # (columns 14 to 16: the pit)
+    lv.cannon(112, bottom=16 * T)
+    roof = lv.hut(760, GROUND_Y, 180, 110, slime=1)        # the first castle
+    lv.hut(760, roof, 140, 90, slime=2, walls='glass')
+    for x in (920, 1040):
+        lv.tnt(x, GROUND_Y)
+    for x in (1160, 1360):                                 # the king's castle: a stone base,
+        lv.stone(x, lv.stone(x, GROUND_Y))
+    floor = lv.plank(1120, 1400, GROUND_Y - 96)
+    lv.slime(1230, GROUND_Y, armor=2)
+    lv.slime(1300, GROUND_Y, armor=1)
+    roof = lv.hut(1260, floor, 240, 110, slime=None)       # a hall with TNT and a slime in it,
+    lv.tnt(1310, floor)
+    lv.slime(1210, floor)
+    lv.hut(1260, roof, 160, 90, slime=2)                   # and the king on top
+    top = lv.crates(1600, GROUND_Y, 4)                     # a lookout on a crate tower
+    lv.slime(1600, top, armor=1)
     return lv
 
 
@@ -192,3 +318,10 @@ if __name__ == '__main__':
     level1().save(1)
     level2().save(2)
     level3().save(3)
+    level4().save(4)
+    level5().save(5)
+    level6().save(6)
+    level7().save(7)
+    level8().save(8)
+    level9().save(9)
+    level10().save(10)

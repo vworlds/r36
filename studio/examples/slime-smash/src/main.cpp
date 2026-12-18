@@ -62,6 +62,13 @@ float HomeX() {
     return Clamp(x, 0, MaxCameraX());
 }
 
+// Where a level starts looking: the far side, where the cannon shoots to.
+float IntroX() {
+    float x = MaxCameraX();
+    world->query<const Cannon>().each([&](const Cannon &c) { x = c.facing >= 0 ? MaxCameraX() : 0; });
+    return x;
+}
+
 // The newest ball still flying (its x), or false.
 bool NewestBall(float &x) {
     flecs::entity_t newest = 0;
@@ -102,7 +109,7 @@ void UpdateCamera(float dt) {
     switch (cam.view) {
         case View::Intro:
             if (cam.clock > kIntroHold) GoHome(kIntroGlide);
-            else cam.x = MaxCameraX();
+            else cam.x = IntroX();
             break;
         case View::Home: {
             const float t = std::min(1.0f, cam.clock / cam.glide);
@@ -148,6 +155,12 @@ void DrawWorldExtras(R36Drawing *) {
 
 // The slime sheet (assets/slime.png, 64x64 frames): the slime with its armor, squashed, and the pieces alone.
 enum SlimeFrame { kPlain, kHelmet, kKnight, kSquashed, kHelmetPiece, kShieldPiece };
+
+bool CannonIsRightOf(const flecs::query<const r36::Position, const Cannon> &cannons, float x) {
+    bool right = false;
+    cannons.each([&](const r36::Position &p, const Cannon &) { right = p.x > x; });
+    return right;
+}
 
 // A lost piece of armor flying off (looks only: the rules never see it).
 struct Flying {
@@ -218,15 +231,22 @@ struct looks {
             .each([](const Cannon &c, r36::Sprite &s) { s.angle = AimAngle(c); });
         w.system<const Slime, r36::Sprite>("HurtSlimes").kind(flecs::PreStore)
             .each([](const Slime &slime, r36::Sprite &s) { s.frame = slime.armor >= 2 ? kKnight : slime.armor; });
+        // Slimes look at the cannon (the picture looks left: turned when the cannon is to their right), squashed
+        // ones too.
+        flecs::query<const r36::Position, const Cannon> cannons = w.query<const r36::Position, const Cannon>();
+        w.system<const r36::Position, r36::Sprite>("FaceTheCannon").kind(flecs::PreStore)
+            .with<Slime>().oper(flecs::Or).with<Squashed>()
+            .each([cannons](const r36::Position &p, r36::Sprite &s) { s.flipX = CannonIsRightOf(cannons, p.x); });
 
         // A lost piece of armor flies off the slime, spinning, and falls out of sight.
         w.system<const r36::Events<ArmorLost>>("KnockOffArmor").kind(flecs::PostUpdate)
-            .each([](flecs::iter &it, size_t, const r36::Events<ArmorLost> &ev) {
+            .each([cannons](flecs::iter &it, size_t, const r36::Events<ArmorLost> &ev) {
                 for (const ArmorLost &a : ev.items) {
                     const bool helmet = a.piece == 1;
+                    const float shieldX = CannonIsRightOf(cannons, a.x) ? -14 : 14;   // (on the turned side)
                     const float side = GetRandomValue(0, 1) ? 1.0f : -1.0f;
                     it.stage().entity()
-                        .set(r36::Position{a.x + (helmet ? 0 : 14), a.y + (helmet ? -18 : 0)})
+                        .set(r36::Position{a.x + (helmet ? 0 : shieldX), a.y + (helmet ? -18 : 0)})
                         .set(r36::Sprite{.sheet = "slime", .frame = helmet ? kHelmetPiece : kShieldPiece, .depth = 5})
                         .set(Flying{side * (float)GetRandomValue(90, 180), -380, side * 500})
                         .set(r36::Lifetime{1.5f});
@@ -378,7 +398,7 @@ void PlayCreate() {
         StartLevel(*world, levelNumber);
     }
     cam = Camera{};
-    cam.x = MaxCameraX();
+    cam.x = IntroX();
     const Level &level = world->get<Level>();
     ScreenText(24, 18, TextFormat("Level %d", level.number), HUD, 0);
     countText = ScreenText(R36_SCREEN_WIDTH - 24, 18, "", HUD, 1);

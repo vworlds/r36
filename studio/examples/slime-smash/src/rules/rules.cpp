@@ -149,6 +149,12 @@ rules::rules(flecs::world &world) {
             for (const r36::Impact &i : impacts.On<Slime>()) {
                 if (i.speed > kHurtSpeed) HitSlime(i.a.get_mut<Slime>(), i.a.get<r36::Position>(), lost);
             }
+            // A heavy piece (a stone) resting on a plain slime crushes it; armor takes hits, not weight.
+            for (const r36::Contact &c : contacts.Between<Slime, Piece>()) {
+                if (c.side != r36::Side::Top || r36::Mass(c.b) < kCrushMass) continue;
+                Slime &s = c.a.get_mut<Slime>();
+                if (s.armor == 0) s.smashed = true;
+            }
             // A ball landing hard on a piece: the blow goes through it to the slimes it lies on (a roof, a pile
             // of planks: resting pieces would never hit them again by themselves).
             for (const r36::Impact &i : impacts.Between<Ball, Piece>()) {

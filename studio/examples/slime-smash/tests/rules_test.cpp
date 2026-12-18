@@ -116,18 +116,19 @@ TEST(SlimeSmash, AGentleLandingDoesNotHurt) {
     EXPECT_FALSE(slime.get<Slime>().smashed);
 }
 
-// Armor: each hard hit knocks off one piece; the hit after the last piece squashes.
+// Armor: each hard hit knocks off one piece; the hit after the last piece squashes. (Falling crates: a stone
+// would also crush the slime once it has no armor left, see AStoneRestingOnAPlainSlimeCrushesIt.)
 TEST(SlimeSmash, AHelmetSlimeNeedsTwoHits) {
     Game g;
     flecs::entity slime = g.Spawn("helmet_slime", kOpenField, kGround, 44, 30);
     EXPECT_EQ(slime.get<Slime>().armor, 1);
-    g.Spawn("stone", kOpenField, kGround - 250, 48, 48);
+    g.Spawn("crate", kOpenField, kGround - 250, 48, 48);
     g.Steps(120);
     EXPECT_EQ(g.armorLost, 1) << "the helmet flew off";
     EXPECT_EQ(g.squashed, 0);
     ASSERT_TRUE(slime.is_alive());
     EXPECT_EQ(slime.get<Slime>().armor, 0);
-    g.Spawn("stone", g.Pos(slime).x, kGround - 300, 48, 48);
+    g.Spawn("crate", g.Pos(slime).x, kGround - 300, 48, 48);
     g.Steps(120);
     EXPECT_EQ(g.squashed, 1);
 }
@@ -138,7 +139,7 @@ TEST(SlimeSmash, AKnightNeedsThreeHits) {
     EXPECT_EQ(slime.get<Slime>().armor, 2);
     for (int hit = 1; hit <= 3; hit++) {
         ASSERT_TRUE(slime.is_alive()) << "hit " << hit;
-        g.Spawn("stone", g.Pos(slime).x, kGround - 300, 48, 48);
+        g.Spawn("crate", g.Pos(slime).x, kGround - 300, 48, 48);
         g.Steps(120);
     }
     EXPECT_EQ(g.armorLost, 2);
@@ -155,14 +156,18 @@ TEST(SlimeSmash, OneCrashTakesOnePiece) {
     EXPECT_EQ(g.squashed, 0);
 }
 
-TEST(SlimeSmash, LevelTwoHasArmoredSlimes) {
-    Game g(2);
-    int armor[3] = {};
-    for (flecs::entity s : g.All<Slime>()) armor[s.get<Slime>().armor]++;
-    EXPECT_EQ(armor[0], 2);
-    EXPECT_EQ(armor[1], 2);
-    EXPECT_EQ(armor[2], 0) << "knights come in later levels";
-    EXPECT_EQ(g.Lv().slimes, 4);
+// The player meets tougher slimes gradually: plain ones first, helmets from level 4, knights from level 6.
+TEST(SlimeSmash, ArmorComesGradually) {
+    auto toughest = [](int level) {
+        Game g(level);
+        int most = 0;
+        for (flecs::entity s : g.All<Slime>()) most = std::max(most, s.get<Slime>().armor);
+        return most;
+    };
+    for (int level = 1; level <= 3; level++) EXPECT_EQ(toughest(level), 0) << "level " << level;
+    EXPECT_EQ(toughest(4), 1) << "helmets start at level 4";
+    EXPECT_EQ(toughest(5), 1);
+    EXPECT_EQ(toughest(6), 2) << "knights start at level 6";
 }
 
 // Breaking: each kind of piece takes hits up to its strength.
@@ -228,8 +233,18 @@ TEST(SlimeSmash, LevelThreeHasGlassAndTnt) {
         tnt += p.get<Piece>().material == PieceKind::Tnt;
     }
     EXPECT_EQ(glass, 2);
-    EXPECT_EQ(tnt, 3);
-    EXPECT_EQ(g.Lv().slimes, 3);
+    EXPECT_EQ(tnt, 2);
+    EXPECT_EQ(g.Lv().slimes, 4);
+}
+
+// Level 3's TNT crates are out of each other's reach: one blast never sets off the other.
+TEST(SlimeSmash, LevelThreesTntIsTooFarApartForAChain) {
+    Game g(3);
+    std::vector<flecs::entity> tnt;
+    for (flecs::entity p : g.All<Piece>())
+        if (p.get<Piece>().material == PieceKind::Tnt) tnt.push_back(p);
+    ASSERT_EQ(tnt.size(), 2u);
+    EXPECT_GT(std::fabs(g.Pos(tnt[0]).x - g.Pos(tnt[1]).x), kBlastRadius + 100);
 }
 
 // A plank lying on a slime does not hurt it, but a ball landing hard on the plank does: the blow goes through.
@@ -243,6 +258,26 @@ TEST(SlimeSmash, ABallLandingOnARoofHitsTheSlimeUnderIt) {
         .set(r36::Position{kOpenField, kGround - 400}).set(r36::RigidBody{.bullet = true, .vy = 300});
     g.Steps(60);
     EXPECT_EQ(g.armorLost, 1) << "the ball's blow knocked the helmet off through the slab";
+}
+
+// Weight: a stone block set down gently on a plain slime crushes it; a helmet slime holds it up.
+TEST(SlimeSmash, AStoneRestingOnAPlainSlimeCrushesIt) {
+    Game g;
+    g.Spawn("slime", kOpenField, kGround, 44, 30);
+    g.Steps(30);
+    g.Spawn("stone", kOpenField, kGround - 31, 48, 48);   // just above it: it settles without a hard hit
+    g.Steps(30);
+    EXPECT_EQ(g.squashed, 1);
+}
+
+TEST(SlimeSmash, AHelmetSlimeHoldsUpAStone) {
+    Game g;
+    g.Spawn("helmet_slime", kOpenField, kGround, 44, 30);
+    g.Steps(30);
+    g.Spawn("stone", kOpenField, kGround - 31, 48, 48);
+    g.Steps(30);
+    EXPECT_EQ(g.squashed, 0);
+    EXPECT_EQ(g.armorLost, 0);
 }
 
 TEST(SlimeSmash, AFallFromHighSquashesTheSlimeItself) {
@@ -272,6 +307,7 @@ TEST(SlimeSmash, ACannonFacingLeftShootsLeft) {
 
 TEST(SlimeSmash, HoldingAChargesAndLettingGoFiresOneBall) {
     Game g;
+    g.Steps(1);   // (a press already held when the level starts is ignored: AStillHeldWhenALevelStartsDoesNotShoot)
     g.Hold(R36_A);
     g.Steps(36);   // 0.6 s: half power
     EXPECT_NEAR(g.CannonEntity().get<Cannon>().power, 0.5f, 0.03f);
@@ -299,6 +335,17 @@ TEST(SlimeSmash, APressThatOnlyBringsTheCannonIntoViewDoesNotShoot) {
     g.Hold(R36_A, false);
     g.Steps(2);
     EXPECT_EQ(g.fired, 1);
+}
+
+// The press of A that starts the next level is still held when it begins: letting go must not fire.
+TEST(SlimeSmash, AStillHeldWhenALevelStartsDoesNotShoot) {
+    Game g;
+    g.Hold(R36_A);
+    StartLevel(g.world, 2);
+    g.Steps(20);
+    g.Hold(R36_A, false);
+    g.Steps(2);
+    EXPECT_EQ(g.fired, 0);
 }
 
 TEST(SlimeSmash, WithNoBallsLeftTheCannonDoesNotFire) {
@@ -394,8 +441,8 @@ TEST(SlimeSmash, DISABLED_FindShots) {
         for (int shot = 0; shot < Game(level).Lv().balls; shot++) {
             int best = 99;
             std::pair<float, float> pick{};
-            for (float e = 15; e <= 70; e += 5)
-                for (float p = 0.3f; p <= 1.001f; p += 0.05f) {
+            for (float e = kAimLowest; e <= kAimHighest; e += 5)
+                for (float p = 0; p <= 1.001f; p += 0.05f) {
                     auto tryPlan = plan;
                     tryPlan.push_back({e, p});
                     int left = 0;

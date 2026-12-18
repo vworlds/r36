@@ -20,8 +20,8 @@ struct Cannon {
     int facing = 1;                   // 1: shoots to the right, -1: to the left (Tiled: Cannon.facing)
     float power = 0;                  // 0..1 while A is held
     bool charging = false;
-    bool waitForRelease = false;      // ignore A until it is let go (the game sets it: that press only brought
-                                      // the cannon into view)
+    bool waitForRelease = true;       // ignore A until it is let go: at the start of a level (A may still be held
+                                      // from "next level") and after a press that only brought the cannon into view
 };
 struct Ball {
     float still = 0;                  // seconds it has hardly moved (then it goes)
@@ -68,6 +68,8 @@ constexpr float kBallSize = 28;       // pixels across
 constexpr float kBallDensity = 12;    // much heavier than wood (0.6): it knocks buildings over
 constexpr float kMuzzle = 44;         // the ball leaves the cannon this far from its centre
 constexpr float kHurtSpeed = 140;     // hits slower than this (pixels/s) do not hurt a slime
+constexpr float kCrushMass = 4;       // kilograms: a piece this heavy resting on a plain slime crushes it (a stone
+                                      // block is 5.6; a crate 2.3, a plank 1.4)
 constexpr float kThroughSpeed = 300;  // a ball landing on a piece this fast also hits the slimes under it
 constexpr float kArmorSafe = 1.0f;    // seconds after losing a piece of armor before it can lose another
 constexpr float kSquashTime = 0.8f;   // seconds a squashed slime stays
