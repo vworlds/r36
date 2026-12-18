@@ -48,6 +48,7 @@ typedef struct ObjectLayerData {
 
 typedef struct TilemapImpl {
     R36Tilemap pub;
+    bool dead;                  // freed by a scene start; the empty shell stays so stale uses can be told
     Tileset *tilesets;
     int tilesetCount;
     TileLayerData *layers;

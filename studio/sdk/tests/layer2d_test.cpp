@@ -133,3 +133,33 @@ TEST(Layer2D, ATilesetWithoutATileSize) {
     ASSERT_NE(map, nullptr);
     EXPECT_EQ(map->width, 2);
 }
+
+// A map is freed when the next scene starts. A game that kept it (loaded in init, or in a global) gets NULL and a log
+// line, not freed memory.
+namespace {
+void NoCreate(void) {}
+const R36Scene kEmptyScene = {"empty", NoCreate, nullptr};
+}  // namespace
+
+TEST(Layer2D, AMapKeptAcrossSceneStartsIsRefused) {
+    FILE *f = fopen("/tmp/r36-layer2d-stale.tmj", "w");
+    ASSERT_NE(f, nullptr);
+    fputs(R"({"type": "map", "orientation": "orthogonal", "width": 2, "height": 1, "tilewidth": 8, "tileheight": 8,
+              "tilesets": [],
+              "layers": [{"type": "tilelayer", "name": "ground", "data": [0, 0]},
+                         {"type": "objectgroup", "name": "things", "objects": [{"id": 1, "name": "a", "x": 1, "y": 2}]}]})", f);
+    fclose(f);
+    R36Tilemap *map = R36LoadTilemap("/tmp/r36-layer2d-stale.tmj");
+    ASSERT_NE(map, nullptr);
+    R36MapObject objs[4];
+    EXPECT_EQ(R36MapObjects(map, "things", objs, 4), 1);
+    R36StartScene(&kEmptyScene, nullptr);
+    R36World2DBeginFrame();
+    EXPECT_EQ(R36AddTileLayer(map, "ground"), nullptr);
+    EXPECT_EQ(R36MapObjects(map, "things", objs, 4), 0);
+    EXPECT_FALSE(R36FindMapObject(map, "a", objs));
+    EXPECT_EQ(R36MapProps(map), nullptr);
+    R36Tilemap *fresh = R36LoadTilemap("/tmp/r36-layer2d-stale.tmj");   // a new load works
+    ASSERT_NE(fresh, nullptr);
+    EXPECT_EQ(R36MapObjects(fresh, "things", objs, 4), 1);
+}
