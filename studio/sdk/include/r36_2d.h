@@ -198,7 +198,7 @@ typedef struct R36Text {
 R36Text *R36AddText(float x, float y, const char *text, R36TextStyle style);   // origin: top-left
 void R36SetText(R36Text *t, const char *format, ...);   // printf-style; redrawn only if it changed, so calling
                                                         // it every frame is fine
-float R36TextWidth(const R36Text *t);                   // as shown
+float R36TextWidth(const R36Text *t);                   // as shown; measuring only: safe to call anywhere, also while drawing
 float R36TextHeight(const R36Text *t);
 
 // ---------------------------------------------------------------------------------------------------------------

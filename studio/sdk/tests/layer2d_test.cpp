@@ -108,6 +108,9 @@ TEST(Layer2D, AOneShotAnimationOfAnEntityPlaysOnce) {
 TEST(Layer2D, TextsWithoutAWindow) {
     R36Text *t = R36AddText(0, 0, "hello", R36TextStyle{});
     EXPECT_EQ(R36TextWidth(t), 0);
+    EXPECT_EQ(R36TextHeight(t), 0);
+    R36SetText(t, "a longer text");   // measuring again after a change: still safe, no GPU work
+    EXPECT_EQ(R36TextWidth(t), 0);
     R36World2DUpdate(kFrame);
     R36Destroy(t);
     R36World2DUpdate(kFrame);

@@ -223,7 +223,8 @@ typedef struct TextImpl {
     R36TextStyle style;
     RenderTexture2D rt;
     float w, h, pad;    // size of the text, and the outline margin around it in the texture
-    bool dirty;
+    bool dirty;         // the picture (rt) is out of date: drawn by RenderText, before any drawing starts
+    bool measureDirty;  // w, h and pad are out of date: MeasureText (CPU only, safe to call anywhere)
 } TextImpl;
 
 typedef struct LayerImpl {
@@ -1136,21 +1137,47 @@ static void PremultipliedPaint(void) {
     BeginBlendMode(BLEND_CUSTOM_SEPARATE);
 }
 
+typedef struct TextLayout {
+    const FontEntry *fe;
+    Font base;
+    float size;
+    TextLine lines[32];
+    int n;
+} TextLayout;
+
+// Lines and size of a text (no GPU work: safe while drawing). Sets t->w, t->h, t->pad.
+static void LayoutText(TextImpl *t, TextLayout *L) {
+    const R36TextStyle *st = &t->style;
+    L->fe = FindFont(st->font);
+    L->base = L->fe ? L->fe->font : GetFontDefault();
+    L->size = L->fe ? st->size : (float)R36TextSize((int)st->size);   // the pixel font: sharp sizes
+    L->n = SplitLines(t, L->fe, &L->base, L->size, L->lines, 32);
+    float w = 0;
+    for (int i = 0; i < L->n; i++) w = fmaxf(w, L->lines[i].width);
+    t->w = w;
+    t->h = L->size + (L->n - 1) * st->lineSpacing;
+    t->pad = ceilf(st->outlineWidth) + 1;
+    t->measureDirty = false;
+}
+
+// R36TextWidth/Height: measuring only, never renders (rendering switches render targets, which ends the canvas).
+static void MeasureTextObject(TextImpl *t) {
+    if (!t->measureDirty || !IsWindowReady()) return;   // no window (tests): no fonts, texts have no size
+    TextLayout L;
+    LayoutText(t, &L);
+}
+
 static void RenderText(TextImpl *t) {
     t->dirty = false;
-    if (!IsWindowReady()) return;   // no window (tests): no fonts or textures, texts have no size
+    if (!IsWindowReady()) return;
     const R36TextStyle *st = &t->style;
-    const FontEntry *fe = FindFont(st->font);
-    Font base = fe ? fe->font : GetFontDefault();
-    float size = fe ? st->size : (float)R36TextSize((int)st->size);   // the pixel font: sharp sizes
-    float gap = st->lineSpacing, o = st->outlineWidth;
-    TextLine lines[32];
-    int n = SplitLines(t, fe, &base, size, lines, 32);
-    float w = 0;
-    for (int i = 0; i < n; i++) w = fmaxf(w, lines[i].width);
-    t->w = w;
-    t->h = size + (n - 1) * gap;
-    t->pad = ceilf(o) + 1;
+    TextLayout L;
+    LayoutText(t, &L);
+    const FontEntry *fe = L.fe;
+    Font base = L.base;
+    float size = L.size, gap = st->lineSpacing, o = st->outlineWidth, w = t->w;
+    TextLine *lines = L.lines;
+    int n = L.n;
     int rw = (int)ceilf(w + 2 * t->pad), rh = (int)ceilf(t->h + 2 * t->pad);
     if (rw < 1 || rh < 1 || !t->pub.text[0]) {
         if (t->rt.id) UnloadRenderTexture(t->rt);
@@ -1210,7 +1237,7 @@ R36Text *R36AddText(float x, float y, const char *text, R36TextStyle style) {
     if (style.font && !FindFont(style.font)) R36Log("2d: R36AddText: no font '%s' (R36LoadFont first)", style.font);
     t->style = style;
     snprintf(t->pub.text, sizeof t->pub.text, "%s", text ? text : "");
-    t->dirty = true;
+    t->dirty = t->measureDirty = true;
     return &t->pub;
 }
 
@@ -1222,18 +1249,18 @@ void R36SetText(R36Text *tp, const char *format, ...) {
     va_end(ap);
     if (strcmp(buf, tp->text) == 0) return;
     memcpy(tp->text, buf, sizeof buf);
-    ((TextImpl *)tp)->dirty = true;
+    ((TextImpl *)tp)->dirty = ((TextImpl *)tp)->measureDirty = true;
 }
 
 float R36TextWidth(const R36Text *tp) {
     TextImpl *t = (TextImpl *)tp;
-    if (t->dirty) RenderText(t);
+    MeasureTextObject(t);
     return t->w * fabsf(tp->scaleX);
 }
 
 float R36TextHeight(const R36Text *tp) {
     TextImpl *t = (TextImpl *)tp;
-    if (t->dirty) RenderText(t);
+    MeasureTextObject(t);
     return t->h * fabsf(tp->scaleY);
 }
 
