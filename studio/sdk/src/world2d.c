@@ -298,6 +298,7 @@ static Vector2 gravity;
 static Rectangle worldBounds;   // width 0: the canvas
 static bool showBodies;
 static long frameNo;
+static bool sceneryFullLogged;   // "too much scenery" is said once per scene, not every frame
 
 // stats of the last drawn frame
 static double statScreens;
@@ -408,6 +409,7 @@ static void ClearWorld(void) {
     for (int i = 0; i < timerCount; i++) free(timers[i]);
     timerCount = 0;
     anyDestroyed = false;
+    sceneryFullLogged = false;
     TilemapsClear();
 }
 
@@ -818,15 +820,17 @@ static void Separate(R36Sprite *a, R36Sprite *b) {
     }
 }
 
-static int Members(void *side, R36Sprite ***out, R36Sprite **one) {
-    if (IsGroup(side)) {
-        *out = ((R36Group *)side)->items;
-        return ((R36Group *)side)->count;
-    }
-    if (!side || ((R36Object *)side)->kind_ != K_SPRITE) return 0;
-    *one = side;
-    *out = one;
-    return 1;
+// The sprites of a collider's side: a group's, or the sprite itself. Read one at a time: a hit callback may add
+// sprites to the group, which moves its list.
+static int MemberCount(void *side) {
+    if (IsGroup(side)) return ((R36Group *)side)->count;
+    return side && ((R36Object *)side)->kind_ == K_SPRITE ? 1 : 0;
+}
+
+static R36Sprite *MemberAt(void *side, int i) {
+    if (!IsGroup(side)) return side;
+    const R36Group *g = side;
+    return i < g->count ? g->items[i] : NULL;
 }
 
 static bool Live(const R36Sprite *s) { return s->active && !HEADER(s)->destroyed; }
@@ -861,19 +865,27 @@ static void StepPhysics(float h) {
     for (int c = 0; c < colliderCount; c++) {
         Collider k = colliders[c];
         if (IsTileLayer(k.a) || IsTileLayer(k.b)) continue;
-        R36Sprite **as = NULL, **bs = NULL, *oneA, *oneB;
-        int na = Members(k.a, &as, &oneA), nb = Members(k.b, &bs, &oneB);
-        for (int i = 0; i < na; i++)
-            for (int j = 0; j < nb; j++) {
-                R36Sprite *a = as[i], *b = bs[j];
-                if (a == b || !Live(a) || !Live(b)) continue;
+        // The callbacks may change what is being looped over: sprites added to a group start colliding next step
+        // (the counts are taken now, the lists read again each time), and when the collider itself is gone
+        // (R36Destroy of its group, which frees the group) the loop stops.
+        int na = MemberCount(k.a), nb = MemberCount(k.b);
+        bool gone = false;
+        for (int i = 0; i < na && !gone; i++)
+            for (int j = 0; j < nb && !gone; j++) {
+                R36Sprite *a = MemberAt(k.a, i), *b = MemberAt(k.b, j);
+                if (!a || !b || a == b || !Live(a) || !Live(b)) continue;
+                bool hit = false;
                 if (k.overlapOnly) {
-                    if (CheckCollisionRecs(DisplayBox(a), DisplayBox(b)) && k.fn) k.fn(a, b);
+                    hit = CheckCollisionRecs(DisplayBox(a), DisplayBox(b));
                 } else if (a->body.enabled && b->body.enabled && CheckCollisionRecs(BodyBox(a), BodyBox(b))) {
                     Separate(a, b);
-                    if (k.fn) k.fn(a, b);
+                    hit = true;
                 }
+                if (!hit || !k.fn) continue;
+                k.fn(a, b);
+                gone = c >= colliderCount || colliders[c].a != k.a || colliders[c].b != k.b || colliders[c].fn != k.fn;
             }
+        if (gone) c--;   // another collider took this place in the list
     }
     for (int i = 0; i < objCount; i++)
         if (objs[i]->kind_ == K_SPRITE) {
@@ -1079,6 +1091,7 @@ static void PremultipliedPaint(void) {
 
 static void RenderText(TextImpl *t) {
     t->dirty = false;
+    if (!IsWindowReady()) return;   // no window (tests): no fonts or textures, texts have no size
     const R36TextStyle *st = &t->style;
     const FontEntry *fe = FindFont(st->font);
     Font base = fe ? fe->font : GetFontDefault();
@@ -1355,7 +1368,8 @@ static void PaintPiece(R36Object *o, LayerCache *c, int tx, int ty) {
     }
     if (t->slot < 0) t->slot = AllocSlot();
     if (t->slot < 0) {
-        R36Log("2d: too much scenery on screen at once (more than %d pieces of 256x256)", MAX_LAYER_TILES);
+        if (!sceneryFullLogged) R36Log("2d: too much scenery on screen at once (more than %d pieces of 256x256)", MAX_LAYER_TILES);
+        sceneryFullLogged = true;
         t->painted = false;
         return;
     }
@@ -1571,6 +1585,7 @@ void R36World2DUpdate(float dt) {
     }
     StepCamera(dt);
     Sweep();
+    if (!IsWindowReady()) return;   // no window (tests): nothing to prepare for drawing
     for (int i = 0; i < objCount; i++)
         if (objs[i]->kind_ == K_TEXT && ((TextImpl *)objs[i])->dirty) RenderText((TextImpl *)objs[i]);
     PrepareLayers();

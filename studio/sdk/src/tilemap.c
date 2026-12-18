@@ -99,6 +99,10 @@ static bool LoadTileset(Tileset *ts, const cJSON *j, const char *folder) {
     ts->columns = (int)Num(j, "columns", 0);
     ts->margin = (int)Num(j, "margin", 0);
     ts->spacing = (int)Num(j, "spacing", 0);
+    if (ts->tileW <= 0 || ts->tileH <= 0) {   // (the sizes divide below)
+        R36Log("2d: tileset '%s' has no tile size (tilewidth, tileheight)", Str(j, "name", "?"));
+        return false;
+    }
     const char *image = Str(j, "image", NULL);
     if (!image) {
         R36Log("2d: tileset '%s' has no single image (image collections are not supported)", Str(j, "name", "?"));

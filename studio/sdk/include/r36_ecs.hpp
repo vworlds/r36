@@ -194,7 +194,9 @@ int SpawnMapObjects(flecs::world &world, R36Tilemap *map, const char *objectLaye
 // 2D-layer objects in OnStore and removes them with the component (or the entity, or the world).
 
 // A picture from a sheet (r36_2d.h: R36LoadSheet), centred on the Position. anim: an animation key to play
-// (changing it starts the new one; nullptr: show `frame`). Use string literals (keys that never go away).
+// (changing it starts the new one; nullptr: show `frame`). An animation that does not loop plays once and stays on
+// its last frame: to play it again, set anim to nullptr (or another key) for a step. Use string literals (keys
+// that never go away).
 struct Sprite {
     const char *sheet = nullptr;
     int frame = 0;

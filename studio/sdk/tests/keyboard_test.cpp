@@ -81,3 +81,14 @@ TEST(Keyboard, StartAndSelectTogetherIsNotOk) {   // both held goes back to the 
     pad.Frame();
     EXPECT_TRUE(R36KeyboardIsOpen());
 }
+
+// A buffer size of 0 (or less) used to wrap around in strncpy and crash; now nothing can be typed.
+TEST(Keyboard, ABufferWithoutRoom) {
+    char text[4] = "abc";
+    R36KeyboardOpen(text, 0, 0, 0, 0);
+    Pad pad;
+    pad.Press(R36_A);
+    pad.Press(R36_START);
+    EXPECT_EQ(R36KeyboardResult(), R36_KEYBOARD_DONE);
+    EXPECT_STREQ(text, "abc");
+}
