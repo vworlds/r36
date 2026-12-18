@@ -1,0 +1,5 @@
+title = "Flip test"
+author = "R36 Studio"
+version = "1.0"
+description = "Tiled flips: one tile in all 8 orientations"
+exec = "game"

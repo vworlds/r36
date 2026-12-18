@@ -1285,6 +1285,7 @@ static bool painting;
 
 static void Quad(unsigned tex, const Vector2 *p, float u0, float v0, float u1, float v1, float z, Color c);
 static void RectQuad(unsigned tex, float x, float y, float w, float h, float u0, float v0, float u1, float v1, float z, Color c);
+static void QuadUV(unsigned tex, const Vector2 *p, const Vector2 *uv, float z, Color c);
 
 static void CacheInit(LayerCache *c, float width, float height) {
     c->nx = (int)ceilf(width / LAYER_TILE);
@@ -1374,10 +1375,17 @@ static void PaintTiles(const TileLayerImpl *tl, int tx, int ty) {
             int sy = ts->margin + (local / ts->columns) * (ts->tileH + ts->spacing);
             float ttw = (float)ts->texture.width, tth = (float)ts->texture.height;
             float u0 = sx / ttw, v0 = sy / tth, u1 = (sx + ts->tileW) / ttw, v1 = (sy + ts->tileH) / tth;
-            if (gid & GID_FLIP_H) { float k = u0; u0 = u1; u1 = k; }
-            if (gid & GID_FLIP_V) { float k = v0; v0 = v1; v1 = k; }
-            RectQuad(ts->texture.id, col * tw - x0, (r + 1) * th - ts->tileH - y0, (float)ts->tileW, (float)ts->tileH,
-                     u0, v0, u1, v1, 0, WHITE);
+            // corners: top-left, bottom-left, bottom-right, top-right. Tiled's order: diagonal (swap the top-right and
+            // bottom-left corners), then horizontal, then vertical.
+            Vector2 uv[4] = {{u0, v0}, {u0, v1}, {u1, v1}, {u1, v0}}, k;
+            if (gid & GID_FLIP_D) { k = uv[1]; uv[1] = uv[3]; uv[3] = k; }
+            if (gid & GID_FLIP_H) { k = uv[0]; uv[0] = uv[3]; uv[3] = k; k = uv[1]; uv[1] = uv[2]; uv[2] = k; }
+            if (gid & GID_FLIP_V) { k = uv[0]; uv[0] = uv[1]; uv[1] = k; k = uv[3]; uv[3] = uv[2]; uv[2] = k; }
+            float qw = (float)ts->tileW, qh = (float)ts->tileH;
+            if (gid & GID_FLIP_D) { qw = (float)ts->tileH; qh = (float)ts->tileW; }   // a turned wide tile is tall
+            float qx = col * tw - x0, qy = (r + 1) * th - qh - y0;
+            const Vector2 p[4] = {{qx, qy}, {qx, qy + qh}, {qx + qw, qy + qh}, {qx + qw, qy}};
+            QuadUV(ts->texture.id, p, uv, 0, WHITE);
         }
 }
 
@@ -1678,19 +1686,26 @@ static Color Premul(Color tint, float alpha) {
     return (Color){(unsigned char)(tint.r * a), (unsigned char)(tint.g * a), (unsigned char)(tint.b * a), (unsigned char)(255 * a)};
 }
 
-// A quad: corners in screen pixels (top-left, bottom-left, bottom-right, top-right) and texture coordinates.
-static void Quad(unsigned tex, const Vector2 *p, float u0, float v0, float u1, float v1, float z, Color c) {
+// A quad with a texture coordinate per corner (uv[i] for p[i]): corners in screen pixels (top-left, bottom-left,
+// bottom-right, top-right). Turned tiles need this: a diagonal flip is not a rectangle of the texture.
+static void QuadUV(unsigned tex, const Vector2 *p, const Vector2 *uv, float z, Color c) {
     rlSetTexture(tex);
     rlBegin(RL_QUADS);
     rlColor4ub(c.r, c.g, c.b, c.a);
     rlNormal3f(0, 0, 1);
-    rlTexCoord2f(u0, v0); rlVertex3f(p[0].x, p[0].y, z);
-    rlTexCoord2f(u0, v1); rlVertex3f(p[1].x, p[1].y, z);
-    rlTexCoord2f(u1, v1); rlVertex3f(p[2].x, p[2].y, z);
-    rlTexCoord2f(u1, v0); rlVertex3f(p[3].x, p[3].y, z);
+    for (int i = 0; i < 4; i++) {
+        rlTexCoord2f(uv[i].x, uv[i].y);
+        rlVertex3f(p[i].x, p[i].y, z);
+    }
     rlEnd();
     // area for the stats (parallelogram)
     drawnArea += fabsf((p[3].x - p[0].x) * (p[1].y - p[0].y) - (p[3].y - p[0].y) * (p[1].x - p[0].x));
+}
+
+// The same with one rectangle of the texture (u0, v0 at the top-left, u1, v1 at the bottom-right).
+static void Quad(unsigned tex, const Vector2 *p, float u0, float v0, float u1, float v1, float z, Color c) {
+    const Vector2 uv[4] = {{u0, v0}, {u0, v1}, {u1, v1}, {u1, v0}};
+    QuadUV(tex, p, uv, z, c);
 }
 
 static void RectQuad(unsigned tex, float x, float y, float w, float h, float u0, float v0, float u1, float v1, float z, Color c) {
