@@ -116,6 +116,7 @@ struct Contact {
 struct Contacts {
     std::vector<Contact> items;      // each pair of bodies once; a tile stop once, with a = the body
     // The contacts where one entity has A and the other has B, ordered so that a has A (side: a's side).
+    // Returns a new vector each call: fine for a few calls per step; in a hot loop, filter `items` yourself.
     template <typename A, typename B>
     std::vector<Contact> Between() const;
 };

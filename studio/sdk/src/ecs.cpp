@@ -125,13 +125,15 @@ struct Layer {
 void Physics(float h, const Gravity *g, const WorldBounds *wb, Contacts &out,
              const flecs::query<const TileLayer, const TileCollider> &colliders,
              const flecs::query<Position, Body, const Sprite *> &bodies) {
-    std::vector<Layer> layers;
+    static std::vector<Layer> layers;   // scratch, kept between steps (clear() keeps the capacity)
+    layers.clear();
     colliders.each([&](flecs::entity e, const TileLayer &tl, const TileCollider &tc) {
         if (!tl.layer || !Live(tl.generation_)) return;
         R36SetTileCollision(tl.layer, tc.all);
         layers.push_back({e, tl.layer});
     });
-    std::vector<Mover> movers;
+    static std::vector<Mover> movers;
+    movers.clear();
     bodies.each([&](flecs::entity e, Position &p, Body &b, const Sprite *sprite) {
         if (!b.enabled) return;
         b.onFloor = false;
@@ -418,6 +420,7 @@ flecs::entity SpawnTileLayer(flecs::world &world, R36Tilemap *map, const char *n
 int SpawnMapObjects(flecs::world &world, R36Tilemap *map, const char *objectLayer) {
     static R36MapObject objs[1024];
     int n = R36MapObjects(map, objectLayer, objs, 1024), made = 0;
+    if (n >= 1024) R36Log("ecs: SpawnMapObjects: reads at most 1024 objects from '%s', the rest are dropped", objectLayer);
     for (int i = 0; i < n; i++) {
         const R36MapObject &o = objs[i];
         if (!o.className[0]) continue;
