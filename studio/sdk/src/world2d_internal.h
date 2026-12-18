@@ -48,6 +48,7 @@ typedef struct ObjectLayerData {
 
 typedef struct TilemapImpl {
     R36Tilemap pub;
+    bool dead;                  // freed by a scene start; the empty shell stays so stale uses can be told
     Tileset *tilesets;
     int tilesetCount;
     TileLayerData *layers;
@@ -64,6 +65,7 @@ typedef struct TilemapImpl {
 typedef struct LayerTile {
     int slot;                   // where it is in the atlas pages (-1: none)
     unsigned char cell[CELLS_PER_TILE * CELLS_PER_TILE];   // 0 empty, 1 see-through, 2 solid, 3 background colour
+    Color bg;                   // the camera's background when painted (cells of kind 3 are that colour)
     bool painted;
     long usedFrame;
 } LayerTile;

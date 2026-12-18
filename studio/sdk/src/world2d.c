@@ -223,7 +223,8 @@ typedef struct TextImpl {
     R36TextStyle style;
     RenderTexture2D rt;
     float w, h, pad;    // size of the text, and the outline margin around it in the texture
-    bool dirty;
+    bool dirty;         // the picture (rt) is out of date: drawn by RenderText, before any drawing starts
+    bool measureDirty;  // w, h and pad are out of date: MeasureText (CPU only, safe to call anywhere)
 } TextImpl;
 
 typedef struct LayerImpl {
@@ -258,6 +259,7 @@ typedef struct Collider {
     void *a, *b;
     R36HitFn fn;
     bool overlapOnly;
+    bool warned;                // a silent no-op of this collider was logged
 } Collider;
 
 typedef struct TweenImpl {
@@ -708,13 +710,13 @@ bool R36Overlaps(const R36Sprite *a, const R36Sprite *b) {
 void R36AddCollider(void *a, void *b, R36HitFn onHit) {
     if (!a || !b) return;
     colliders = Grow(colliders, colliderCount, &colliderCap, sizeof(Collider));
-    colliders[colliderCount++] = (Collider){a, b, onHit, false};
+    colliders[colliderCount++] = (Collider){a, b, onHit, false, false};
 }
 
 void R36AddOverlap(void *a, void *b, R36HitFn onHit) {
     if (!a || !b) return;
     colliders = Grow(colliders, colliderCount, &colliderCap, sizeof(Collider));
-    colliders[colliderCount++] = (Collider){a, b, onHit, true};
+    colliders[colliderCount++] = (Collider){a, b, onHit, true, false};
 }
 
 static bool SideHas(void *side, R36Sprite *s) {
@@ -835,6 +837,49 @@ static R36Sprite *MemberAt(void *side, int i) {
 
 static bool Live(const R36Sprite *s) { return s->active && !HEADER(s)->destroyed; }
 
+// Whether the sprite's box touches any non-empty tile of the layer (an overlap with a tile layer).
+static bool OverlapsAnyTile(const R36Sprite *sp, const TileLayerImpl *tl) {
+    const R36Tilemap *m = tl->pub.map;
+    float tw = (float)m->tileWidth, th = (float)m->tileHeight;
+    Rectangle b = DisplayBox(sp);
+    int c0 = (int)floorf((b.x - tl->pub.x) / tw), c1 = (int)floorf((b.x + b.width - 0.001f - tl->pub.x) / tw);
+    int r0 = (int)floorf((b.y - tl->pub.y) / th), r1 = (int)floorf((b.y + b.height - 0.001f - tl->pub.y) / th);
+    if (c0 < 0) c0 = 0;
+    if (r0 < 0) r0 = 0;
+    if (c1 >= m->width) c1 = m->width - 1;
+    if (r1 >= m->height) r1 = m->height - 1;
+    for (int r = r0; r <= r1; r++)
+        for (int c = c0; c <= c1; c++)
+            if (tl->gids[r * m->width + c] & GID_MASK) return true;
+    return false;
+}
+
+// A collider or overlap with a tile layer on a side: overlaps report once per step for each sprite touching a
+// non-empty tile (onHit(sprite, NULL)); colliders run in CollideTiles, here only their silent no-ops are logged.
+static void StepTileCollider(int c) {
+    Collider k = colliders[c];
+    void *layerSide = IsTileLayer(k.a) ? k.a : k.b, *other = layerSide == k.a ? k.b : k.a;
+    if (IsTileLayer(other)) {
+        if (!colliders[c].warned) R36Log("2d: a collider between two tile layers does nothing: put a sprite on one side");
+        colliders[c].warned = true;
+        return;
+    }
+    const TileLayerImpl *tl = layerSide;
+    int n = MemberCount(other);
+    for (int i = 0; i < n; i++) {
+        R36Sprite *sp = MemberAt(other, i);   // read again each time: onHit may change the group
+        if (!sp || !Live(sp)) continue;
+        if (k.overlapOnly) {
+            if (!k.fn || !OverlapsAnyTile(sp, tl)) continue;
+            k.fn(sp, NULL);
+            if (c >= colliderCount || colliders[c].a != k.a || colliders[c].b != k.b || colliders[c].fn != k.fn) return;
+        } else if (!sp->body.enabled && !colliders[c].warned) {
+            R36Log("2d: a collider with a tile layer needs a body on the sprite (R36EnableBody): it does nothing without");
+            colliders[c].warned = true;
+        }
+    }
+}
+
 static void StepPhysics(float h) {
     bool any = false;
     for (int i = 0; i < objCount && !any; i++)
@@ -864,7 +909,10 @@ static void StepPhysics(float h) {
     }
     for (int c = 0; c < colliderCount; c++) {
         Collider k = colliders[c];
-        if (IsTileLayer(k.a) || IsTileLayer(k.b)) continue;
+        if (IsTileLayer(k.a) || IsTileLayer(k.b)) {
+            StepTileCollider(c);
+            continue;
+        }
         // The callbacks may change what is being looped over: sprites added to a group start colliding next step
         // (the counts are taken now, the lists read again each time), and when the collider itself is gone
         // (R36Destroy of its group, which frees the group) the loop stops.
@@ -1089,21 +1137,47 @@ static void PremultipliedPaint(void) {
     BeginBlendMode(BLEND_CUSTOM_SEPARATE);
 }
 
+typedef struct TextLayout {
+    const FontEntry *fe;
+    Font base;
+    float size;
+    TextLine lines[32];
+    int n;
+} TextLayout;
+
+// Lines and size of a text (no GPU work: safe while drawing). Sets t->w, t->h, t->pad.
+static void LayoutText(TextImpl *t, TextLayout *L) {
+    const R36TextStyle *st = &t->style;
+    L->fe = FindFont(st->font);
+    L->base = L->fe ? L->fe->font : GetFontDefault();
+    L->size = L->fe ? st->size : (float)R36TextSize((int)st->size);   // the pixel font: sharp sizes
+    L->n = SplitLines(t, L->fe, &L->base, L->size, L->lines, 32);
+    float w = 0;
+    for (int i = 0; i < L->n; i++) w = fmaxf(w, L->lines[i].width);
+    t->w = w;
+    t->h = L->size + (L->n - 1) * st->lineSpacing;
+    t->pad = ceilf(st->outlineWidth) + 1;
+    t->measureDirty = false;
+}
+
+// R36TextWidth/Height: measuring only, never renders (rendering switches render targets, which ends the canvas).
+static void MeasureTextObject(TextImpl *t) {
+    if (!t->measureDirty || !IsWindowReady()) return;   // no window (tests): no fonts, texts have no size
+    TextLayout L;
+    LayoutText(t, &L);
+}
+
 static void RenderText(TextImpl *t) {
     t->dirty = false;
-    if (!IsWindowReady()) return;   // no window (tests): no fonts or textures, texts have no size
+    if (!IsWindowReady()) return;
     const R36TextStyle *st = &t->style;
-    const FontEntry *fe = FindFont(st->font);
-    Font base = fe ? fe->font : GetFontDefault();
-    float size = fe ? st->size : (float)R36TextSize((int)st->size);   // the pixel font: sharp sizes
-    float gap = st->lineSpacing, o = st->outlineWidth;
-    TextLine lines[32];
-    int n = SplitLines(t, fe, &base, size, lines, 32);
-    float w = 0;
-    for (int i = 0; i < n; i++) w = fmaxf(w, lines[i].width);
-    t->w = w;
-    t->h = size + (n - 1) * gap;
-    t->pad = ceilf(o) + 1;
+    TextLayout L;
+    LayoutText(t, &L);
+    const FontEntry *fe = L.fe;
+    Font base = L.base;
+    float size = L.size, gap = st->lineSpacing, o = st->outlineWidth, w = t->w;
+    TextLine *lines = L.lines;
+    int n = L.n;
     int rw = (int)ceilf(w + 2 * t->pad), rh = (int)ceilf(t->h + 2 * t->pad);
     if (rw < 1 || rh < 1 || !t->pub.text[0]) {
         if (t->rt.id) UnloadRenderTexture(t->rt);
@@ -1163,7 +1237,7 @@ R36Text *R36AddText(float x, float y, const char *text, R36TextStyle style) {
     if (style.font && !FindFont(style.font)) R36Log("2d: R36AddText: no font '%s' (R36LoadFont first)", style.font);
     t->style = style;
     snprintf(t->pub.text, sizeof t->pub.text, "%s", text ? text : "");
-    t->dirty = true;
+    t->dirty = t->measureDirty = true;
     return &t->pub;
 }
 
@@ -1175,18 +1249,18 @@ void R36SetText(R36Text *tp, const char *format, ...) {
     va_end(ap);
     if (strcmp(buf, tp->text) == 0) return;
     memcpy(tp->text, buf, sizeof buf);
-    ((TextImpl *)tp)->dirty = true;
+    ((TextImpl *)tp)->dirty = ((TextImpl *)tp)->measureDirty = true;
 }
 
 float R36TextWidth(const R36Text *tp) {
     TextImpl *t = (TextImpl *)tp;
-    if (t->dirty) RenderText(t);
+    MeasureTextObject(t);
     return t->w * fabsf(tp->scaleX);
 }
 
 float R36TextHeight(const R36Text *tp) {
     TextImpl *t = (TextImpl *)tp;
-    if (t->dirty) RenderText(t);
+    MeasureTextObject(t);
     return t->h * fabsf(tp->scaleY);
 }
 
@@ -1211,6 +1285,7 @@ static bool painting;
 
 static void Quad(unsigned tex, const Vector2 *p, float u0, float v0, float u1, float v1, float z, Color c);
 static void RectQuad(unsigned tex, float x, float y, float w, float h, float u0, float v0, float u1, float v1, float z, Color c);
+static void QuadUV(unsigned tex, const Vector2 *p, const Vector2 *uv, float z, Color c);
 
 static void CacheInit(LayerCache *c, float width, float height) {
     c->nx = (int)ceilf(width / LAYER_TILE);
@@ -1300,10 +1375,17 @@ static void PaintTiles(const TileLayerImpl *tl, int tx, int ty) {
             int sy = ts->margin + (local / ts->columns) * (ts->tileH + ts->spacing);
             float ttw = (float)ts->texture.width, tth = (float)ts->texture.height;
             float u0 = sx / ttw, v0 = sy / tth, u1 = (sx + ts->tileW) / ttw, v1 = (sy + ts->tileH) / tth;
-            if (gid & GID_FLIP_H) { float k = u0; u0 = u1; u1 = k; }
-            if (gid & GID_FLIP_V) { float k = v0; v0 = v1; v1 = k; }
-            RectQuad(ts->texture.id, col * tw - x0, (r + 1) * th - ts->tileH - y0, (float)ts->tileW, (float)ts->tileH,
-                     u0, v0, u1, v1, 0, WHITE);
+            // corners: top-left, bottom-left, bottom-right, top-right. Tiled's order: diagonal (swap the top-right and
+            // bottom-left corners), then horizontal, then vertical.
+            Vector2 uv[4] = {{u0, v0}, {u0, v1}, {u1, v1}, {u1, v0}}, k;
+            if (gid & GID_FLIP_D) { k = uv[1]; uv[1] = uv[3]; uv[3] = k; }
+            if (gid & GID_FLIP_H) { k = uv[0]; uv[0] = uv[3]; uv[3] = k; k = uv[1]; uv[1] = uv[2]; uv[2] = k; }
+            if (gid & GID_FLIP_V) { k = uv[0]; uv[0] = uv[1]; uv[1] = k; k = uv[3]; uv[3] = uv[2]; uv[2] = k; }
+            float qw = (float)ts->tileW, qh = (float)ts->tileH;
+            if (gid & GID_FLIP_D) { qw = (float)ts->tileH; qh = (float)ts->tileW; }   // a turned wide tile is tall
+            float qx = col * tw - x0, qy = (r + 1) * th - qh - y0;
+            const Vector2 p[4] = {{qx, qy}, {qx, qy + qh}, {qx + qw, qy + qh}, {qx + qw, qy}};
+            QuadUV(ts->texture.id, p, uv, 0, WHITE);
         }
 }
 
@@ -1341,6 +1423,7 @@ static void PaintPiece(R36Object *o, LayerCache *c, int tx, int ty) {
     unsigned char *px = rlR36ReadPixelsRGBA(LAYER_TILE, LAYER_TILE);
     EndTextureMode();
     Color bg = cam.background;
+    t->bg = bg;
     bool any = false;
     for (int cy = 0; cy < CELLS_PER_TILE; cy++)
         for (int cx = 0; cx < CELLS_PER_TILE; cx++) {
@@ -1603,19 +1686,26 @@ static Color Premul(Color tint, float alpha) {
     return (Color){(unsigned char)(tint.r * a), (unsigned char)(tint.g * a), (unsigned char)(tint.b * a), (unsigned char)(255 * a)};
 }
 
-// A quad: corners in screen pixels (top-left, bottom-left, bottom-right, top-right) and texture coordinates.
-static void Quad(unsigned tex, const Vector2 *p, float u0, float v0, float u1, float v1, float z, Color c) {
+// A quad with a texture coordinate per corner (uv[i] for p[i]): corners in screen pixels (top-left, bottom-left,
+// bottom-right, top-right). Turned tiles need this: a diagonal flip is not a rectangle of the texture.
+static void QuadUV(unsigned tex, const Vector2 *p, const Vector2 *uv, float z, Color c) {
     rlSetTexture(tex);
     rlBegin(RL_QUADS);
     rlColor4ub(c.r, c.g, c.b, c.a);
     rlNormal3f(0, 0, 1);
-    rlTexCoord2f(u0, v0); rlVertex3f(p[0].x, p[0].y, z);
-    rlTexCoord2f(u0, v1); rlVertex3f(p[1].x, p[1].y, z);
-    rlTexCoord2f(u1, v1); rlVertex3f(p[2].x, p[2].y, z);
-    rlTexCoord2f(u1, v0); rlVertex3f(p[3].x, p[3].y, z);
+    for (int i = 0; i < 4; i++) {
+        rlTexCoord2f(uv[i].x, uv[i].y);
+        rlVertex3f(p[i].x, p[i].y, z);
+    }
     rlEnd();
     // area for the stats (parallelogram)
     drawnArea += fabsf((p[3].x - p[0].x) * (p[1].y - p[0].y) - (p[3].y - p[0].y) * (p[1].x - p[0].x));
+}
+
+// The same with one rectangle of the texture (u0, v0 at the top-left, u1, v1 at the bottom-right).
+static void Quad(unsigned tex, const Vector2 *p, float u0, float v0, float u1, float v1, float z, Color c) {
+    const Vector2 uv[4] = {{u0, v0}, {u0, v1}, {u1, v1}, {u1, v0}};
+    QuadUV(tex, p, uv, z, c);
 }
 
 static void RectQuad(unsigned tex, float x, float y, float w, float h, float u0, float v0, float u1, float v1, float z, Color c) {
@@ -1691,7 +1781,11 @@ static void DrawCached(const R36Object *o, const LayerCache *c, float z, bool so
             for (int cy = 0; cy < CELLS_PER_TILE; cy++)
                 for (int cx = 0; cx < CELLS_PER_TILE; cx++) {
                     int kind = t->cell[cy * CELLS_PER_TILE + cx];
-                    if (kind == 0 || (kind == 3 && backmost)) continue;
+                    if (kind == 0) continue;
+                    // plain background cells need no drawing on the backmost layer, while the clear colour is still theirs
+                    if (kind == 3 && backmost && t->bg.r == cam.background.r && t->bg.g == cam.background.g &&
+                        t->bg.b == cam.background.b)
+                        continue;
                     if ((kind >= 2) != solid) continue;
                     float x = (o->x + tx * LAYER_TILE + cx * LAYER_CELL) * zm + off.x;
                     float y = (o->y + ty * LAYER_TILE + cy * LAYER_CELL) * zm + off.y;

@@ -164,6 +164,9 @@ void R36SetGravity(float x, float y);                            // e.g. R36SetG
 void R36SetWorldBounds(float x, float y, float width, float height);   // default: the canvas
 // What happens when two things touch, checked every frame. `a` and `b` can each be a sprite, a group or a tile
 // layer. A collider pushes them apart; an overlap only reports. onHit may be NULL; for a tile it gets b = NULL.
+// An overlap with a tile layer calls onHit(sprite, NULL) once per step while the sprite's box touches any non-empty
+// tile (hazards, ladders, water; R36TileAt tells which tile). A collider between two tile layers does nothing, and
+// a collider with a tile layer needs a body on the sprite: both log a line once.
 typedef void (*R36HitFn)(R36Sprite *a, R36Sprite *b);
 void R36AddCollider(void *a, void *b, R36HitFn onHit);
 void R36AddOverlap(void *a, void *b, R36HitFn onHit);
@@ -195,7 +198,7 @@ typedef struct R36Text {
 R36Text *R36AddText(float x, float y, const char *text, R36TextStyle style);   // origin: top-left
 void R36SetText(R36Text *t, const char *format, ...);   // printf-style; redrawn only if it changed, so calling
                                                         // it every frame is fine
-float R36TextWidth(const R36Text *t);                   // as shown
+float R36TextWidth(const R36Text *t);                   // as shown; measuring only: safe to call anywhere, also while drawing
 float R36TextHeight(const R36Text *t);
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -260,6 +263,8 @@ typedef struct R36MapObject {   // from an object layer: where the player starts
     const void *props;          // its custom properties: read them with R36PropString/Int/...
 } R36MapObject;
 
+// A map lasts until the next scene starts (R36StartScene / R36RestartScene): load it in the scene's `create`, not in
+// R36Game.init or a global. A map kept past that (and the objects/props read from it) is refused: NULL/0 and a log line.
 R36Tilemap *R36LoadTilemap(const char *path);   // (works without a window too: tests can load maps)
 R36TileLayer *R36AddTileLayer(R36Tilemap *map, const char *layerName);
 void R36SetTileCollision(R36TileLayer *layer, bool allTiles);

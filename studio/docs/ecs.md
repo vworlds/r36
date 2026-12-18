@@ -85,7 +85,9 @@ tests read them after each step.
 ## Tiled maps and prefabs
 
 - `r36::SpawnTileLayer(world, map, "ground", true)` makes an entity named `ground` owning the 2D-layer tile layer.
-  `true` adds a `TileCollider` (tiles with the bool property `collides` stop bodies).
+  `true` adds a `TileCollider` (tiles with the bool property `collides` stop bodies). Without it the layer does not
+  stop anything, but every body whose box overlaps a non-empty tile gets a `Contact` each step (`b` = the layer's
+  entity, side `None`): hazard tiles, water, ladders.
 - `r36::SpawnMapObjects(world, map, "objects")`: an object whose Class is a prefab's name becomes an instance at
   the object's centre. A Body with no size takes the object's size (goals, doors). Properties named
   `Component.field` (for example `Patrol.speed`) set reflected fields, so level designers tune things per object.
