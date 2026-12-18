@@ -237,16 +237,22 @@ cmd_test() {
     while [[ "${1:-}" == --asan ]]; do asan=1; shift; done
     [[ "${1:-}" == "--" ]] && shift
     local opts; opts=$(printf ' %q' "$@")   # GoogleTest options, e.g. --gtest_filter=*coin*
-    if [[ $asan == 1 ]]; then bdir=test-asan; cfg="-DR36_SANITIZE=ON"; fi
+    local dopts=() run="./build/$bdir/tests"
+    if [[ $asan == 1 ]]; then
+        bdir=test-asan; cfg="-DR36_SANITIZE=ON"; run="./build/$bdir/tests"
+        # gcc 12's ASan dies at startup, at random, on kernels with 32 bits of mmap randomisation (Ubuntu 24.04, CI
+        # runners): run without ASLR, which docker's default seccomp profile does not allow.
+        dopts=(--security-opt seccomp=unconfined); run="setarch -R $run"
+    fi
     ensure_image "$IMAGE" Dockerfile
     # (no docker -t: works without a terminal, as in CI)
     docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -e R36_GAME_DIR="$dir" -e R36_WERROR="${R36_WERROR:-}" \
-        -e ASAN_OPTIONS=detect_leaks=0:abort_on_error=0 -e UBSAN_OPTIONS=print_stacktrace=1 \
+        -e ASAN_OPTIONS=detect_leaks=0:abort_on_error=0 -e UBSAN_OPTIONS=print_stacktrace=1 "${dopts[@]}" \
         -v "$SDK:$SDK:ro" -v "$dir:$dir" -w "$dir" "$IMAGE" \
         sh -c "cmake -S . -B build/$bdir -G Ninja -DR36_SDK=$SDK -DR36_TARGET=desktop -DR36_TESTS=ON $cfg \
                  > build-$bdir.cmake.log 2>&1 || { cat build-$bdir.cmake.log; exit 1; }; rm -f build-$bdir.cmake.log
                cmake --build build/$bdir --target tests || exit 1
-               ./build/$bdir/tests$opts" \
+               $run$opts" \
         || die "tests failed (see above)"
 }
 
