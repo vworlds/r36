@@ -15,7 +15,7 @@
   {
    "name": "title",
    "type": "string",
-   "value": "Helmet Hideout"
+   "value": "Hideout"
   },
   {
    "name": "balls",
@@ -1156,7 +1156,7 @@
     {
      "id": 7,
      "name": "",
-     "type": "helmet_slime",
+     "type": "slime",
      "x": 718,
      "y": 642,
      "width": 44,
@@ -1266,7 +1266,7 @@
     {
      "id": 17,
      "name": "",
-     "type": "helmet_slime",
+     "type": "slime",
      "x": 1078,
      "y": 526,
      "width": 44,
