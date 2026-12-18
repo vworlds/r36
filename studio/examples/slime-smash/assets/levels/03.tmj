@@ -1230,7 +1230,7 @@
     {
      "id": 5,
      "name": "",
-     "type": "slime",
+     "type": "slug",
      "x": 538,
      "y": 642,
      "width": 44,
@@ -1296,7 +1296,7 @@
     {
      "id": 11,
      "name": "",
-     "type": "slime",
+     "type": "slug",
      "x": 878,
      "y": 642,
      "width": 44,
@@ -1351,7 +1351,7 @@
     {
      "id": 16,
      "name": "",
-     "type": "slime",
+     "type": "slug",
      "x": 1268,
      "y": 642,
      "width": 44,
@@ -1362,7 +1362,7 @@
     {
      "id": 17,
      "name": "",
-     "type": "slime",
+     "type": "slug",
      "x": 1268,
      "y": 512,
      "width": 44,

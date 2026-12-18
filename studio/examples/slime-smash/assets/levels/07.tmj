@@ -1518,7 +1518,7 @@
     {
      "id": 5,
      "name": "",
-     "type": "helmet_slime",
+     "type": "helmet_slug",
      "x": 878,
      "y": 642,
      "width": 44,
@@ -1573,7 +1573,7 @@
     {
      "id": 10,
      "name": "",
-     "type": "slime",
+     "type": "slug",
      "x": 1058,
      "y": 642,
      "width": 44,
@@ -1650,7 +1650,7 @@
     {
      "id": 17,
      "name": "",
-     "type": "knight_slime",
+     "type": "knight_slug",
      "x": 1458,
      "y": 642,
      "width": 44,
@@ -1661,7 +1661,7 @@
     {
      "id": 18,
      "name": "",
-     "type": "slime",
+     "type": "slug",
      "x": 1458,
      "y": 512,
      "width": 44,

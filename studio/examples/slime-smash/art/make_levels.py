@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Writes the levels of Slime Smash: assets/levels/01.tmj, 02.tmj ... (Tiled maps: open them in Tiled to change
+"""Writes the levels of Snails Vs Slugs: assets/levels/01.tmj, 02.tmj ... (Tiled maps: open them in Tiled to change
 them by hand instead, but then stop running this script, or move that level out of it).
 
 A level is a map 24 tiles high and as wide as it needs (64 tiles: two screens). Its custom properties:
   title   the level's name, shown when it starts
   balls   how many cannon balls the player has
-Layers: "ground" (tiles) and "objects" (the cannon, the pieces of the buildings and the slimes; their Class is
+Layers: "ground" (tiles) and "objects" (the cannon, the pieces of the buildings and the slugs; their Class is
 the name of a prefab in src/rules/rules.cpp). Pieces take the size of their object: one "wood" object is a plank
 when it is wide and a post when it is tall. Pieces: wood, glass (breaks easily), stone (never breaks), crate, tnt
 (explodes, setting off TNT near it).
@@ -22,7 +22,7 @@ GROUND_Y = 21 * T                    # the top of the grass (y = 672)
 GRASS_TOP, GRASS, STONE, LOGS = 1, 2, 3, 4    # map numbers (tile id + 1)
 WOOD_THICK = 20                      # planks and posts
 CRATE = 48
-SLIME_W, SLIME_H = 44, 30
+SLUG_W, SLUG_H = 44, 30
 
 
 class Level:
@@ -89,20 +89,20 @@ class Level:
             self.obj('crate', x - CRATE // 2, bottom - (i + 1) * CRATE, CRATE, CRATE)
         return bottom - count * CRATE
 
-    def slime(self, x, bottom, armor=0):
-        """A slime: armor 0 plain (one hard hit), 1 with a helmet (two), 2 a knight: helmet and shield (three)."""
-        cls = ('slime', 'helmet_slime', 'knight_slime')[armor]
-        self.obj(cls, x - SLIME_W // 2, bottom - SLIME_H, SLIME_W, SLIME_H)
+    def slug(self, x, bottom, armor=0):
+        """A slug: armor 0 plain (one hard hit), 1 with a helmet (two), 2 a knight: helmet and shield (three)."""
+        cls = ('slug', 'helmet_slug', 'knight_slug')[armor]
+        self.obj(cls, x - SLUG_W // 2, bottom - SLUG_H, SLUG_W, SLUG_H)
 
-    def hut(self, x, bottom, width, height, slime=0, walls='wood'):
-        """Two posts (wood or glass) and a wooden roof, with a slime inside (its armor; None: empty). Returns the
+    def hut(self, x, bottom, width, height, slug=0, walls='wood'):
+        """Two posts (wood or glass) and a wooden roof, with a slug inside (its armor; None: empty). Returns the
         roof's top."""
         half = width // 2
         self.post(x - half + 20, bottom, height, walls)
         self.post(x + half - 20, bottom, height, walls)
         top = self.plank(x - half, x + half, bottom - height)
-        if slime is not None:
-            self.slime(x, bottom, slime)
+        if slug is not None:
+            self.slug(x, bottom, slug)
         return top
 
     # --- output
@@ -137,40 +137,40 @@ class Level:
 
 
 def level1():
-    """Plain slimes only, close to the cannon: learn to aim and shoot."""
-    lv = Level('Slime Hill', balls=4, width=36)
+    """Plain slugs only, close to the cannon: learn to aim and shoot."""
+    lv = Level('Slug Hill', balls=4, width=36)
     lv.meadow(0, 35)
     lv.cannon(128)
-    # A two-storey hut with a slime on each floor and a crate on the roof.
+    # A two-storey hut with a slug on each floor and a crate on the roof.
     roof = lv.hut(720, GROUND_Y, 200, 120)
     roof = lv.hut(720, roof, 160, 100)
     lv.crates(720, roof, 1)
-    # A log bridge between two stone pillars, with a crate tower and a slime on top.
+    # A log bridge between two stone pillars, with a crate tower and a slug on top.
     lv.rock(29, 29, 17)
     lv.rock(34, 34, 17)
     lv.bridge(30, 33, 17)
     top = lv.crates(1024, 17 * T + 3, 2)    # (the logs' top is 3 pixels into their tile)
-    lv.slime(1024, top)
+    lv.slug(1024, top)
     return lv
 
 
 def level2():
-    """A stone shelter and a crate bridge, plain slimes only: knock the roofs down on them."""
+    """A stone shelter and a crate bridge, plain slugs only: knock the roofs down on them."""
     lv = Level('Hideout', balls=6, width=40)
     lv.meadow(0, 39)
     lv.cannon(128)
-    # A slime under a plank roof on stone walls, another in a hut on the roof.
+    # A slug under a plank roof on stone walls, another in a hut on the roof.
     for x in (680, 800):
         lv.stone(x, lv.stone(x, GROUND_Y))
     roof = lv.plank(640, 840, GROUND_Y - 96)
-    lv.slime(740, GROUND_Y)
+    lv.slug(740, GROUND_Y)
     lv.hut(740, roof, 160, 90)
-    # A slime on a plank over two crate stacks, and one hiding between them.
+    # A slug on a plank over two crate stacks, and one hiding between them.
     for x in (1050, 1150):
         lv.crates(x, GROUND_Y, 2)
     top = lv.plank(1010, 1190, GROUND_Y - 96)
-    lv.slime(1100, top)
-    lv.slime(1100, GROUND_Y)
+    lv.slug(1100, top)
+    lv.slug(1100, GROUND_Y)
     return lv
 
 
@@ -185,21 +185,21 @@ def level3():
     lv.hut(900, GROUND_Y, 140, 90)
     lv.tnt(1160, GROUND_Y)                                   # TNT by a two-storey hut, far from the first
     roof = lv.hut(1290, GROUND_Y, 160, 110)
-    lv.slime(1290, roof)
+    lv.slug(1290, roof)
     return lv
 
 
 def level4():
-    """Helmets: a slime with a helmet needs two hits. A TNT crate next to the keep helps."""
+    """Helmets: a slug with a helmet needs two hits. A TNT crate next to the keep helps."""
     lv = Level("Helmet Keep", balls=5, width=40)
     lv.meadow(0, 39)
     lv.cannon(128)
-    roof = lv.hut(640, GROUND_Y, 180, 110, slime=1)        # a helmet slime on the ground floor,
-    roof = lv.hut(640, roof, 140, 90)                      # a plain slime upstairs
+    roof = lv.hut(640, GROUND_Y, 180, 110, slug=1)        # a helmet slug on the ground floor,
+    roof = lv.hut(640, roof, 140, 90)                      # a plain slug upstairs
     lv.crates(640, roof, 1)
     lv.tnt(790, GROUND_Y)
-    top = lv.crates(1000, GROUND_Y, 3)                     # a plain slime on a crate tower
-    lv.slime(1000, top)
+    top = lv.crates(1000, GROUND_Y, 3)                     # a plain slug on a crate tower
+    lv.slug(1000, top)
     lv.hut(1120, GROUND_Y, 120, 80)                        # and a plain one in a little hut
     return lv
 
@@ -209,12 +209,12 @@ def level5():
     lv = Level('Backfire', balls=5, width=44)
     lv.meadow(0, 43)
     lv.cannon(44 * T - 128, facing=-1)
-    top = lv.crates(360, GROUND_Y, 2)                      # a slime on two crates
-    lv.slime(360, top)
-    roof = lv.hut(560, GROUND_Y, 180, 110, slime=1)        # a helmet slime's hut with a slime on the roof
-    lv.slime(560, roof)
+    top = lv.crates(360, GROUND_Y, 2)                      # a slug on two crates
+    lv.slug(360, top)
+    roof = lv.hut(560, GROUND_Y, 180, 110, slug=1)        # a helmet slug's hut with a slug on the roof
+    lv.slug(560, roof)
     lv.tnt(700, GROUND_Y)
-    roof = lv.hut(840, GROUND_Y, 140, 100, slime=1, walls='glass')
+    roof = lv.hut(840, GROUND_Y, 140, 100, slug=1, walls='glass')
     lv.crates(840, roof, 1)
     return lv
 
@@ -227,10 +227,10 @@ def level6():
     for x in (680, 840):                                   # stone walls, two blocks high
         lv.stone(x, lv.stone(x, GROUND_Y))
     roof = lv.stone(760, GROUND_Y - 96, w=240, h=28)       # a stone slab on top
-    lv.slime(760, GROUND_Y, armor=1)                       # a helmet slime inside
+    lv.slug(760, GROUND_Y, armor=1)                       # a helmet slug inside
     lv.tnt(760, roof)                                      # TNT on the roof: its blast reaches inside
     lv.tnt(960, GROUND_Y)
-    roof = lv.hut(1100, GROUND_Y, 160, 100, slime=2)       # a knight in a wooden tower, a slime on top
+    roof = lv.hut(1100, GROUND_Y, 160, 100, slug=2)       # a knight in a wooden tower, a slug on top
     roof = lv.hut(1100, roof, 120, 80, walls='glass')
     return lv
 
@@ -242,31 +242,31 @@ def level7():
     lv.cannon(128)
     lv.rock(17, 22, 15)                                    # the hill (6 tiles high)
     lv.rock(18, 21, 13)
-    roof = lv.hut(900, GROUND_Y, 160, 100, slime=1)
+    roof = lv.hut(900, GROUND_Y, 160, 100, slug=1)
     lv.crates(900, roof, 1)
     roof = lv.hut(1080, GROUND_Y, 140, 90, walls='glass')
     lv.crates(1080, roof, 1)
     for x in (1220, 1340):
         lv.tnt(x, GROUND_Y)
-    roof = lv.hut(1480, GROUND_Y, 180, 110, slime=2)       # a knight, with a slime on the roof
-    lv.slime(1480, roof)
+    roof = lv.hut(1480, GROUND_Y, 180, 110, slug=2)       # a knight, with a slug on the roof
+    lv.slug(1480, roof)
     return lv
 
 
 def level8():
-    """The cannon stands on a high ledge. Slimes knocked into the pit are gone."""
+    """The cannon stands on a high ledge. Slugs knocked into the pit are gone."""
     lv = Level('High Ground', balls=5, width=48)
     lv.rock(0, 6, 15)                                      # the ledge
     lv.meadow(7, 15)
     lv.meadow(20, 47)                                      # (columns 16 to 19: the pit)
     lv.cannon(128, bottom=15 * T)
-    lv.hut(720, GROUND_Y, 120, 80, walls='glass')          # a slime by the pit's edge
-    roof = lv.hut(900, GROUND_Y, 180, 110, slime=2)
+    lv.hut(720, GROUND_Y, 120, 80, walls='glass')          # a slug by the pit's edge
+    roof = lv.hut(900, GROUND_Y, 180, 110, slug=2)
     lv.crates(900, roof, 1)
     for x in (1040, 1160):
         lv.tnt(x, GROUND_Y)
-    roof = lv.hut(1300, GROUND_Y, 160, 100, slime=1)
-    lv.slime(1300, roof)
+    roof = lv.hut(1300, GROUND_Y, 160, 100, slug=1)
+    lv.slug(1300, roof)
     return lv
 
 
@@ -275,42 +275,42 @@ def level9():
     lv = Level('Fortress', balls=6, width=56)
     lv.meadow(0, 55)
     lv.cannon(128)
-    lv.hut(700, GROUND_Y, 120, 80, slime=1)                # a guard house
+    lv.hut(700, GROUND_Y, 120, 80, slug=1)                # a guard house
     for x in (900, 1100):                                  # the stone base
         lv.stone(x, lv.stone(x, GROUND_Y))
     floor = lv.plank(860, 1140, GROUND_Y - 96)
-    lv.slime(960, GROUND_Y, armor=2)                       # a knight and TNT downstairs
+    lv.slug(960, GROUND_Y, armor=2)                       # a knight and TNT downstairs
     lv.tnt(1040, GROUND_Y)
-    roof = lv.hut(1000, floor, 240, 100, slime=1)          # a helmet slime on the wooden floor
+    roof = lv.hut(1000, floor, 240, 100, slug=1)          # a helmet slug on the wooden floor
     roof = lv.hut(1000, roof, 160, 80, walls='glass')      # a plain one in the glass top
     lv.crates(1000, roof, 1)
     top = lv.crates(1300, GROUND_Y, 3)                     # a knight on a crate tower
-    lv.slime(1300, top, armor=2)
+    lv.slug(1300, top, armor=2)
     return lv
 
 
 def level10():
     """Everything together: the cannon on a ledge, a pit, two castles, TNT, and the knight king on top."""
-    lv = Level('Slime King', balls=7, width=64)
+    lv = Level('Slug King', balls=7, width=64)
     lv.rock(0, 5, 16)                                      # the ledge
     lv.meadow(6, 13)
     lv.meadow(17, 63)                                      # (columns 14 to 16: the pit)
     lv.cannon(112, bottom=16 * T)
-    roof = lv.hut(760, GROUND_Y, 180, 110, slime=1)        # the first castle
-    lv.hut(760, roof, 140, 90, slime=2, walls='glass')
+    roof = lv.hut(760, GROUND_Y, 180, 110, slug=1)        # the first castle
+    lv.hut(760, roof, 140, 90, slug=2, walls='glass')
     for x in (920, 1040):
         lv.tnt(x, GROUND_Y)
     for x in (1160, 1360):                                 # the king's castle: a stone base,
         lv.stone(x, lv.stone(x, GROUND_Y))
     floor = lv.plank(1120, 1400, GROUND_Y - 96)
-    lv.slime(1230, GROUND_Y, armor=2)
-    lv.slime(1300, GROUND_Y, armor=1)
-    roof = lv.hut(1260, floor, 240, 110, slime=None)       # a hall with TNT and a slime in it,
+    lv.slug(1230, GROUND_Y, armor=2)
+    lv.slug(1300, GROUND_Y, armor=1)
+    roof = lv.hut(1260, floor, 240, 110, slug=None)       # a hall with TNT and a slug in it,
     lv.tnt(1310, floor)
-    lv.slime(1210, floor)
-    lv.hut(1260, roof, 160, 90, slime=2)                   # and the king on top
+    lv.slug(1210, floor)
+    lv.hut(1260, roof, 160, 90, slug=2)                   # and the king on top
     top = lv.crates(1600, GROUND_Y, 4)                     # a lookout on a crate tower
-    lv.slime(1600, top, armor=1)
+    lv.slug(1600, top, armor=1)
     return lv
 
 
