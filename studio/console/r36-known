@@ -1,5 +1,5 @@
 #!/bin/sh
-# r36-known: the saved Wi-Fi networks, for r36-net (the Options app). ConnMan's D-Bus API only shows networks in
+# r36-known: the saved Wi-Fi networks, for r36-net (the Configuration app). ConnMan's D-Bus API only shows networks in
 # range; the saved ones live in /var/lib/connman, which only root can read (the files hold the passwords). The
 # image lets dev run this file, and only this one, as root (`sudo -n /usr/lib/r36/bin/r36-known`, linux/stage.sh);
 # it is on the read-only system partition, so it cannot be changed. It never prints a password.

@@ -1,6 +1,6 @@
-title = "Options"
+title = "Configuration"
 author = "R36"
 version = "1.0"
-description = "Airplane mode and Wi-Fi."
+description = "Wi-Fi, airplane mode, restart and turn off."
 exec = "game"
 last = true

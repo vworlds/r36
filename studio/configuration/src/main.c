@@ -1,7 +1,7 @@
-// Options: the console's settings. Airplane mode (every radio off, to save battery), Wi-Fi (scan, pick a
+// Configuration: the console's settings. Airplane mode (every radio off, to save battery), Wi-Fi (scan, pick a
 // network, type its password with the on-screen keyboard), and the two USB modes, each for one boot: USB link (SSH
-// over a cable, `r36 --usb`) and USB disk mode (the card appears as a USB drive, to write a new image). Always the
-// last entry in the launcher.
+// over a cable, `r36 --usb`) and USB disk mode (the card appears as a USB drive, to write a new image); Keep logs;
+// Restart and Turn off. Always the last entry in the launcher.
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -18,7 +18,8 @@ static const Color BG = {18, 20, 30, 255}, ROW = {30, 32, 46, 255}, ROW_SEL = {4
 
 typedef enum Screen { MAIN, WIFI, USB } Screen;
 static Screen screen = MAIN;
-enum { ROW_AIRPLANE, ROW_WIFI, ROW_USB_LINK, ROW_USB_DISK, ROW_LOGS, MAIN_ROWS };
+enum { ROW_AIRPLANE, ROW_WIFI, ROW_USB_LINK, ROW_USB_DISK, ROW_LOGS, ROW_RESTART, ROW_OFF, MAIN_ROWS };
+static int armed = -1;            // ROW_RESTART or ROW_OFF after one A: a second A does it
 static int mainSel;
 static int usbMode;              // ROW_USB_LINK or ROW_USB_DISK: the USB screen asking to restart in that mode
 static bool usbLinkNow;          // this boot is in USB link mode
@@ -93,7 +94,7 @@ static void RestartIn(const char *mode) {
     line[strcspn(line, "\n")] = 0;
     if (strcmp(line, "ok") == 0) {
         restarting = true;
-        Say(GOOD, "Restarting...");
+        Say(GOOD, strcmp(mode, "off") == 0 ? "Turning off..." : "Restarting...");
         messageFor = 1e9f;
     } else {
         const char *why = strchr(line, '\t');
@@ -151,11 +152,24 @@ static void SetKeepLogs(bool on) {
 }
 
 static void UpdateMain(void) {
+    if (restarting) return;
+    int before = mainSel;
     if (R36ButtonPressed(R36_DOWN)) mainSel = (mainSel + 1) % MAIN_ROWS;
     if (R36ButtonPressed(R36_UP)) mainSel = (mainSel + MAIN_ROWS - 1) % MAIN_ROWS;
+    if (mainSel != before && armed >= 0) {
+        armed = -1;
+        message[0] = 0;
+    }
     if (R36ButtonPressed(R36_B)) R36Quit();   // back to the launcher
     if (!R36ButtonPressed(R36_A)) return;
-    if (mainSel == ROW_AIRPLANE) {
+    if (mainSel == ROW_RESTART || mainSel == ROW_OFF) {   // A twice, so a stray press does not do it
+        if (armed == mainSel) {
+            RestartIn(mainSel == ROW_OFF ? "off" : "restart");
+        } else {
+            armed = mainSel;
+            Say(GOLD_LINE, mainSel == ROW_OFF ? "Press A again to turn the console off" : "Press A again to restart the console");
+        }
+    } else if (mainSel == ROW_AIRPLANE) {
         if (!NetBusy()) NetSetOffline(!NetGetStatus().offline);
     } else if (mainSel == ROW_WIFI) {
         OpenWifi();
@@ -282,29 +296,31 @@ static void Footer(const char *hint) {
 
 static void DrawMain(void) {
     NetStatus st = NetGetStatus();
-    Header("Options", NetSample() ? "Laptop: sample networks only" : NULL);
+    Header("Configuration", NetSample() ? "Laptop: sample networks only" : NULL);
     const char *wifiState = !st.known ? "..." : st.offline ? "Off (airplane mode)" : st.connectedName[0] ? st.connectedName : "Not connected";
     static const char *titles[MAIN_ROWS] = {"Airplane mode", "Wi-Fi", "Connect to a computer", "Write a new card image",
-                                            "Keep logs"};
+                                            "Keep logs", "Restart", "Turn off"};
     static const char *subs[MAIN_ROWS] = {"Wi-Fi off, to save battery", "Choose a network",
                                           "USB cable instead of Wi-Fi, for making games", "USB disk mode, to update the console",
-                                          "For finding problems; writes to the card more"};
+                                          "For finding problems; writes to the card more", "Start the console again",
+                                          "Also: press the power button in any game"};
     for (int i = 0; i < MAIN_ROWS; i++) {
-        Rectangle r = {60, 140 + i * 100.0f, R36_SCREEN_WIDTH - 120, 86};
+        Rectangle r = {60, 124 + i * 74.0f, R36_SCREEN_WIDTH - 120, 64};
         bool sel = i == mainSel;
         DrawRectangleRounded(r, 0.2f, 8, sel ? ROW_SEL : ROW);
         if (sel) DrawRectangleRoundedLinesEx(r, 0.2f, 8, 3, GOLD_LINE);
-        DrawText(titles[i], (int)r.x + 28, (int)r.y + 18, 24, INK);
-        DrawText(subs[i], (int)r.x + 28, (int)r.y + 54, 16, DIM);
+        DrawText(titles[i], (int)r.x + 28, (int)r.y + 10, 24, INK);
+        DrawText(subs[i], (int)r.x + 28, (int)r.y + 40, 16, DIM);
         if (i == ROW_AIRPLANE || i == ROW_LOGS) {
-            Toggle(r.x + r.width - 110, r.y + 25, i == ROW_AIRPLANE ? st.offline : keepLogs);
+            Toggle(r.x + r.width - 110, r.y + 14, i == ROW_AIRPLANE ? st.offline : keepLogs);
             continue;
         }
+        if (i == ROW_RESTART || i == ROW_OFF) continue;
         const char *state = i == ROW_WIFI ? wifiState : i == ROW_USB_LINK && usbLinkNow ? "On" : "";
         int w = MeasureText(state, 16);
-        DrawText(state, (int)(r.x + r.width - 60 - w), (int)r.y + 35, 16,
+        DrawText(state, (int)(r.x + r.width - 60 - w), (int)r.y + 24, 16,
                  (i == ROW_WIFI && st.connectedName[0] && !st.offline) || i == ROW_USB_LINK ? GOOD : DIM);
-        R36DrawButtonGlyph(R36_RIGHT, r.x + r.width - 48, r.y + 29, 16);
+        R36DrawButtonGlyph(R36_RIGHT, r.x + r.width - 48, r.y + 18, 16);
     }
     Footer("{UP}{DOWN} choose  {A} change  {B} back to the menu");
 }
@@ -398,4 +414,4 @@ static void Draw(void) {
     else DrawUsb();
 }
 
-int main(void) { return R36Run((R36Game){.title = "Options", .init = Init, .update = Update, .draw = Draw}); }
+int main(void) { return R36Run((R36Game){.title = "Configuration", .init = Init, .update = Update, .draw = Draw}); }

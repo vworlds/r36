@@ -83,7 +83,7 @@ account required pam_unix.so
 session required pam_permit.so
 EOF
 cp "$R/etc/pam.d/sudo" "$R/etc/pam.d/sudo-i"
-# dev may run two things as root without a password, both for the Options app and both in the read-only system
+# dev may run two things as root without a password, both for the Configuration app and both in the read-only system
 # partition: the list of saved Wi-Fi networks (r36-known; it never prints a password) and the restart into a USB
 # mode (r36-bootmode)
 printf '%s\n' 'Defaults use_pty' 'root ALL=(ALL:ALL) ALL' 'dev ALL=(ALL:ALL) ALL' \
@@ -104,12 +104,12 @@ Options=bind
 EOF
 # ConnMan builds may use /var/lib directly; mount it explicitly on persistent storage.
 mkdir -p "$P/.cache/connman"
-# The system log is kept across boots only when Options > "Keep logs" is on (the flag /storage/r36/keep-logs, which
+# The system log is kept across boots only when Configuration > "Keep logs" is on (the flag /storage/r36/keep-logs, which
 # dev may write): it is for debugging (a boot that hangs), and writing it wears the SD card. Off, the log stays in
 # RAM and an old one is removed. journald.conf caps it at 10 MB.
 cat > "$U/r36-keep-logs.service" <<'UNIT'
 [Unit]
-Description=Keep the system log on /storage (Options > Keep logs)
+Description=Keep the system log on /storage (Configuration > Keep logs)
 DefaultDependencies=no
 RequiresMountsFor=/storage
 Before=systemd-journal-flush.service sysinit.target
@@ -188,7 +188,7 @@ done
 exit 0
 SCRIPT
 chmod 755 "$R/usr/sbin/r36-wifi-driver"
-# USB modes, each for one boot, chosen in Options (r36-bootmode copies extlinux/r36-usblink.conf or r36-usbdisk.conf
+# USB modes, each for one boot, chosen in Configuration (r36-bootmode copies extlinux/r36-usblink.conf or r36-usbdisk.conf
 # over extlinux.conf and restarts). Their device tree lets the OTG port be a USB device (the vendor's is host only),
 # and this service puts extlinux.conf back first (so the next boot is normal), then:
 # - USB link: the port becomes a USB serial port with SSH on it, for `r36 --usb` on the laptop (no Wi-Fi needed).
@@ -248,11 +248,11 @@ if [ ! -d $G ]; then
   echo peripheral > /sys/devices/platform/ff2c0000.syscon/ff2c0000.syscon:usb2-phy@100/otg_mode || true
   echo ff300000.usb > $G/UDC
 fi
-if [ $mode = disk ]; then   # Options shows the USB disk screen in this boot; its A restarts the console
+if [ $mode = disk ]; then   # Configuration shows the USB disk screen in this boot; its A restarts the console
   rm -f /tmp/r36/usbdisk.restart
   mkdir -p /tmp/r36
   while :; do
-    R36_RUN=/tmp/r36 R36_CARD=${card#/dev/} /usr/lib/r36/system/options/game > /run/r36-usbdisk.log 2>&1
+    R36_RUN=/tmp/r36 R36_CARD=${card#/dev/} /usr/lib/r36/system/configuration/game > /run/r36-usbdisk.log 2>&1
     [ -f /tmp/r36/usbdisk.restart ] && exec systemctl reboot
     sleep 1
   done
@@ -324,7 +324,7 @@ for f in r36-session.service r36-terminal.path r36-login.service; do
 done
 ln -sfn ../r36-session.service "$U/multi-user.target.wants/r36-session.service"
 ln -sfn ../r36-terminal.path "$U/multi-user.target.wants/r36-terminal.path"
-# the Options app (as dev) manages the network through ConnMan: airplane mode, Wi-Fi scans, connecting
+# the Configuration app (as dev) manages the network through ConnMan: airplane mode, Wi-Fi scans, connecting
 install -m644 "$STUDIO/console/r36-connman.conf" "$R/etc/dbus-1/system.d/r36-connman.conf"
 # /storage: writable by dev (upload without root); the demo game is there from the start
 mkdir -p "$P/games/stars" "$P/r36" "$P/roms"

@@ -55,7 +55,7 @@ again, run `prepare.sh` again first (`stage.sh` changes the unpacked system in p
 - adds the `dev` user (groups audio, video, render, input), real `sudo`, the SSH server (keys only, host key
   kept on the storage partition) and udev rules for the GPU, input and sound devices;
 - keeps `/home` and the Wi-Fi settings (`/var/lib/connman`) on the writable `STORAGE` partition, and lets the
-  `netdev` group (so `dev`) manage the network through ConnMan, for the launcher's Options app
+  `netdev` group (so `dev`) manage the network through ConnMan, for the launcher's Configuration app
   (`studio/console/r36-connman.conf` in `/etc/dbus-1/system.d`), and run two helpers as root without a password:
   `/usr/lib/r36/bin/r36-known` (the saved Wi-Fi networks, also out of range; never their passwords) and
   `/usr/lib/r36/bin/r36-bootmode` (restart in a USB mode, below);
@@ -70,7 +70,7 @@ again, run `prepare.sh` again first (`stage.sh` changes the unpacked system in p
   after the rumble. The vendor's `.dtb` stays on the card, unused;
 - adds the two USB modes (next section): a device tree whose OTG port may be a USB device (`r36-usblink.dtb`,
   `r36-boot.py dtb ... otg`: also `dr_mode` "host" -> "otg"), their boot files and `r36-usb-link.service`;
-- keeps the system log across boots only when Options > Keep logs is on (`r36-keep-logs.service`, the flag
+- keeps the system log across boots only when Configuration > Keep logs is on (`r36-keep-logs.service`, the flag
   `/storage/r36/keep-logs`; at most 10 MB in `/storage/.cache/journal`): for finding problems, off by default to
   spare the card;
 - routes sound to the headphones when they are plugged in;
@@ -89,10 +89,10 @@ The console boots into R36 Studio's game launcher (`r36-session.service`, runnin
 preinstalled. The launcher's **Terminal** entry opens the text console on the screen, already logged in as
 `dev`; `exit` goes back to the launcher.
 
-## USB modes (Options > Connect to a computer, Write a new card image)
+## USB modes (Configuration > Connect to a computer, Write a new card image)
 
 The console has two USB-C ports: one only charges, the other (OTG, where a keyboard goes) is wired to the chip's
-dual-role USB controller, which the vendor's device tree makes host only. Each mode lasts one boot: Options runs
+dual-role USB controller, which the vendor's device tree makes host only. Each mode lasts one boot: Configuration runs
 `r36-bootmode link|disk`, which copies `extlinux/r36-usblink.conf` or `r36-usbdisk.conf` over
 `extlinux/extlinux.conf` and restarts. Both boot `r36-usblink.dtb`; early in that boot `r36-usb-link.service` copies
 `extlinux/r36.conf` (the normal boot) back, so the next boot is normal, and then:
@@ -104,7 +104,7 @@ dual-role USB controller, which the vendor's device tree makes host only. Each m
 - **USB disk** (`r36.usb=disk` on the kernel command line): the launcher stops, `/storage` becomes read-only and the
   whole card is a USB drive ("R36 Console card"); `r36 flash` writes an image to it (about 17 MB/s read). The
   kernel and the USB function run from memory, so writing over the card does not stop them. The screen is the
-  Options app's USB disk screen (what the computer has written so far); its A restarts the console.
+  Configuration app's USB disk screen (what the computer has written so far); its A restarts the console.
 
 U-Boot cannot do this itself: it boots `extlinux.conf` only (its distro boot finds `boot.scr` with `load`, which this
 build lacks), its `ums` mode (reboot-mode magic 0x5242C30C in PMU GRF 0xff010200) never showed up on USB, and the
@@ -116,7 +116,7 @@ If a card does not start after a change to its boot files: put it in the laptop 
 
 ## After the first boot
 
-- Connect it to Wi-Fi (Options in the launcher, or Terminal and `connmanctl`), find its address (the launcher shows
+- Connect it to Wi-Fi (Configuration in the launcher, or Terminal and `connmanctl`), find its address (the launcher shows
   it, or `ip addr`) and check `ssh dev@<address>` from the laptop.
 - Newer launcher and scripts from the studio: `cd ../studio && R36_HOST=dev@<address> tools/r36 console-install`.
   See `../studio/docs/getting-started.md`.

@@ -1,6 +1,9 @@
-// r36-volumed: turns the console's volume keys (the "adc-keys" input device) into volume changes.
-// Started by r36-session. Sets the ALSA "Master" control with amixer and writes the level to $R36_RUN/volume
-// ("<percent>" or "muted"), which the r36 library shows on screen in every game.
+// r36-volumed: turns the console's volume keys (the "adc-keys" input device) into volume changes, and tells games
+// about the power button. Started by r36-session. Sets the ALSA "Master" control with amixer and writes the level
+// to $R36_RUN/volume ("<percent>" or "muted"), which the r36 library shows on screen in every game. A short press
+// of the power button (the PMIC's "rk8xx_pwrkey" device; the system itself ignores it) rewrites $R36_RUN/power,
+// and the r36 library opens its power menu (Restart, Turn off). Holding the button turns the console off in
+// hardware, as always.
 #include <dirent.h>
 #include <fcntl.h>
 #include <linux/input.h>
@@ -67,7 +70,24 @@ static void SetVolume(int v) {
     Apply();
 }
 
-// Opens every input device that has volume keys.
+static void PowerPressed(void) {
+    static int presses;
+    char path[300], tmp[310];
+    snprintf(path, sizeof path, "%s/power", runDir);
+    snprintf(tmp, sizeof tmp, "%s.tmp", path);
+    FILE *f = fopen(tmp, "w");
+    if (!f) return;
+    fprintf(f, "%d\n", ++presses);
+    fclose(f);
+    rename(tmp, path);
+}
+
+static int HasKey(const unsigned long *keys, int key) {
+    int bits = 8 * sizeof(long);
+    return (keys[key / bits] >> (key % bits)) & 1;
+}
+
+// Opens every input device that has volume keys or the power key.
 static int OpenDevices(int *fds) {
     int n = 0;
     DIR *d = opendir("/dev/input");
@@ -81,9 +101,7 @@ static int OpenDevices(int *fds) {
         if (fd < 0) continue;
         unsigned long keys[KEY_MAX / (8 * sizeof(long)) + 1] = {0};
         ioctl(fd, EVIOCGBIT(EV_KEY, sizeof keys), keys);
-        int bits = 8 * sizeof(long);
-        int hasVolume = (keys[KEY_VOLUMEUP / bits] >> (KEY_VOLUMEUP % bits)) & 1;
-        if (!hasVolume) {
+        if (!HasKey(keys, KEY_VOLUMEUP) && !HasKey(keys, KEY_POWER)) {
             close(fd);
             continue;
         }
@@ -103,7 +121,7 @@ int main(void) {
     int fds[MAX_DEVICES];
     int n = OpenDevices(fds);
     if (n == 0) {
-        fprintf(stderr, "r36-volumed: no input device with volume keys\n");
+        fprintf(stderr, "r36-volumed: no input device with volume or power keys\n");
         return 1;
     }
     volume = ReadVolume();
@@ -117,6 +135,13 @@ int main(void) {
             struct input_event ev;
             while (read(pfd[i].fd, &ev, sizeof ev) == (ssize_t)sizeof ev) {
                 if (ev.type != EV_KEY || ev.value == 0) continue;   // 1 = pressed, 2 = held (repeats)
+                if (ev.code == KEY_POWER) {
+                    if (ev.value == 1) {
+                        PowerPressed();
+                        printf("r36-volumed: power key\n");
+                    }
+                    continue;
+                }
                 if (ev.code == KEY_VOLUMEUP) SetVolume(volume + STEP);
                 else if (ev.code == KEY_VOLUMEDOWN) SetVolume(volume - STEP);
                 else if (ev.code == KEY_MUTE && ev.value == 1) {

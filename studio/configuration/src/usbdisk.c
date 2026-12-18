@@ -1,6 +1,6 @@
-// usbdisk.c - Options' screen in USB disk mode (the boot with r36.usb=disk, chosen in Options > Write a new card
+// usbdisk.c - Configuration's screen in USB disk mode (the boot with r36.usb=disk, chosen in Configuration > Write a new card
 // image). The console's whole card is a USB drive for the computer on the OTG port (r36-usb-link, linux/stage.sh,
-// which also starts Options in that boot); this shows that, how much the computer has written so far (from the
+// which also starts Configuration in that boot); this shows that, how much the computer has written so far (from the
 // card's block statistics), and lets A restart the console when it is done. Restarting is r36-usb-link's job: this
 // writes $R36_RUN/usbdisk.restart and quits.
 #include <stdio.h>

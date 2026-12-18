@@ -58,6 +58,13 @@ static int flushesPerFrameAll, drawCallsPerFrameAll;   // averaged over the last
 static char volumeText[32];          // shown for a moment when the volume keys are used (r36-volumed)
 static double volumeShownUntil;
 static long volumeStamp NATIVE_ONLY = -1;
+static long powerStamp NATIVE_ONLY = -1;
+// The power menu, opened by the power button (r36-volumed rewrites $R36_RUN/power) or F10 on the laptop. While it
+// is open the game is paused.
+static bool powerOpen;
+static int powerSel;
+static char powerMsg[96];
+
 static char shotPath[320];
 
 typedef struct { char op; unsigned buttons; float seconds; int stick; Vector2 pos; } InputCmd;   // op: 'p' press/hold, 'w' wait, 's' stick
@@ -391,6 +398,18 @@ static void PollHooks(void) {
     } else {
         volumeStamp = 0;
     }
+    RunPath(path, sizeof path, "power");
+    if (stat(path, &st) == 0) {
+        long stamp = (long)st.st_mtim.tv_sec * 1000 + st.st_mtim.tv_nsec / 1000000;
+        if (powerStamp >= 0 && stamp != powerStamp) {
+            powerOpen = !powerOpen;   // a second press closes it
+            powerSel = 0;
+            powerMsg[0] = 0;
+        }
+        powerStamp = stamp;
+    } else {
+        powerStamp = 0;
+    }
 
     RunPath(path, sizeof path, "input");
     char *in = ReadAndRemove(path);
@@ -628,6 +647,64 @@ static void DrawCanvas(Rectangle dest) {
     rlEnableColorBlend();
 }
 
+// --- Power menu
+
+enum { POWER_BACK, POWER_RESTART, POWER_OFF, POWER_ITEMS };
+static const char *const POWER_LABELS[POWER_ITEMS] = {"Keep playing", "Restart", "Turn off"};
+
+// Restarts or turns off the console with the system's root helper (the image lets dev run it with sudo).
+static void PowerDo(int item) {
+#if defined(R36_TARGET_CONSOLE)
+    const char *helper = "/usr/lib/r36/bin/r36-bootmode";
+    char line[160] = "";
+    FILE *p = access(helper, X_OK) == 0 ? popen(TextFormat("sudo -n %s %s 2>&1", helper, item == POWER_OFF ? "off" : "restart"), "r") : NULL;
+    if (p) {
+        if (!fgets(line, sizeof line, p)) line[0] = 0;
+        pclose(p);
+    }
+    if (strncmp(line, "ok", 2) == 0) {
+        snprintf(powerMsg, sizeof powerMsg, "%s", item == POWER_OFF ? "Turning off..." : "Restarting...");
+        R36Log("power menu: %s", item == POWER_OFF ? "turning off" : "restarting");
+    } else {
+        snprintf(powerMsg, sizeof powerMsg, "This card's system is too old: hold the button");
+    }
+#else
+    snprintf(powerMsg, sizeof powerMsg, "%s", item == POWER_OFF ? "(laptop: the console would turn off)" : "(laptop: the console would restart)");
+#endif
+}
+
+// Runs the open power menu for this frame. The game sees no buttons and does not update.
+static void PowerUpdate(void) {
+    bool pressed[R36_BUTTON_COUNT];
+    for (int i = 0; i < R36_BUTTON_COUNT; i++) pressed[i] = down[i] && !prevDown[i];
+    if (strcmp(powerMsg, "Turning off...") == 0 || strcmp(powerMsg, "Restarting...") == 0) return;   // going down
+    if (pressed[R36_UP]) powerSel = (powerSel + POWER_ITEMS - 1) % POWER_ITEMS;
+    if (pressed[R36_DOWN]) powerSel = (powerSel + 1) % POWER_ITEMS;
+    if (pressed[R36_B] || (pressed[R36_A] && powerSel == POWER_BACK)) {
+        powerOpen = false;
+        powerMsg[0] = 0;
+    } else if (pressed[R36_A]) {
+        PowerDo(powerSel);
+    }
+}
+
+static void PowerDraw(void) {
+    DrawRectangle(0, 0, R36_SCREEN_WIDTH, R36_SCREEN_HEIGHT, Fade(BLACK, 0.6f));
+    Rectangle box = {262, 194, 500, 380};
+    DrawRectangleRounded(box, 0.08f, 8, (Color){24, 26, 38, 245});
+    DrawRectangleRoundedLinesEx(box, 0.08f, 8, 3, (Color){90, 96, 130, 255});
+    DrawText("Power", (int)box.x + 40, (int)box.y + 32, 24, RAYWHITE);
+    for (int i = 0; i < POWER_ITEMS; i++) {
+        Rectangle r = {box.x + 40, box.y + 90 + i * 72.0f, box.width - 80, 58};
+        bool sel = i == powerSel;
+        DrawRectangleRounded(r, 0.25f, 8, sel ? (Color){48, 52, 72, 255} : (Color){34, 36, 52, 255});
+        if (sel) DrawRectangleRoundedLinesEx(r, 0.25f, 8, 3, GOLD);
+        DrawText(POWER_LABELS[i], (int)r.x + 24, (int)r.y + 21, 16, RAYWHITE);
+    }
+    if (powerMsg[0]) DrawText(powerMsg, (int)box.x + 40, (int)(box.y + box.height - 58), R36FitText(powerMsg, 16, (int)box.width - 80), GOLD);
+    else R36DrawHint("{A} choose  {B} back", box.x + 40, box.y + box.height - 58, 16, (Color){170, 175, 200, 255});
+}
+
 // Draws the HUD layer (game HUD, exit hint, fps) in 1024x768 coordinates mapped onto `screen`.
 static void DrawHud(Rectangle screen) {
     bool scaled = screen.x != 0 || screen.y != 0 || screen.width != R36_SCREEN_WIDTH;
@@ -653,6 +730,7 @@ static void DrawHud(Rectangle screen) {
         DrawRectangle(492, 700, 198, 16, Fade(RAYWHITE, 0.25f));
         DrawRectangle(492, 700, (int)(198 * level / 100.0f), 16, GOLD);
     }
+    if (powerOpen) PowerDraw();
     if (showFps) DrawFPS(8, 8);
     if (scaled) {
         rlDrawRenderBatchActive();
@@ -683,7 +761,15 @@ static void Frame(void) {
     if (dt > 0.1f) dt = 0.1f;
 
     UpdateInput();
-    keyboardHasInput = R36InternalKeyboardUpdate(down, prevDown, sticks[0], sticks[1], dt);
+#if !defined(R36_TARGET_WEB)
+    if (IsKeyPressed(KEY_F10)) {   // the laptop's power button
+        powerOpen = !powerOpen;
+        powerSel = 0;
+        powerMsg[0] = 0;
+    }
+#endif
+    if (powerOpen) PowerUpdate();
+    keyboardHasInput = powerOpen || R36InternalKeyboardUpdate(down, prevDown, sticks[0], sticks[1], dt);
 #if !defined(R36_TARGET_WEB)
     if (frames % 10 == 0) PollHooks();
     if (IsKeyPressed(KEY_F12)) {
@@ -695,9 +781,11 @@ static void Frame(void) {
     if (skin && IsWindowResized()) R36SkinLayout(GetScreenWidth(), GetScreenHeight());
 
     double tUpdate = GetTime();
-    R36World2DBeginFrame();   // a scene started last frame (or in init) is created before update runs
-    if (G.update) G.update(dt);
-    R36World2DUpdate(dt);
+    if (!powerOpen) {   // the power menu pauses the game
+        R36World2DBeginFrame();   // a scene started last frame (or in init) is created before update runs
+        if (G.update) G.update(dt);
+        R36World2DUpdate(dt);
+    }
     R36InternalLightsUpdate();
     double tDraw = GetTime();
 

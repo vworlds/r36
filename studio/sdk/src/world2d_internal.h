@@ -33,7 +33,21 @@ typedef struct Tileset {
     unsigned char *opaque;      // per tile: every pixel opaque (drawn in the solid pass)
     unsigned char *collides;    // per tile: custom property collides = true
     const void **shapes;           // per tile: its collision shapes (Tiled's objectgroup objects), or NULL
+    const void **props;         // per tile: its custom properties (a cJSON array), or NULL
+    const char **classes;       // per tile: its class (Tiled's "Class"; older tilesets: "type"), or NULL
+    struct TileAnim *anims;     // per tile: its animation (count 0: none)
+    bool animated;              // some tile has an animation
+    char image[512];            // the image's path, for sprites made from tile objects
+    char sheetKey[64];          // the sheet made from it for those sprites ("" until one is needed)
 } Tileset;
+
+typedef struct TileAnim {       // a tile's animation, from Tiled's tile animation editor
+    int count, totalMs;
+    int *frames, *ms;           // tile ids in the tileset, and how long each is shown (ms)
+} TileAnim;
+
+// The tile shown now by an animated tile (`local` itself when it has no animation).
+int TileAnimFrame(const Tileset *ts, int local, double seconds);
 
 typedef struct TileLayerData {
     char name[64];
@@ -57,6 +71,7 @@ typedef struct TilemapImpl {
     int layerCount;
     ObjectLayerData *objectLayers;
     int objectLayerCount;
+    bool animated;              // a tileset has animated tiles
 } TilemapImpl;
 
 // Painted scenery (layers and tile layers) is cached in 256x256 pieces of 4x4 cells (scenery2d.c).
@@ -301,6 +316,7 @@ LayerCache *W2CacheOf(R36Object *o);
 void W2SlotOrigin(int slot, float *x, float *y);
 bool W2PieceRange(const R36Object *o, const LayerCache *c, int margin, int *x0, int *x1, int *y0, int *y1);
 void W2PrepareLayers(void);
+void W2TileQuad(const Tileset *ts, int local, unsigned gid, float x, float bottom, float zm, float z, Color col);
 void W2QuadUV(unsigned tex, const Vector2 *p, const Vector2 *uv, float z, Color c);
 void W2Quad(unsigned tex, const Vector2 *p, float u0, float v0, float u1, float v1, float z, Color c);
 void W2RectQuad(unsigned tex, float x, float y, float w, float h, float u0, float v0, float u1, float v1, float z, Color c);

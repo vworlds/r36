@@ -93,11 +93,11 @@ Console setup
   r36 usb-setup               once per laptop (asks for your password): stop ModemManager from probing the
                               console's USB link port
   r36 flash [image]           write a card image (default: ../linux/out/r36-native-dev.img.gz) to the console in
-                              USB disk mode (Options > Write a new card image); asks for your password
+                              USB disk mode (Configuration > Write a new card image); asks for your password
 
 [game] is a game folder (default: the current folder). The console is $HOST (set R36_HOST to change it).
 
-USB link, when there is no Wi-Fi: on the console, Options > Connect to a computer restarts it with its OTG port
+USB link, when there is no Wi-Fi: on the console, Configuration > Connect to a computer restarts it with its OTG port
 (the USB-C port a keyboard goes in, not the charging one) as a USB serial port. Connect the laptop to that port,
 then put --usb before any command: r36 --usb push, r36 --usb ssh, ... It lasts until the console restarts.
 EOF
@@ -329,11 +329,11 @@ cmd_bench() {
 }
 
 # Builds what the console runs besides the games (launcher, volume-key service) into console/build/r36:
-# bin/ (session scripts, r36-net), launcher/, system/ (the launcher's Terminal and Options entries). Also used by
+# bin/ (session scripts, r36-net), launcher/, system/ (the launcher's Terminal and Configuration entries). Also used by
 # linux/stage.sh.
 build_console_files() {
     build r36 "$STUDIO/launcher"
-    build r36 "$STUDIO/options"
+    build r36 "$STUDIO/configuration"
     ensure_image "$IMAGE" Dockerfile
     mkdir -p "$STUDIO/console/build"
     docker run --rm -u "$(id -u):$(id -g)" -v "$STUDIO/console:/src" -w /src "$IMAGE" \
@@ -346,7 +346,7 @@ build_console_files() {
     chmod 755 "$out"/bin/*
     cp -r "$STUDIO/launcher/build/r36/dist/." "$out/launcher/"
     cp -r "$STUDIO/console/system" "$out/system"
-    mkdir -p "$out/system/options" && cp -r "$STUDIO/options/build/r36/dist/." "$out/system/options/"
+    mkdir -p "$out/system/configuration" && cp -r "$STUDIO/configuration/build/r36/dist/." "$out/system/configuration/"
 }
 
 cmd_console_install() {
@@ -677,7 +677,7 @@ cmd_flash() {   # the console in USB disk mode shows its whole card as a USB dri
     local img=${1:-$STUDIO/../linux/out/r36-native-dev.img.gz} dev p
     [[ -f $img ]] || die "no image at $img (build one with ../linux/stage.sh)"
     dev=$(readlink -f /dev/disk/by-id/usb-R36_Console_card_*-0:0 2>/dev/null | head -n 1)
-    [[ -b $dev ]] || die "no console in USB disk mode: on the console, Options > Write a new card image, with the laptop connected to its OTG port"
+    [[ -b $dev ]] || die "no console in USB disk mode: on the console, Configuration > Write a new card image, with the laptop connected to its OTG port"
     for p in "$dev"?*; do [[ -b $p ]] && udisksctl unmount -b "$p" >/dev/null 2>&1 || true; done
     say "writing $(basename "$img") to the console's card ($dev, $(lsblk -dno SIZE "$dev" | tr -d ' ')); asks for your password"
     if [[ $img == *.gz ]]; then

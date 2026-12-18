@@ -261,6 +261,9 @@ typedef struct R36MapObject {   // from an object layer: where the player starts
                                 // always (x + width/2, y + height/2), turned or not. Polygons: around (x, y)
     int id;
     const void *props;          // its custom properties: read them with R36PropString/Int/...
+                                // (a tile object also has its tile's, from the tileset; its own win)
+    int tile;                   // a tile object (Insert Tile in Tiled): its tile number (0: not one). It takes
+    bool flipX, flipY;          // the tile's class when it has none. R36AddMapSprite makes it a sprite.
 } R36MapObject;
 
 // A map lasts until the next scene starts (R36StartScene / R36RestartScene): load it in the scene's `create`, not in
@@ -285,6 +288,9 @@ typedef struct R36TileShape {
 int R36TileShapes(const R36TileLayer *layer, int col, int row, R36TileShape *out, int max);   // how many (0: the square)
 int R36MapObjects(const R36Tilemap *map, const char *layerName, R36MapObject *out, int max);
 bool R36FindMapObject(const R36Tilemap *map, const char *name, R36MapObject *out);
+// A sprite showing a tile object: centred on it, turned, flipped and sized as in Tiled, and playing the tile's
+// animation if it has one. Tiles animated in Tiled's tileset also animate in tile layers, by themselves.
+R36Sprite *R36AddMapSprite(R36Tilemap *map, const R36MapObject *tileObject);
 // Custom properties of a map object, or of the map itself (R36MapProps(map)); `fallback` when missing.
 const void *R36MapProps(const R36Tilemap *map);
 const char *R36PropString(const void *props, const char *name, const char *fallback);

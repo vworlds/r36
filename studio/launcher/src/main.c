@@ -75,7 +75,7 @@ static void Init(void) {
     const char *systemDir = getenv("R36_SYSTEM");
     if (systemDir && *systemDir && DirectoryExists(systemDir))
         gameCount += LoadGames(systemDir, games + gameCount, MAX_GAMES - gameCount);
-    MoveLastToEnd(games, gameCount);   // Options is always the last entry
+    MoveLastToEnd(games, gameCount);   // Configuration is always the last entry
     // The stick lights: a slow, dim rainbow (a crash below flashes red over it)
     R36SetStickLightBrightness(0.35f);
     R36StickLightEffect(R36_LIGHTS_RAINBOW, WHITE, 0.15f);

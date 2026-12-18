@@ -110,6 +110,7 @@ static bool LoadTileset(Tileset *ts, const cJSON *j, const char *folder) {
     }
     char path[512];
     snprintf(path, sizeof path, "%s%s", folder, image);
+    snprintf(ts->image, sizeof ts->image, "%s", path);
     Image img = LoadImage(path);
     if (!img.data) {
         R36Log("2d: cannot load tileset image %s", path);
@@ -122,6 +123,9 @@ static bool LoadTileset(Tileset *ts, const cJSON *j, const char *folder) {
     ts->opaque = calloc((size_t)ts->count, 1);
     ts->collides = calloc((size_t)ts->count, 1);
     ts->shapes = calloc((size_t)ts->count, sizeof(void *));
+    ts->props = calloc((size_t)ts->count, sizeof(void *));
+    ts->classes = calloc((size_t)ts->count, sizeof(char *));
+    ts->anims = calloc((size_t)ts->count, sizeof(TileAnim));
     const unsigned char *px = img.data;
     for (int t = 0; t < ts->count; t++) {   // a tile is opaque when every pixel is
         int sx = ts->margin + (t % ts->columns) * (ts->tileW + ts->spacing);
@@ -135,7 +139,26 @@ static bool LoadTileset(Tileset *ts, const cJSON *j, const char *folder) {
     cJSON_ArrayForEach(tile, tiles) {
         int id = (int)Num(tile, "id", -1);
         if (id < 0 || id >= ts->count) continue;
-        ts->collides[id] = R36PropBool(cJSON_GetObjectItemCaseSensitive(tile, "properties"), "collides", false);
+        const cJSON *props = cJSON_GetObjectItemCaseSensitive(tile, "properties");
+        ts->collides[id] = R36PropBool(props, "collides", false);
+        if (cJSON_GetArraySize(props) > 0) ts->props[id] = props;
+        const char *cls = Str(tile, "class", Str(tile, "type", ""));
+        if (cls[0]) ts->classes[id] = cls;
+        const cJSON *anim = cJSON_GetObjectItemCaseSensitive(tile, "animation"), *f;
+        int frames = cJSON_GetArraySize(anim);
+        if (frames > 0) {   // the tile ids and durations of Tiled's animation editor
+            TileAnim *a = &ts->anims[id];
+            a->frames = calloc((size_t)frames, sizeof(int));
+            a->ms = calloc((size_t)frames, sizeof(int));
+            cJSON_ArrayForEach(f, anim) {
+                int fid = (int)Num(f, "tileid", 0), ms = (int)Num(f, "duration", 100);
+                if (fid < 0 || fid >= ts->count) continue;
+                a->frames[a->count] = fid;
+                a->ms[a->count++] = ms > 0 ? ms : 1;
+                a->totalMs += ms > 0 ? ms : 1;
+            }
+            ts->animated = ts->animated || a->count > 1;
+        }
         // Shapes drawn in Tiled's tile collision editor (the map's JSON stays loaded: they point into it).
         const cJSON *group = cJSON_GetObjectItemCaseSensitive(tile, "objectgroup");
         const cJSON *objects = cJSON_GetObjectItemCaseSensitive(group, "objects");
@@ -185,6 +208,32 @@ static int *ReadTileData(const cJSON *layer, int count) {
     return gids;
 }
 
+int TileAnimFrame(const Tileset *ts, int local, double seconds) {
+    const TileAnim *a = ts->anims && local >= 0 && local < ts->count ? &ts->anims[local] : NULL;
+    if (!a || a->count < 2) return local;
+    int t = (int)fmod(seconds * 1000.0, (double)a->totalMs);
+    for (int i = 0; i < a->count; i++) {
+        if (t < a->ms[i]) return a->frames[i];
+        t -= a->ms[i];
+    }
+    return a->frames[a->count - 1];
+}
+
+// A tile object's properties: the tile's (from the tileset), then the object's own, which win. Put into the
+// object's JSON (so they are freed with the map).
+static const cJSON *MergedProps(cJSON *o, const cJSON *tileProps) {
+    cJSON *own = cJSON_GetObjectItemCaseSensitive(o, "properties");
+    if (!tileProps) return own;
+    cJSON *merged = cJSON_CreateArray(), *p;
+    cJSON_ArrayForEach(p, (cJSON *)tileProps) {
+        if (!Prop(own, Str(p, "name", ""))) cJSON_AddItemToArray(merged, cJSON_Duplicate(p, true));
+    }
+    cJSON_ArrayForEach(p, own) cJSON_AddItemToArray(merged, cJSON_Duplicate(p, true));
+    if (own) cJSON_ReplaceItemInObjectCaseSensitive(o, "properties", merged);
+    else cJSON_AddItemToObject(o, "properties", merged);
+    return merged;
+}
+
 static void ReadLayers(TilemapImpl *m, const cJSON *layers, float ox, float oy) {
     const cJSON *l;
     cJSON_ArrayForEach(l, layers) {
@@ -223,7 +272,22 @@ static void ReadLayers(TilemapImpl *m, const cJSON *layers, float ox, float oy) 
                 mo->width = (float)Num(o, "width", 0);
                 mo->height = (float)Num(o, "height", 0);
                 mo->id = (int)Num(o, "id", 0);
-                mo->props = cJSON_GetObjectItemCaseSensitive(o, "properties");
+                // A tile object (Insert Tile in Tiled): its tile, flips, and the tile's class and properties
+                unsigned gid = (unsigned)Num(o, "gid", 0);
+                const cJSON *tileProps = NULL;
+                if (gid) {
+                    mo->tile = (int)(gid & GID_MASK);
+                    mo->flipX = (gid & GID_FLIP_H) != 0;
+                    mo->flipY = (gid & GID_FLIP_V) != 0;
+                    int local;
+                    const Tileset *ts = TilesetFor(m, mo->tile, &local);
+                    if (ts && local < ts->count) {
+                        tileProps = ts->props[local];
+                        if (!mo->className[0] && ts->classes[local])
+                            snprintf(mo->className, sizeof mo->className, "%s", ts->classes[local]);
+                    }
+                }
+                mo->props = MergedProps((cJSON *)o, tileProps);
                 if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "point"))) mo->shape = R36_SHAPE_POINT;
                 else if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "ellipse"))) mo->shape = R36_SHAPE_ELLIPSE;
                 else if (cJSON_GetObjectItemCaseSensitive(o, "polygon") || cJSON_GetObjectItemCaseSensitive(o, "polyline"))
@@ -293,6 +357,7 @@ R36Tilemap *R36LoadTilemap(const char *path) {
         }
         if (ok) m->tilesetCount++;
     }
+    for (int i = 0; i < m->tilesetCount; i++) m->animated = m->animated || m->tilesets[i].animated;
     ReadLayers(m, cJSON_GetObjectItemCaseSensitive(j, "layers"), 0, 0);
     R36Log("2d: map %s: %dx%d tiles, %d tile layers, %d object layers", path, m->pub.width, m->pub.height, m->layerCount,
            m->objectLayerCount);
@@ -466,6 +531,63 @@ bool R36FindMapObject(const R36Tilemap *mp, const char *name, R36MapObject *out)
     return false;
 }
 
+// The tileset as a sprite sheet (made once): its tiles copied into a grid without margin or spacing.
+static const char *TilesetSheet(Tileset *ts) {
+    if (ts->sheetKey[0]) return ts->sheetKey;
+    Image img = LoadImage(ts->image);
+    if (!img.data) {
+        R36Log("2d: cannot load tileset image %s", ts->image);
+        return NULL;
+    }
+    ImageFormat(&img, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+    int rows = (ts->count + ts->columns - 1) / ts->columns;
+    Image grid = GenImageColor(ts->columns * ts->tileW, rows * ts->tileH, BLANK);
+    for (int t = 0; t < ts->count; t++) {
+        int sx = ts->margin + (t % ts->columns) * (ts->tileW + ts->spacing), sy = ts->margin + (t / ts->columns) * (ts->tileH + ts->spacing);
+        int dx = (t % ts->columns) * ts->tileW, dy = (t / ts->columns) * ts->tileH;
+        for (int y = 0; y < ts->tileH && sy + y < img.height; y++) {
+            int w = sx + ts->tileW <= img.width ? ts->tileW : img.width - sx;
+            if (w > 0) memcpy((unsigned char *)grid.data + ((dy + y) * grid.width + dx) * 4, (unsigned char *)img.data + ((sy + y) * img.width + sx) * 4, (size_t)w * 4);
+        }
+    }
+    UnloadImage(img);
+    static int made;
+    snprintf(ts->sheetKey, sizeof ts->sheetKey, "tileset#%d", ++made);
+    R36AddSheet(ts->sheetKey, grid, ts->tileW, ts->tileH);
+    UnloadImage(grid);
+    return ts->sheetKey;
+}
+
+R36Sprite *R36AddMapSprite(R36Tilemap *mp, const R36MapObject *obj) {
+    TilemapImpl *m = (TilemapImpl *)mp;
+    if (!m || !obj || !obj->tile) {
+        R36Log("2d: R36AddMapSprite: '%s' is not a tile object (insert it with Insert Tile in Tiled)", obj ? obj->name : "?");
+        return NULL;
+    }
+    int local;
+    Tileset *ts = (Tileset *)TilesetFor(m, obj->tile, &local);
+    const char *sheet = ts ? TilesetSheet(ts) : NULL;
+    if (!sheet) return NULL;
+    R36Sprite *s = R36AddSprite(obj->x + obj->width / 2, obj->y + obj->height / 2, sheet);
+    if (!s) return NULL;
+    s->frame = local;
+    s->angle = obj->rotation;
+    s->flipX = obj->flipX;
+    s->flipY = obj->flipY;
+    if (ts->tileW > 0 && ts->tileH > 0 && obj->width > 0 && obj->height > 0) {   // resized in Tiled
+        s->scaleX = obj->width / ts->tileW;
+        s->scaleY = obj->height / ts->tileH;
+    }
+    const TileAnim *a = &ts->anims[local];
+    if (a->count > 1) {   // r36 animations have one speed: the tile's average frame time
+        char key[96];
+        snprintf(key, sizeof key, "%s/%d", sheet, local);
+        R36AddAnimFrames(key, sheet, a->frames, a->count, a->count * 1000.0f / (float)a->totalMs, R36_LOOP);
+        R36Play(s, key);
+    }
+    return s;
+}
+
 const void *R36MapProps(const R36Tilemap *mp) {
     if (Stale(mp, "R36MapProps")) return NULL;
     for (int i = 0; i < mapCount; i++)
@@ -479,6 +601,13 @@ void TilemapFree(TilemapImpl *m) {
         free(m->tilesets[i].opaque);
         free(m->tilesets[i].collides);
         free(m->tilesets[i].shapes);
+        free(m->tilesets[i].props);
+        free(m->tilesets[i].classes);
+        for (int k = 0; m->tilesets[i].anims && k < m->tilesets[i].count; k++) {
+            free(m->tilesets[i].anims[k].frames);
+            free(m->tilesets[i].anims[k].ms);
+        }
+        free(m->tilesets[i].anims);
     }
     for (int i = 0; i < m->layerCount; i++) free(m->layers[i].gids);
     for (int i = 0; i < m->objectLayerCount; i++) free(m->objectLayers[i].objects);

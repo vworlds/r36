@@ -102,3 +102,57 @@ TEST(Tiled, Box2DBodiesStartTurnedOnce) {
     EXPECT_TRUE(SomethingAt(world, 90, 135));
     EXPECT_FALSE(SomethingAt(world, 106, 126)) << "where the unturned plank would reach";
 }
+
+// Tile objects (Insert Tile) take their tile's class and properties from the tileset; tiles animate.
+namespace {
+
+const char *kTileMap = R"({
+  "type": "map", "orientation": "orthogonal", "width": 4, "height": 4, "tilewidth": 16, "tileheight": 16,
+  "infinite": false,
+  "tilesets": [{"firstgid": 1, "name": "t", "tilewidth": 16, "tileheight": 16, "tilecount": 4, "columns": 4,
+    "image": "r36-tiled-test.png", "imagewidth": 64, "imageheight": 16, "margin": 0, "spacing": 0,
+    "tiles": [
+      {"id": 1, "type": "Coin", "properties": [{"name": "points", "type": "int", "value": 10},
+                                              {"name": "sound", "type": "string", "value": "coin"}],
+       "animation": [{"tileid": 1, "duration": 100}, {"tileid": 2, "duration": 300}]}
+    ]}],
+  "layers": [{"type": "objectgroup", "name": "things", "x": 0, "y": 0, "objects": [
+    {"id": 1, "name": "plain", "gid": 2, "x": 0, "y": 16, "width": 16, "height": 16},
+    {"id": 2, "name": "special", "class": "BigCoin", "gid": 2147483650, "x": 0, "y": 16, "width": 16, "height": 16,
+     "properties": [{"name": "points", "type": "int", "value": 50}]}
+  ]}]
+})";
+
+R36Tilemap *LoadTileMap() {
+    Image img = GenImageColor(64, 16, RED);
+    ExportImage(img, "/tmp/r36-tiled-test.png");
+    UnloadImage(img);
+    FILE *f = fopen("/tmp/r36-tiled-tiles.tmj", "w");
+    fputs(kTileMap, f);
+    fclose(f);
+    return R36LoadTilemap("/tmp/r36-tiled-tiles.tmj");
+}
+
+}  // namespace
+
+TEST(Tiled, ATileObjectTakesItsTilesClassAndProperties) {
+    R36Tilemap *map = LoadTileMap();
+    ASSERT_NE(map, nullptr);
+    R36MapObject plain = Find(map, "plain");
+    EXPECT_EQ(plain.tile, 2);
+    EXPECT_STREQ(plain.className, "Coin");
+    EXPECT_EQ(R36PropInt(plain.props, "points", 0), 10);
+    EXPECT_STREQ(R36PropString(plain.props, "sound", ""), "coin");
+    EXPECT_FALSE(plain.flipX);
+}
+
+TEST(Tiled, ATileObjectsOwnClassAndPropertiesWin) {
+    R36Tilemap *map = LoadTileMap();
+    ASSERT_NE(map, nullptr);
+    R36MapObject special = Find(map, "special");
+    EXPECT_EQ(special.tile, 2);
+    EXPECT_TRUE(special.flipX);   // gid with the horizontal flip bit
+    EXPECT_STREQ(special.className, "BigCoin");
+    EXPECT_EQ(R36PropInt(special.props, "points", 0), 50);
+    EXPECT_STREQ(R36PropString(special.props, "sound", ""), "coin");   // the rest still from the tile
+}

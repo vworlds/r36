@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""r36-net: the console's network settings for the Options app, through ConnMan (D-Bus). Runs as dev: the image
+"""r36-net: the console's network settings for the Configuration app, through ConnMan (D-Bus). Runs as dev: the image
 lets the netdev group talk to ConnMan (linux/stage.sh installs console/r36-connman.conf).
 
 Output is tab-separated lines, easy to read from C:

@@ -136,6 +136,35 @@ static void DrawCached(const R36Object *o, const LayerCache *c, float z, bool so
         }
 }
 
+// The animated tiles of a tile layer (Tiled's tile animations), drawn every frame over its cached pieces.
+static void DrawAnimatedTiles(const TileLayerImpl *tl, float z) {
+    const R36Tilemap *m = tl->pub.map;
+    const TilemapImpl *map = (const TilemapImpl *)m;
+    if (!map->animated) return;
+    const R36Object *o = (const R36Object *)&tl->pub;
+    Vector2 off = W2ViewOffset(o->scrollFactorX, o->scrollFactorY);
+    float zm = W.cam.zoom > 0 ? W.cam.zoom : 1, tw = (float)m->tileWidth, th = (float)m->tileHeight;
+    // the cells in view (a few more around, for tall, wide or turned tiles)
+    int c0 = (int)floorf((-off.x / zm - o->x) / tw) - 4, c1 = (int)floorf(((ViewW() - off.x) / zm - o->x) / tw) + 1;
+    int r0 = (int)floorf((-off.y / zm - o->y) / th) - 1, r1 = (int)floorf(((ViewH() - off.y) / zm - o->y) / th) + 4;
+    if (c0 < 0) c0 = 0;
+    if (r0 < 0) r0 = 0;
+    if (c1 >= m->width) c1 = m->width - 1;
+    if (r1 >= m->height) r1 = m->height - 1;
+    double now = GetTime();
+    Color col = Premul(o->tint, o->alpha);
+    for (int r = r0; r <= r1; r++)
+        for (int c = c0; c <= c1; c++) {
+            unsigned gid = (unsigned)tl->gids[r * m->width + c];
+            if ((gid & GID_MASK) == 0) continue;
+            int local;
+            const Tileset *ts = TilesetFor(map, (int)(gid & GID_MASK), &local);
+            if (!ts || !ts->animated || ts->anims[local].count < 2) continue;
+            W2TileQuad(ts, TileAnimFrame(ts, local, now), gid, (o->x + c * tw) * zm + off.x, (o->y + (r + 1) * th) * zm + off.y,
+                       zm, z, col);
+        }
+}
+
 static void DrawEmitter(const EmitterImpl *e, float z) {
     const R36EmitterConfig *c = &e->cfg;
     const Sheet *sh = e->sheet >= 0 ? &W.sheets[e->sheet] : NULL;
@@ -227,6 +256,7 @@ void R36World2DDraw(void) {
             case K_TILELAYER:
                 DrawCached(o, W2CacheOf(o), z, false, i == 0);
                 if (!opaqueSolid) DrawCached(o, W2CacheOf(o), z, true, i == 0);
+                if (o->kind_ == K_TILELAYER) DrawAnimatedTiles((const TileLayerImpl *)o, z);
                 break;
             case K_EMITTER: DrawEmitter((EmitterImpl *)o, z); break;
             case K_DRAWING: {

@@ -26,7 +26,7 @@ static int networkCount;
 static char error[160];
 
 void NetInit(const char *appDir) {
-    // the app runs from <r36>/system/options; r36-net is in <r36>/bin
+    // the app runs from <r36>/system/configuration; r36-net is in <r36>/bin
     snprintf(helper, sizeof helper, "%s/../../bin/r36-net", appDir);
     if (access(helper, X_OK) != 0) helper[0] = 0;
     R36Log("options: %s", helper[0] ? helper : "no r36-net here: sample networks");

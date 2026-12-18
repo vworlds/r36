@@ -79,6 +79,28 @@ void W2SlotOrigin(int slot, float *x, float *y) {   // top-left of the picture i
     *y = (float)((i / PAGE_SLOTS) * SLOT + 1);
 }
 
+// Draws one tile of a tileset (its local index, flipped and turned as the gid says) with its bottom-left corner at
+// (x, bottom), scaled by zm.
+void W2TileQuad(const Tileset *ts, int local, unsigned gid, float x, float bottom, float zm, float z, Color col) {
+    int sx = ts->margin + (local % ts->columns) * (ts->tileW + ts->spacing);
+    int sy = ts->margin + (local / ts->columns) * (ts->tileH + ts->spacing);
+    float ttw = (float)ts->texture.width, tth = (float)ts->texture.height;
+    float u0 = sx / ttw, v0 = sy / tth, u1 = (sx + ts->tileW) / ttw, v1 = (sy + ts->tileH) / tth;
+    // corners: top-left, bottom-left, bottom-right, top-right. Tiled's order: diagonal (swap the top-right and
+    // bottom-left corners), then horizontal, then vertical.
+    Vector2 uv[4] = {{u0, v0}, {u0, v1}, {u1, v1}, {u1, v0}}, k;
+    if (gid & GID_FLIP_D) { k = uv[1]; uv[1] = uv[3]; uv[3] = k; }
+    if (gid & GID_FLIP_H) { k = uv[0]; uv[0] = uv[3]; uv[3] = k; k = uv[1]; uv[1] = uv[2]; uv[2] = k; }
+    if (gid & GID_FLIP_V) { k = uv[0]; uv[0] = uv[1]; uv[1] = k; k = uv[3]; uv[3] = uv[2]; uv[2] = k; }
+    float qw = (float)ts->tileW, qh = (float)ts->tileH;
+    if (gid & GID_FLIP_D) { qw = (float)ts->tileH; qh = (float)ts->tileW; }   // a turned wide tile is tall
+    qw *= zm;
+    qh *= zm;
+    float qx = x, qy = bottom - qh;
+    const Vector2 p[4] = {{qx, qy}, {qx, qy + qh}, {qx + qw, qy + qh}, {qx + qw, qy}};
+    W2QuadUV(ts->texture.id, p, uv, z, col);
+}
+
 // Paints the tiles of a tile layer that touch the piece at (tx, ty), in the piece's coordinates.
 static void PaintTiles(const TileLayerImpl *tl, int tx, int ty) {
     const R36Tilemap *m = tl->pub.map;
@@ -106,21 +128,8 @@ static void PaintTiles(const TileLayerImpl *tl, int tx, int ty) {
             int local;
             const Tileset *ts = TilesetFor(map, (int)(gid & GID_MASK), &local);
             if (!ts) continue;
-            int sx = ts->margin + (local % ts->columns) * (ts->tileW + ts->spacing);
-            int sy = ts->margin + (local / ts->columns) * (ts->tileH + ts->spacing);
-            float ttw = (float)ts->texture.width, tth = (float)ts->texture.height;
-            float u0 = sx / ttw, v0 = sy / tth, u1 = (sx + ts->tileW) / ttw, v1 = (sy + ts->tileH) / tth;
-            // corners: top-left, bottom-left, bottom-right, top-right. Tiled's order: diagonal (swap the top-right and
-            // bottom-left corners), then horizontal, then vertical.
-            Vector2 uv[4] = {{u0, v0}, {u0, v1}, {u1, v1}, {u1, v0}}, k;
-            if (gid & GID_FLIP_D) { k = uv[1]; uv[1] = uv[3]; uv[3] = k; }
-            if (gid & GID_FLIP_H) { k = uv[0]; uv[0] = uv[3]; uv[3] = k; k = uv[1]; uv[1] = uv[2]; uv[2] = k; }
-            if (gid & GID_FLIP_V) { k = uv[0]; uv[0] = uv[1]; uv[1] = k; k = uv[3]; uv[3] = uv[2]; uv[2] = k; }
-            float qw = (float)ts->tileW, qh = (float)ts->tileH;
-            if (gid & GID_FLIP_D) { qw = (float)ts->tileH; qh = (float)ts->tileW; }   // a turned wide tile is tall
-            float qx = col * tw - x0, qy = (r + 1) * th - qh - y0;
-            const Vector2 p[4] = {{qx, qy}, {qx, qy + qh}, {qx + qw, qy + qh}, {qx + qw, qy}};
-            W2QuadUV(ts->texture.id, p, uv, 0, WHITE);
+            if (ts->animated && ts->anims[local].count > 1) continue;   // drawn every frame (W2DrawAnimatedTiles)
+            W2TileQuad(ts, local, gid, col * tw - x0, (r + 1) * th - y0, 1, 0, WHITE);
         }
 }
 
