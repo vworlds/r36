@@ -96,6 +96,9 @@ static void RestartIn(const char *mode) {
         restarting = true;
         Say(GOOD, strcmp(mode, "off") == 0 ? "Turning off..." : "Restarting...");
         messageFor = 1e9f;
+    } else if (strncmp(line, "usage:", 6) == 0) {   // the card's helper predates this (restart, off)
+        Say(BAD, strcmp(mode, "off") == 0 ? "This card's system is too old: hold the power button"
+                                          : "This card's system is too old: turn it off and on");
     } else {
         const char *why = strchr(line, '\t');
         Say(BAD, why ? why + 1 : line[0] ? line : "could not restart");
