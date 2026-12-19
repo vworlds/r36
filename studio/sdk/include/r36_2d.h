@@ -250,7 +250,7 @@ typedef struct R36TileLayer {
     R36Tilemap *map;
 } R36TileLayer;
 
-typedef enum R36MapShape { R36_SHAPE_RECT, R36_SHAPE_POINT, R36_SHAPE_ELLIPSE, R36_SHAPE_POLYGON } R36MapShape;
+typedef enum R36MapShape { R36_SHAPE_RECT, R36_SHAPE_POINT, R36_SHAPE_ELLIPSE, R36_SHAPE_POLYGON, R36_SHAPE_POLYLINE } R36MapShape;
 
 typedef struct R36MapObject {   // from an object layer: where the player starts, enemies, coins, doors...
     char name[64];
@@ -264,6 +264,8 @@ typedef struct R36MapObject {   // from an object layer: where the player starts
                                 // (a tile object also has its tile's, from the tileset; its own win)
     int tile;                   // a tile object (Insert Tile in Tiled): its tile number (0: not one). It takes
     bool flipX, flipY;          // the tile's class when it has none. R36AddMapSprite makes it a sprite.
+    int pointCount;             // polygons (closed) and polylines (open, paths): their points in world pixels,
+    const Vector2 *points;      // turned already (Tiled's rotation around x, y). They die with the map, like props.
 } R36MapObject;
 
 // A map lasts until the next scene starts (R36StartScene / R36RestartScene): load it in the scene's `create`, not in
@@ -288,6 +290,9 @@ typedef struct R36TileShape {
 int R36TileShapes(const R36TileLayer *layer, int col, int row, R36TileShape *out, int max);   // how many (0: the square)
 int R36MapObjects(const R36Tilemap *map, const char *layerName, R36MapObject *out, int max);
 bool R36FindMapObject(const R36Tilemap *map, const char *name, R36MapObject *out);
+// Is the world point (x, y) inside the object? Rectangles and ellipses (turned or not) and polygons; points and
+// polylines have no inside (false). For areas: a bee stays inside its polygon, a door opens in its rectangle.
+bool R36MapObjectContains(const R36MapObject *obj, float x, float y);
 // A sprite showing a tile object: centred on it, turned, flipped and sized as in Tiled, and playing the tile's
 // animation if it has one. Tiles animated in Tiled's tileset also animate in tile layers, by themselves.
 R36Sprite *R36AddMapSprite(R36Tilemap *map, const R36MapObject *tileObject);

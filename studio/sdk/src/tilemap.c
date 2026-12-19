@@ -290,11 +290,24 @@ static void ReadLayers(TilemapImpl *m, const cJSON *layers, float ox, float oy) 
                 mo->props = MergedProps((cJSON *)o, tileProps);
                 if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "point"))) mo->shape = R36_SHAPE_POINT;
                 else if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "ellipse"))) mo->shape = R36_SHAPE_ELLIPSE;
-                else if (cJSON_GetObjectItemCaseSensitive(o, "polygon") || cJSON_GetObjectItemCaseSensitive(o, "polyline"))
-                    mo->shape = R36_SHAPE_POLYGON;
                 // Tiled turns an object around its origin: the top-left, or the bottom-left for tile objects
                 // (gid). Keep the box around the turned object's centre, so x + width/2 is the centre either way.
                 mo->rotation = (float)Num(o, "rotation", 0);
+                const cJSON *poly = cJSON_GetObjectItemCaseSensitive(o, "polygon");
+                const cJSON *line = cJSON_GetObjectItemCaseSensitive(o, "polyline");
+                if (poly || line) {   // points relative to (x, y), turned around it: stored in world pixels
+                    mo->shape = poly ? R36_SHAPE_POLYGON : R36_SHAPE_POLYLINE;
+                    const cJSON *pts = poly ? poly : line, *p;
+                    Vector2 *out = malloc(sizeof(Vector2) * (size_t)(cJSON_GetArraySize(pts) + 1));
+                    float a = mo->rotation * DEG2RAD, c = cosf(a), s = sinf(a);
+                    int n = 0;
+                    cJSON_ArrayForEach(p, pts) {
+                        float px = (float)Num(p, "x", 0), py = (float)Num(p, "y", 0);
+                        out[n++] = (Vector2){mo->x + px * c - py * s, mo->y + px * s + py * c};
+                    }
+                    mo->points = out;
+                    mo->pointCount = n;
+                }
                 if (mo->shape == R36_SHAPE_RECT || mo->shape == R36_SHAPE_ELLIPSE) {
                     float a = mo->rotation * DEG2RAD, c = cosf(a), s = sinf(a);
                     float hx = mo->width / 2, hy = Num(o, "gid", 0) > 0 ? -mo->height / 2 : mo->height / 2;
@@ -610,7 +623,10 @@ void TilemapFree(TilemapImpl *m) {
         free(m->tilesets[i].anims);
     }
     for (int i = 0; i < m->layerCount; i++) free(m->layers[i].gids);
-    for (int i = 0; i < m->objectLayerCount; i++) free(m->objectLayers[i].objects);
+    for (int i = 0; i < m->objectLayerCount; i++) {
+        for (int k = 0; k < m->objectLayers[i].count; k++) free((void *)m->objectLayers[i].objects[k].points);
+        free(m->objectLayers[i].objects);
+    }
     free(m->tilesets);
     free(m->layers);
     free(m->objectLayers);
@@ -633,4 +649,23 @@ void TilemapsReset(void) {
     TilemapsClear();
     free(maps);
     maps = NULL;
+}
+
+bool R36MapObjectContains(const R36MapObject *obj, float x, float y) {
+    if (!obj) return false;
+    if (obj->shape == R36_SHAPE_POLYGON) {   // even-odd rule
+        bool in = false;
+        for (int i = 0, j = obj->pointCount - 1; i < obj->pointCount; j = i++) {
+            Vector2 a = obj->points[i], b = obj->points[j];
+            if ((a.y > y) != (b.y > y) && x < (b.x - a.x) * (y - a.y) / (b.y - a.y) + a.x) in = !in;
+        }
+        return in;
+    }
+    if (obj->shape != R36_SHAPE_RECT && obj->shape != R36_SHAPE_ELLIPSE) return false;
+    // into the box's own frame: around its centre, turned back
+    float hw = obj->width / 2, hh = obj->height / 2, a = -obj->rotation * DEG2RAD;
+    float dx = x - (obj->x + hw), dy = y - (obj->y + hh);
+    float lx = dx * cosf(a) - dy * sinf(a), ly = dx * sinf(a) + dy * cosf(a);
+    if (obj->shape == R36_SHAPE_RECT) return fabsf(lx) <= hw && fabsf(ly) <= hh;
+    return hw > 0 && hh > 0 && (lx * lx) / (hw * hw) + (ly * ly) / (hh * hh) <= 1;
 }

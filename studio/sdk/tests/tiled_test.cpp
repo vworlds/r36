@@ -156,3 +156,56 @@ TEST(Tiled, ATileObjectsOwnClassAndPropertiesWin) {
     EXPECT_EQ(R36PropInt(special.props, "points", 0), 50);
     EXPECT_STREQ(R36PropString(special.props, "sound", ""), "coin");   // the rest still from the tile
 }
+
+namespace {
+
+// Polygons (closed) and polylines (open): points relative to (x, y), turned around it.
+const char *kShapeMap = R"({
+  "type": "map", "orientation": "orthogonal", "width": 20, "height": 20, "tilewidth": 32, "tileheight": 32,
+  "infinite": false, "tilesets": [],
+  "layers": [{"type": "objectgroup", "name": "areas", "x": 0, "y": 0, "objects": [
+    {"id": 1, "name": "path", "x": 100, "y": 50, "polyline": [{"x": 0, "y": 0}, {"x": 60, "y": 0}, {"x": 60, "y": 40}]},
+    {"id": 2, "name": "field", "x": 200, "y": 200, "polygon": [{"x": 0, "y": 0}, {"x": 100, "y": 0}, {"x": 0, "y": 100}]},
+    {"id": 3, "name": "turned", "x": 0, "y": 0, "rotation": 90, "polygon": [{"x": 0, "y": 0}, {"x": 10, "y": 0}, {"x": 0, "y": 10}]},
+    {"id": 4, "name": "door", "x": 300, "y": 300, "width": 40, "height": 20},
+    {"id": 5, "name": "pond", "x": 400, "y": 400, "width": 100, "height": 50, "ellipse": true}
+  ]}]
+})";
+
+R36Tilemap *LoadShapeMap() {
+    FILE *f = fopen("/tmp/r36-tiled-shapes.tmj", "w");
+    fputs(kShapeMap, f);
+    fclose(f);
+    return R36LoadTilemap("/tmp/r36-tiled-shapes.tmj");
+}
+
+}  // namespace
+
+TEST(Tiled, PolylinesAndPolygonsGiveTheirPointsInWorldPixels) {
+    R36Tilemap *map = LoadShapeMap();
+    ASSERT_NE(map, nullptr);
+    R36MapObject path = Find(map, "path"), field = Find(map, "field"), turned = Find(map, "turned");
+    EXPECT_EQ(path.shape, R36_SHAPE_POLYLINE);
+    ASSERT_EQ(path.pointCount, 3);
+    EXPECT_FLOAT_EQ(path.points[1].x, 160);
+    EXPECT_FLOAT_EQ(path.points[2].y, 90);
+    EXPECT_EQ(field.shape, R36_SHAPE_POLYGON);
+    EXPECT_EQ(field.pointCount, 3);
+    ASSERT_EQ(turned.pointCount, 3);   // turned 90 degrees clockwise around (0, 0): (10, 0) goes to (0, 10)
+    EXPECT_NEAR(turned.points[1].x, 0, 1e-4);
+    EXPECT_NEAR(turned.points[1].y, 10, 1e-4);
+    EXPECT_EQ(Find(map, "door").pointCount, 0);
+}
+
+TEST(Tiled, MapObjectContainsTellsInsideFromOutside) {
+    R36Tilemap *map = LoadShapeMap();
+    ASSERT_NE(map, nullptr);
+    R36MapObject field = Find(map, "field"), path = Find(map, "path"), door = Find(map, "door"), pond = Find(map, "pond");
+    EXPECT_TRUE(R36MapObjectContains(&field, 220, 220));
+    EXPECT_FALSE(R36MapObjectContains(&field, 290, 290));   // past the slanted side
+    EXPECT_FALSE(R36MapObjectContains(&path, 130, 50));     // a polyline has no inside
+    EXPECT_TRUE(R36MapObjectContains(&door, 320, 310));
+    EXPECT_FALSE(R36MapObjectContains(&door, 345, 310));
+    EXPECT_TRUE(R36MapObjectContains(&pond, 450, 425));
+    EXPECT_FALSE(R36MapObjectContains(&pond, 402, 402));    // inside the box, outside the oval
+}
