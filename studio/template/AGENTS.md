@@ -53,6 +53,10 @@ keep it well organised (small parts, one job each, tuning values in one place).
   - Typing (names, passwords, messages): the built-in on-screen keyboard, `R36KeyboardOpen(buffer, size, x, y, 0)`,
     then `R36KeyboardResult()` each frame (`R36_KEYBOARD_DONE` / `R36_KEYBOARD_CANCELLED`). The SDK draws it on top
     and it takes the buttons while open. Never build your own.
+  - People (heroes, villagers, enemies): characters made of parts (`r36 docs characters`): clothes, hair, weapons, even a
+    horse, all animated. `r36 characters` opens the editor so the kid designs them; the game loads the file, makes the
+    sprites (`R36CharacterSheet`), and changes them when the hero finds something (`R36Equip(&hero, "fire_sword")`). The same
+    editor opens inside the game with `R36CharacterEditorOpen`.
   - Sound effects without files: the game's own pack in one style, `R36PlaySound("jump")`, from recipes in
     `assets/sounds.ini` (`r36 sound new` starts one). Find each sound with the kid by ear: offer three options per sound
     on the sound board (`r36 sound board`), change what they ask, adopt the one they pick (`r36 docs sound`). For a quick prototype,

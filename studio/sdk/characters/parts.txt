@@ -1,0 +1,217 @@
+# The parts of the character maker, in the order the editor shows them: <name> <picture in art/> [options].
+# A part's name is what games and saved characters use: never rename or remove one. To add one: put its PNG in art/,
+# add a line here and run sdk/tools/make_characters.py. The pictures look left, like SPUM's (the tool mirrors them).
+#
+# Options, in pixels from the picture's top left:
+#   at=x,y      where the picture's top left goes on the 32x32 sheet of its kind (default 0,0: it is a whole sheet)
+#   pivot=x,y   the point put on the joint: a weapon's grip, the middle of a head, a cape's top
+#   shield / bow   how it is held
+# Sheets (32x32): shirts and armor have the far sleeve left of x=10, the body in the middle and the near sleeve from
+# x=22; pants have the far leg left of x=16.
+
+[eyes]
+eyes_dots          spum/Eye_1
+eyes_0             eyes/Eye0
+eyes_1             eyes/Eye1
+eyes_2             eyes/Eye2
+eyes_3             eyes/Eye3
+eyes_4             eyes/Eye4
+eyes_5             eyes/Eye5
+eyes_6             eyes/Eye6
+eyes_7             eyes/Eye7
+eyes_8             eyes/Eye8
+eyes_9             eyes/Eye9
+eyes_10            eyes/Eye10
+eyes_11            eyes/Eye11
+eyes_16            eyes/Eye16
+
+[hair]
+hair_1             hair/Hair_1            pivot=13,11
+hair_2             hair/Hair_2            pivot=15.7,16.9
+hair_3             hair/Hair_3            pivot=10,9
+hair_4             hair/Hair_4            pivot=10,9
+hair_5             hair/Hair_5            pivot=11,10
+hair_6             hair/Hair_6            pivot=13,9
+hair_7             hair/Hair_7            pivot=12,13
+hair_8             hair/Hair_8            pivot=15,12
+hair_9             hair/Hair_9            pivot=11,9
+hair_10            hair/New_Hair_01       pivot=16,16
+hair_11            hair/New_Hair_02       pivot=16,16
+hair_12            hair/New_Hair_03       pivot=16,16
+hair_13            hair/New_Hair_04       pivot=16,16
+hair_14            hair/New_Hair_05       pivot=16,16
+hair_15            hair/New_Hair_06       pivot=16,16
+hair_16            hair/New_Hair_07       pivot=16,16
+hair_17            hair/New_Hair_08       pivot=16,16
+hair_18            hair/New_Hair_09       pivot=16,16
+hair_19            hair/New_Hair_10       pivot=16,16
+hair_20            hair/New_Hair_11       pivot=16,16
+hair_21            hair/New_Hair_12       pivot=16,16
+hair_22            hair/New_Hair_13       pivot=16,16
+hair_23            hair/New_Hair_14       pivot=16,16
+hair_24            hair/New_Hair_15       pivot=16,16
+hair_25            hair/New_Hair_16       pivot=16,16
+hair_26            hair/New_Hair_17       pivot=16,16
+hair_27            hair/New_Hair_18       pivot=16,16
+hair_28            hair/New_Hair_19       pivot=16,16
+hair_29            hair/New_Hair_20       pivot=16,16
+hair_30            hair/Normal_Hair1      pivot=13,11
+hair_31            hair/Normal_Hair2      pivot=4,5
+hair_32            hair/Normal_Hair3      pivot=10,8
+hair_33            hair/Normal_Hair4      pivot=10,9
+hair_34            hair/Normal_Hair5      pivot=10,9
+hair_35            hair/Normal_Hair6      pivot=10,9
+hair_36            hair/Normal_Hair7      pivot=9,8
+hair_37            hair/Normal_Hair8      pivot=9,9
+hair_38            hair/Normal_Hair9      pivot=10,8
+hair_39            hair/Normal_Hair10     pivot=8,7
+hair_40            hair/Normal_Hair11     pivot=10,12
+hair_41            hair/Normal_Hair12     pivot=11,11
+hair_42            hair/Normal_Hair13     pivot=11,10
+
+[beard]
+beard_1            facehair/FaceHair_1    pivot=7,2.5
+beard_2            facehair/FaceHair_2    pivot=7,2.5
+beard_3            facehair/FaceHair_3    pivot=7,2.5
+beard_4            facehair/FaceHair_4    pivot=7,2.5
+beard_5            facehair/FaceHair_5    pivot=7,2.5
+
+[shirt]
+purple_shirt       cloth/Cloth_1
+red_robe           cloth/Cloth_2
+brown_vest         cloth/Cloth_3
+mint_shirt         cloth/Cloth_4
+pink_stripes       cloth/Cloth_5
+yellow_shirt       cloth/Cloth_6
+green_shirt        cloth/Cloth_7
+brown_tunic        cloth/Cloth_8          at=4,11
+dark_belt          cloth/Cloth_9          at=4,11
+teal_stripes       cloth/Cloth_10
+blue_coat          cloth/Cloth_11
+dusty_shirt        cloth/Cloth_12         at=2,12
+navy_coat          cloth/New_Cloth_01
+fire_shirt         cloth/New_Cloth_02
+blue_jacket        cloth/New_Cloth_03
+black_sash         cloth/New_Cloth_04
+patched_shirt      cloth/New_Cloth_05
+silver_shirt       cloth/New_Cloth_06
+orange_shirt       cloth/New_Cloth_07
+forest_shirt       cloth/New_Cloth_08
+sunset_stripes     cloth/New_Cloth_09
+elf_shirt          cloth/New_Cloth_10
+rust_coat          cloth/New_Cloth_11
+violet_coat        cloth/New_Cloth_12
+leather_coat       cloth/Normal_Cloth1    at=3,9
+white_fluff        cloth/F_SR_Cloth       at=-1,11
+
+[pants]
+navy_pants         pants/Foot_1           at=10,13
+brown_pants        pants/Foot_2           at=10,13
+purple_pants       pants/Foot_3           at=10,13
+dark_shorts        pants/Foot_4           at=10,14
+slate_pants        pants/New_Pant_01
+rust_pants         pants/New_Pant_02
+blue_pants         pants/New_Pant_03      at=0,1
+night_pants        pants/New_Pant_04
+silver_pants       pants/New_Pant_05
+orange_pants       pants/New_Pant_06
+red_pants          pants/New_Pant_07
+white_pants        pants/New_Pant_08
+green_pants        pants/New_Pant_09
+red_shoes          pants/New_Pant_10
+tan_pants          pants/New_Pant_11
+violet_pants       pants/New_Pant_12
+white_fluff_pants  pants/F_SR_Pants       at=10,14
+
+[armor]
+leather_armor      armor/Armor_1
+iron_armor         armor/Armor_2
+steel_armor        armor/Armor_3
+winged_armor       armor/Armor_4
+shoulder_strap     armor/Armor_5
+brown_belt         armor/Armor_6
+dark_plate         armor/Armor_7          at=10,11
+heavy_armor        armor/Armor_8          at=-1,10
+crimson_armor      armor/New_Armor_01
+silver_armor       armor/New_Armor_02
+chest_plate        armor/New_Armor_03
+archer_strap       armor/New_Armor_04
+leather_plate      armor/New_Armor_05
+night_armor        armor/New_Armor_06
+royal_armor        armor/New_Armor_07
+flame_armor        armor/New_Armor_08
+scout_armor        armor/New_Armor_09
+leather_strap      armor/New_Armor_10
+gold_belt          armor/New_Armor_12
+stone_armor        armor/Normal_Armor1    at=2,9
+
+[helmet]
+leather_cap        helmets/Helmet_1       pivot=10,9
+iron_helmet        helmets/Helmet_2       pivot=10.5,8.5
+purple_hood        helmets/Helmet_3       pivot=11,9
+red_horns          helmets/Helmet_4       pivot=10,12
+demon_helmet       helmets/Helmet_5       pivot=10.5,11
+viking_helmet      helmets/Helmet_6       pivot=10,8
+blue_hood          helmets/Helmet_7       pivot=9.5,8.5
+crest_helmet       helmets/Helmet_8       pivot=10,12
+knight_helmet      helmets/Helmet_9       pivot=11.5,11
+dragon_helmet      helmets/New_Helmet_01  pivot=16,16
+steel_helmet       helmets/New_Helmet_02  pivot=16,16
+night_hood         helmets/New_Helmet_03  pivot=16,16
+bull_helmet        helmets/New_Helmet_04  pivot=16,16
+horned_helmet      helmets/New_Helmet_05  pivot=16,16
+visor_helmet       helmets/New_Helmet_06  pivot=16,16
+gold_knight_helmet helmets/New_Helmet_07  pivot=16,16
+flame_horns        helmets/New_Helmet_08  pivot=16,16
+brown_helmet       helmets/New_Helmet_09  pivot=16,16
+pink_hood          helmets/New_Helmet_10  pivot=16,16
+stone_horns        helmets/Normal_Helmet1 pivot=14,12
+stone_helmet       helmets/Normal_Helmet2 pivot=9.5,9
+stone_visor        helmets/Normal_Helmet3 pivot=9.5,11
+bunny_hood         helmets/F_SR_Helmet    pivot=11.5,17
+
+[back]
+red_cape           back/Back_1            pivot=11.5,1
+purple_cape        back/Back_2            pivot=11.5,1
+brown_cape         back/Back_3            pivot=8,1
+hero_cape          back/Back_4            pivot=14,5
+quiver             back/BowBack_1         pivot=3,6
+horn               back/New_Back_01       pivot=11,11
+feather_quiver     back/New_Back_02       pivot=12,13
+
+[hand]
+sword              spum/Sword_1           pivot=3.5,14.4
+short_sword        weapons/New_Weapon_05  pivot=16.5,21
+long_sword         weapons/New_Weapon_06  pivot=15.5,24
+fire_sword         weapons/New_Weapon_20  pivot=16.5,24
+dark_sword         weapons/New_Weapon_01  pivot=16.5,24
+scimitar           weapons/New_Weapon_17  pivot=16.5,24.5
+dagger             weapons/New_Weapon_19  pivot=16.5,20
+cleaver            weapons/New_Weapon_11  pivot=7.5,12
+axe                spum/Axe_1             pivot=8,15
+battle_axe         weapons/New_Weapon_04  pivot=17.5,21
+double_axe         weapons/New_Weapon_08  pivot=16.5,21
+star_mace          weapons/New_Weapon_07  pivot=16.5,22
+spear              weapons/New_Weapon_09  pivot=15.5,20
+halberd            weapons/New_weapon_02  pivot=17.5,37
+trident            weapons/New_Weapon_16  pivot=16.5,20
+pitchfork          weapons/New_Weapon_14  pivot=16.5,19
+lance              weapons/New_Weapon_13  pivot=15.5,28
+staff              spum/Ward_1            pivot=3.5,16.5
+ruby_wand          weapons/New_Weapon_03  pivot=16.5,21
+scepter            weapons/New_Weapon_18  pivot=15.5,20
+bow                weapons/Bow_1          pivot=7,8 bow
+wooden_bow         weapons/New_Weapon_12  pivot=13.5,16.5 bow
+silver_bow         weapons/New_Weapon_10  pivot=12.5,16.5 bow
+elf_bow            weapons/New_Weapon_15  pivot=13.5,16.5 bow
+shield             spum/Shield_1          pivot=4.5,5 shield
+round_shield       weapons/New_Shield_01  pivot=16,16 shield
+wooden_shield      weapons/New_Shield_02  pivot=15.5,16 shield
+blue_shield        weapons/New_Shield_03  pivot=16,16 shield
+gold_shield        weapons/New_Shield_04  pivot=16,16 shield
+
+[mount]
+brown_horse        horses/Horse1
+white_horse        horses/Horse2
+red_horse          horses/RedHorse
+black_horse        horses/BlackHorse

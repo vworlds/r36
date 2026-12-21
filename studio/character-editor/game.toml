@@ -1,0 +1,5 @@
+title = "Character Maker"
+author = "R36"
+version = "1.0"
+description = "Make heroes with clothes, weapons and horses, and use them in your games."
+exec = "game"

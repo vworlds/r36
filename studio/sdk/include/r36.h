@@ -283,4 +283,7 @@ void R36Screenshot(const char *path);
 // The 2D game layer (Phaser-style sprites, tilemaps, camera, physics, tweens...): see r36_2d.h.
 #include "r36_2d.h"
 
+// Characters made of parts, and the character editor: see r36_character.h.
+#include "r36_character.h"
+
 #endif // R36_H

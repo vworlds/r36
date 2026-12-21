@@ -40,6 +40,9 @@ static long frames;
 static bool down[R36_BUTTON_COUNT], prevDown[R36_BUTTON_COUNT];
 static bool keyboardHasInput;   // the on-screen keyboard is open: the game sees no buttons
 static Vector2 sticks[2];
+static R36OverlayUpdate overlayUpdate;   // the character editor, once a game opened it
+static void (*overlayDraw)(void);
+static void (*closers[4])(void);
 static double comboStart = -1;
 
 // Debug hooks (native only)
@@ -620,8 +623,69 @@ int R36LoadNumber(const char *name, int fallback) {
 }
 #endif
 
+// Small text files (saved characters).
+#if defined(R36_TARGET_WEB)
+bool R36InternalSaveText(const char *path, const char *text) {
+    if (!path || !text) return false;
+    R36WebSaveInit();
+    return EM_ASM_INT({
+        try { localStorage.setItem(Module.r36Key("file:" + UTF8ToString($0)), UTF8ToString($1)); return 1; } catch (e) { return 0; }
+    }, path, text);
+}
+
+char *R36InternalLoadText(const char *path) {
+    if (!path) return NULL;
+    R36WebSaveInit();
+    char *saved = (char *)EM_ASM_PTR({
+        try { const v = localStorage.getItem(Module.r36Key("file:" + UTF8ToString($0)));
+              return v === null ? 0 : stringToNewUTF8(v); } catch (e) { return 0; }
+    }, path);
+    if (saved || !FileExists(path)) return saved;
+    char *text = LoadFileText(path);
+    return text;
+}
+#else
+bool R36InternalSaveText(const char *path, const char *text) {
+    if (!path || !text) return false;
+    char tmp[512];
+    snprintf(tmp, sizeof tmp, "%s", path);
+    char *slash = strrchr(tmp, '/');
+    if (slash && slash != tmp) {
+        *slash = 0;
+        MakeDirectory(tmp);
+    }
+    bool ok = snprintf(tmp, sizeof tmp, "%s.tmp", path) < (int)sizeof tmp;
+    FILE *f = ok ? fopen(tmp, "w") : NULL;
+    ok = f && fputs(text, f) >= 0;
+    if (f && fclose(f) != 0) ok = false;
+    ok = ok && rename(tmp, path) == 0;
+    if (!ok) {
+        R36Log("save: cannot write %s (read-only folder or disk full?)", path);
+        if (f) remove(tmp);
+    }
+    return ok;
+}
+
+char *R36InternalLoadText(const char *path) { return path && FileExists(path) ? LoadFileText(path) : NULL; }
+#endif
+
 // ---------------------------------------------------------------------------------------------------------------
 // Frame
+
+void R36InternalSetOverlay(R36OverlayUpdate update, void (*draw)(void)) {
+    overlayUpdate = update;
+    overlayDraw = draw;
+}
+
+void R36InternalOnClose(void (*close)(void)) {
+    for (int i = 0; i < 4; i++) {
+        if (closers[i] == close) return;
+        if (!closers[i]) {
+            closers[i] = close;
+            return;
+        }
+    }
+}
 
 static Rectangle LetterboxRect(void) {
     float sw = (float)GetScreenWidth(), sh = (float)GetScreenHeight();
@@ -715,6 +779,7 @@ static void DrawHud(Rectangle screen) {
         rlScalef(screen.width / R36_SCREEN_WIDTH, screen.height / R36_SCREEN_HEIGHT, 1);
     }
     if (G.drawHud) G.drawHud();
+    if (overlayDraw) overlayDraw();
     R36InternalKeyboardDraw();
     if (comboStart >= 0) {
         float t = (float)fmin((GetTime() - comboStart) / 1.0, 1.0);
@@ -769,7 +834,8 @@ static void Frame(void) {
     }
 #endif
     if (powerOpen) PowerUpdate();
-    keyboardHasInput = powerOpen || R36InternalKeyboardUpdate(down, prevDown, sticks[0], sticks[1], dt);
+    keyboardHasInput = powerOpen || R36InternalKeyboardUpdate(down, prevDown, sticks[0], sticks[1], dt) ||
+                       (overlayUpdate && overlayUpdate(down, prevDown, sticks[0], dt));
 #if !defined(R36_TARGET_WEB)
     if (frames % 10 == 0) PollHooks();
     if (IsKeyPressed(KEY_F12)) {
@@ -983,6 +1049,9 @@ static void Shutdown(void) {
     rlDrawRenderBatchActive();
     rlSetRenderBatchActive(NULL);   // back to raylib's own batch, which CloseWindow() unloads
     rlUnloadRenderBatch(batch);
+    for (int i = 0; i < 4 && closers[i]; i++) closers[i]();
+    memset(closers, 0, sizeof closers);
+    R36InternalSetOverlay(NULL, NULL);
     R36BatchSystemClose();
     R36InternalMusicClose();
     R36SfxClose();

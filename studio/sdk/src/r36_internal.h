@@ -59,6 +59,20 @@ void R36SfxClose(void);
 // text.c, and raylib patch 6 (rtext.c)
 void R36TextInit(void);
 
+// r36.c: a full-screen part of the SDK that games may not use (the character editor), so r36.c must not refer to it (it
+// would be linked into every game): it hands over its functions when it opens. update: as the keyboard's below.
+typedef bool (*R36OverlayUpdate)(const bool *down, const bool *prev, Vector2 stick, float dt);
+void R36InternalSetOverlay(R36OverlayUpdate update, void (*draw)(void));
+void R36InternalOnClose(void (*close)(void));   // called once, before the window closes (up to 4 of them)
+// Small text files a game writes (native: atomically, making the folder; web: localStorage). Load: malloc'd or NULL; on
+// the web a file that was never saved is read from the game's assets.
+bool R36InternalSaveText(const char *path, const char *text);
+char *R36InternalLoadText(const char *path);
+
+// assets2d.c
+void R36InternalAddSheet(const char *key, Image image, int frameWidth, int frameHeight);   // takes the image (premultiplied RGBA)
+bool R36InternalHasAnim(const char *key);
+
 // keyboard.c
 bool R36InternalKeyboardUpdate(const bool *down, const bool *prev, Vector2 stick, Vector2 rightStick, float dt);   // true: it has the buttons
 void R36InternalKeyboardDraw(void);
