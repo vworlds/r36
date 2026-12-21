@@ -3,6 +3,7 @@
 A character is a person put together from parts: eyes, hair, clothes, armour, a helmet, a cape, weapons, a shield, even a
 horse. All of them share one skeleton, so everyone can stand, run, fight and fall whatever they wear. Your game says where a
 character is and what it does; r36 composes and animates it. There are no sprite sheets to make or load.
+Monsters and animals that are not people are skeleton actors: see "Creatures with bones" below.
 
 ## Make one
 
@@ -109,6 +110,56 @@ R36Act(king, "bow_down");
 - Animations with the name of another replace it: a sneakier `walk` for the whole game, say.
 - **Look at it while you work:** `r36 characters` in the game's folder shows the game's animations too, after the others (Y
   goes to the next). The studio's own ones, at the end of this guide, are good examples to start from.
+
+## Creatures with bones (skeleton actors)
+
+Monsters, animals and anything that is not a person: a picture of loose body parts, cut into triangles that follow bones.
+The same `R36AddActor` makes one from a skeleton file, and it acts like a character (`R36Act`, `R36StopAct`,
+`R36ActTime`, `R36AnimDone`, `anim`, flipX, tint, alpha, bodies, tweens); `sprite->character` is NULL.
+
+```c
+R36Sprite *blob = R36AddActor(400, 300, "assets/creatures/blob/blob.json");   // feet (the point 0, 0 of the file) at 400, 300
+R36Act(blob, "walk");
+R36SetActorSkin(blob, "red");                                                 // another picture with the same layout
+```
+
+Moves have the characters' names, so a game says the same thing to any actor: idle, walk, run, attack, skill, death (it
+stays down), hurt, hurt_back, jump (the crouch before leaving the ground), rise, fall, land, fly, fly_back, fly_up,
+fly_down, hide, show; and any of its own. A move it lacks becomes the nearest it has (run -> walk, walk -> fly for
+creatures that only fly, hurt_back -> hurt, skill -> attack, fly_* -> fly, rise_move -> rise,
+rise/fall/jump/land/fly -> idle); otherwise nothing changes.
+
+The file (`"type": "r36-skeleton"`), in art pixels with y down and angles in degrees clockwise:
+
+```json
+{
+  "type": "r36-skeleton", "version": 1, "name": "blob",
+  "image": "green.png", "skins": {"green": "green.png", "red": "red.png"},
+  "bones": [{"name": "root"}, {"name": "body", "parent": "root", "y": -8},
+            {"name": "arm", "parent": "body", "x": 5, "angle": 60}],
+  "mesh": {"vertices": [[16, 0, 1, 2, 0, -1.5, 1], ...], "triangles": [0, 1, 2, ...], "pieces": [[0, 2], [2, 2]]},
+  "start": ["idle"],
+  "clips": {
+    "idle": {"seconds": 1.2, "repeat": true, "bones": {"body": {"y": [[0, -8], [0.6, -9], [1.2, -8]]}}},
+    "attack": {"seconds": 0.5, "bones": {"arm": {"angle": [[0, 60], [0.15, -80], [0.5, 60]]}},
+               "order": [[0.2, [1, 0]], [0.45, [0, 1]]]},
+    "flap": {"seconds": 0.4, "repeat": true, "layer": 1, "bones": {"arm": {"sx": [[0, 1, "step"], [0.2, 0, "step"]]}}}
+  }
+}
+```
+
+- **Bones**: parents first; `x y angle sx sy` from the parent (defaults 0 0 0 1 1). A negative `sx`/`sy` mirrors, 0 hides.
+- **Mesh**: each vertex is `u, v` (pixels of the picture), `n`, then `n` times `bone, x, y, weight` (where it sits on that
+  bone; the weights add up to 1). Triangles are three vertex numbers each. `pieces` (optional): `[first triangle, count]`
+  per body part, back to front.
+- **Clips** (moves): `seconds`, `repeat` (else it plays once, then goes back to what repeats), `stay` (keeps the last pose,
+  as "death" always does), `layer` (0 to 3: layers play together, and a higher one wins the bones it moves: wings that
+  flap under every other move), and per bone and channel keys `[time, value]`, straight lines in between, or
+  `[time, value, "step"]` to jump. Values are where the bone is, not how far it moved. `order`: the pieces back to front
+  from that time on (each key names every piece once); before its first key, the order of `pieces`.
+- `start`: what plays when it is made and after `R36StopAct`, one move per layer (default "idle").
+- Scale 3 by default (1 in pixel-art games), like characters. The picture's empty pixels never hide what is behind them,
+  also see-through.
 
 ## The editor inside the game
 

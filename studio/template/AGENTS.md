@@ -57,6 +57,9 @@ keep it well organised (small parts, one job each, tuning values in one place).
     horse. `r36 characters` opens the editor so the kid designs them; the game adds one with `R36AddActor(x, y, file)`, says
     what it does (`R36Act(hero, "run")`, `"attack"`) and changes what it wears at any moment (`R36Equip(hero->character,
     "fire_sword")`). No sprite sheets; new moves are a few poses in a JSON file (`R36LoadAnimations`). The same editor opens inside the game with `R36CharacterEditorOpen`.
+  - Monsters and animals: skeleton actors, a picture of loose parts moved by bones, in one JSON file (`r36 docs
+    characters`, "Creatures with bones"). The same `R36AddActor(x, y, "assets/creatures/blob/blob.json")` and `R36Act` (with
+    the same move names), plus `R36SetActorSkin` for another colour. Their behaviour is the game's code.
   - Sound effects without files: the game's own pack in one style, `R36PlaySound("jump")`, from recipes in
     `assets/sounds.ini` (`r36 sound new` starts one). Find each sound with the kid by ear: offer three options per sound
     on the sound board (`r36 sound board`), change what they ask, adopt the one they pick (`r36 docs sound`). For a quick prototype,

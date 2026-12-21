@@ -74,7 +74,10 @@ bool R36CharacterFromJson(R36Character *c, const char *json);
 
 // path: a character file, or NULL (or a file that is not there): someone dressed simply. To use a character of your own:
 // *sprite->character = c. It is drawn at scale 3 (about 85 pixels tall; 1 in pixel-art games): change scaleX and scaleY.
+// path may also be a skeleton file (type "r36-skeleton": a creature cut from a picture and moved by bones, with its own
+// moves; see `r36 docs characters`): the same actor, acting the same way, but sprite->character is NULL.
 R36Sprite *R36AddActor(float x, float y, const char *path);
+void R36SetActorSkin(R36Sprite *actor, const char *skin);   // a skeleton's other picture, by its name in "skins"
 
 // What it does. "idle", "walk", "run", "jump" (going up), "fall", "duck", "cheer" and "stun" go on until you say another
 // one, so it is fine to call this every frame. "attack", "skill" (a bigger attack), "hurt", "wave" and "death" play once
@@ -86,6 +89,9 @@ void R36StopAct(R36Sprite *actor);              // stops at once and stands (als
 void R36SetActSpeed(R36Sprite *actor, float speed);   // 1: normal
 float R36ActTime(const R36Sprite *actor);       // seconds since it began what it is doing (for the moment a blow lands)
 // actor->anim: what it is doing now, e.g. "attack". R36AnimDone(actor): the last attack, skill or death has ended.
+// A move an actor does not have becomes the nearest one it has: run -> walk, walk -> fly (for flying creatures),
+// hurt_back -> hurt, skill -> attack, fly_back/fly_up/fly_down -> fly, rise_move -> rise, and rise, fall, jump, land,
+// fly -> idle.
 
 // More animations, for this game: a JSON file of poses (the format, with all the joints, is in `r36 docs characters`). Load
 // it once, in init; then use their names like the others. One with the name of another replaces it. In

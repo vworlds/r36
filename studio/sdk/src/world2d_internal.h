@@ -146,7 +146,7 @@ typedef struct FontEntry {
     char fallback[MAX_KEY];
 } FontEntry;
 
-// Characters (actor.c, only in games that add one): a sprite that composes its own picture.
+// Actors (actor.c, only in games that add one): a sprite that composes its own picture (a character, a skeleton).
 struct SpriteImpl;
 typedef struct W2Actor {
     float width, height;   // at scale 1
