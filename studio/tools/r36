@@ -32,7 +32,8 @@ Playing
   r36 run [--bg] [game]       build for the laptop and play it in a window that looks like the console
                               (--bg: in the background; returns once it runs, or shows why it did not start)
   r36 web [game]              build for browsers and serve it on the network (phones too)
-  r36 push [game]             build for the console, copy it there and start it (it stays in the console's menu)
+  r36 push [game]             build for the console, copy it there and start it (it stays in the console's menu).
+                              Only changed files are sent; files you deleted are deleted there; saves stay
   r36 list                    the games on the console
   r36 remove <game-id>        delete a game from the console
   r36 launcher                play the launcher on the laptop with the games in studio/games
@@ -282,9 +283,24 @@ cmd_web() {
 copy_to_console() {   # $1 = game folder, $2 = id
     build r36 "$1"
     ssh_console "mkdir -p $CONSOLE_GAMES/$2" || die "cannot create $CONSOLE_GAMES/$2 on $HOST"
-    # assets/ is replaced whole (deleted or renamed files must not linger); save.txt (high scores) stays
+    [[ -n $2 && -f $1/build/r36/dist/game.toml ]] || die "nothing built in $1/build/r36/dist"
+    if command -v rsync >/dev/null && ssh_console "command -v rsync >/dev/null"; then
+        local rsh="ssh -o BatchMode=yes -o ConnectTimeout=5 -x" o changes
+        for o in "${SSH_OPTS[@]}"; do rsh+=" '$o'"; done
+        changes=$(sync_folder "$rsh" "$1/build/r36/dist/" "$HOST:$CONSOLE_GAMES/$2/") || die "could not copy the game to $HOST"
+        say "synced to $HOST:$CONSOLE_GAMES/$2 ($(grep -c '^send .*[^/]$' <<<"$changes" || true) files sent, $(grep -c '^del' <<<"$changes" || true) deleted)"
+        return
+    fi
+    # no rsync: everything is copied, and assets/ is replaced whole (deleted files must not linger)
     tar -C "$1/build/r36/dist" -cf - . | ssh_console "rm -rf $CONSOLE_GAMES/$2/assets && tar -xf - -C $CONSOLE_GAMES/$2"
     say "copied to $HOST:$CONSOLE_GAMES/$2"
+}
+
+# Makes folder $3 the same as folder $2, sending only files whose contents changed (a build gives unchanged files new
+# dates, so contents are compared) and deleting those that are gone. The player's save.txt is never touched.
+# Prints "send <file>" and "del. <file>" lines. $1: the remote shell.
+sync_folder() {
+    rsync -rlpcz --delete-after --exclude='/save.txt' --exclude='/save.txt.tmp' --out-format='%o %n' -e "$1" "$2" "$3"
 }
 
 cmd_push() {
