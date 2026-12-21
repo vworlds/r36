@@ -3,10 +3,11 @@
 
 #define CHAR_SEAT 13
 #define CHAR_NODES 62
+#define CHAR_MOUNT_NODE 47   // it and all after it are a mount's
 #define CHAR_ROOT_NODE 1   // its y is the jump of the "skill" animations
 
 enum { TINT_NONE, TINT_SKIN, TINT_HAIR, TINT_EYES };
-enum { KIND_PLAIN, KIND_SHIELD, KIND_BOW };
+enum { KIND_PLAIN, KIND_SHIELD, KIND_BOW, KIND_MAGIC };
 enum { SPOT_BACK, SPOT_BODY, SPOT_HEAD, SPOT_FAR_ARM, SPOT_NEAR_ARM, SPOT_FAR_FOOT, SPOT_NEAR_FOOT, SPOT_SHIRT, SPOT_FAR_SLEEVE, SPOT_NEAR_SLEEVE, SPOT_ARMOR, SPOT_FAR_SHOULDER, SPOT_NEAR_SHOULDER, SPOT_FAR_LEG, SPOT_NEAR_LEG, SPOT_FAR_EYE, SPOT_NEAR_EYE, SPOT_FAR_IRIS, SPOT_NEAR_IRIS, SPOT_BEARD, SPOT_HAIR, SPOT_HELMET, SPOT_HAND, SPOT_HAND_SHIELD, SPOT_OTHER_HAND, SPOT_OTHER_HAND_SHIELD, SPOT_M_REAR, SPOT_M_FRONT, SPOT_M_TAIL, SPOT_M_NECK, SPOT_M_HEAD, SPOT_M_FARHIND, SPOT_M_FARHINDFOOT, SPOT_M_FARFORE, SPOT_M_FARFOREFOOT, SPOT_M_NEARHIND, SPOT_M_NEARHINDFOOT, SPOT_M_NEARFORE, SPOT_M_NEARFOREFOOT, SPOT_M_SADDLE };
 
 static const struct { signed char parent; float x, y, angle; } NODES[] = {
@@ -304,8 +305,8 @@ static const struct { short x, y; unsigned char w, h; float px, py; unsigned cha
     {199, 201, 4, 7, 2, 3.5, 14},
     {154, 201, 4, 7, 2, 3.5, 13},
     {149, 201, 4, 7, 2, 3.5, 14},
-    {133, 222, 3, 2, 1, 0.5, 13},
-    {129, 222, 3, 2, 1, 0.5, 14},
+    {133, 222, 3, 2, 1, -1.5, 13},
+    {129, 222, 3, 2, 1, -1.5, 14},
     {179, 201, 4, 7, 2, 3.5, 13},
     {174, 201, 4, 7, 2, 3.5, 14},
     {169, 201, 4, 7, 2, 3.5, 13},
@@ -653,9 +654,9 @@ static const struct { const char *name; unsigned char slot, kind; short first, c
     {"trident", 8, 0, 283, 1},
     {"pitchfork", 8, 0, 284, 1},
     {"lance", 8, 0, 285, 1},
-    {"staff", 8, 0, 286, 1},
-    {"ruby_wand", 8, 0, 287, 1},
-    {"scepter", 8, 0, 288, 1},
+    {"staff", 8, 3, 286, 1},
+    {"ruby_wand", 8, 3, 287, 1},
+    {"scepter", 8, 3, 288, 1},
     {"bow", 8, 2, 289, 1},
     {"wooden_bow", 8, 2, 290, 1},
     {"silver_bow", 8, 2, 291, 1},

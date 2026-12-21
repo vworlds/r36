@@ -129,12 +129,15 @@ typedef struct R36Body {
     bool onFloor;               // standing on something: blocked.down or touching.down
 } R36Body;
 
+struct R36Character;
+
 typedef struct R36Sprite {
     R36_OBJECT_FIELDS;
     int frame;                  // frame of its sheet being shown
     const char *anim;           // key of the animation playing, or NULL
     bool active;                // false after R36Destroy (removed at the end of the frame)
     R36Body body;
+    struct R36Character *character;   // what an actor (r36_character.h: R36AddActor) looks like; NULL: a plain sprite
 } R36Sprite;
 
 R36Sprite *R36AddSprite(float x, float y, const char *sheet);   // centred on x, y (origin 0.5, 0.5)

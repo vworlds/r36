@@ -4,6 +4,7 @@
 
 #include "r36_internal.h"
 
+#include <math.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdio.h>
@@ -145,12 +146,22 @@ typedef struct FontEntry {
     char fallback[MAX_KEY];
 } FontEntry;
 
+// Characters (actor.c, only in games that add one): a sprite that composes its own picture.
+struct SpriteImpl;
+typedef struct W2Actor {
+    float width, height;   // at scale 1
+    void (*play)(struct SpriteImpl *s, const char *what);
+    void (*update)(struct SpriteImpl *s, float dt);
+    void (*draw)(const struct SpriteImpl *s, float z, float room);   // room: how far behind z it may go
+} W2Actor;
+
 typedef struct SpriteImpl {
     R36Sprite pub;
     int sheet;          // -1: none (zones)
     int anim;           // -1: none
     float animTime;
     bool animDone;
+    W2Actor *actor;     // or NULL; freed with the sprite
 } SpriteImpl;
 
 typedef struct TextImpl {
@@ -292,8 +303,12 @@ static inline void StoreKey(char *dst, const char *key, const char *what) {
 static inline float ViewW(void) { return (float)R36CanvasWidth(); }
 static inline float ViewH(void) { return (float)R36CanvasHeight(); }
 static inline bool IsGroup(const void *p) { return p && ((const R36Group *)p)->kind_ == K_GROUP; }
-static inline float FrameW(const SpriteImpl *s) { return s->sheet >= 0 ? W.sheets[s->sheet].frameW * W.sheets[s->sheet].scale : s->pub.body.width; }
-static inline float FrameH(const SpriteImpl *s) { return s->sheet >= 0 ? W.sheets[s->sheet].frameH * W.sheets[s->sheet].scale : s->pub.body.height; }
+static inline float FrameW(const SpriteImpl *s) { return s->actor ? s->actor->width : s->sheet >= 0 ? W.sheets[s->sheet].frameW * W.sheets[s->sheet].scale : s->pub.body.width; }
+static inline float FrameH(const SpriteImpl *s) { return s->actor ? s->actor->height : s->sheet >= 0 ? W.sheets[s->sheet].frameH * W.sheets[s->sheet].scale : s->pub.body.height; }
+static inline Color Premul(Color tint, float alpha) {
+    float a = fminf(fmaxf(alpha, 0), 1) * tint.a / 255.0f;
+    return (Color){(unsigned char)(tint.r * a), (unsigned char)(tint.g * a), (unsigned char)(tint.b * a), (unsigned char)(255 * a)};
+}
 static inline bool Live(const R36Sprite *s) { return s->active && !HEADER(s)->destroyed; }
 
 // Functions shared between the parts of the 2D layer (assets2d.c, objects2d.c, camera2d.c, physics2d.c, tween2d.c,

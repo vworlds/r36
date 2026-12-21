@@ -1,4 +1,4 @@
-// character.h - shared by character.c, character_editor.c and the tests. Not part of the public API.
+// character.h - shared by character.c, actor.c, character_editor.c and the tests. Not part of the public API.
 #ifndef R36_CHARACTER_INTERNAL_H
 #define R36_CHARACTER_INTERNAL_H
 
@@ -8,14 +8,25 @@
 extern "C" {
 #endif
 
-// A frame of a sheet, in art pixels. The feet are in the middle, CHAR_FEET from the top.
-#define CHAR_CELL_W 80
-#define CHAR_CELL_H 94
-#define CHAR_FEET 72
+// Animations by number. "attack" and "skill" become the bow's or the staff's when that is what it holds.
+int R36InternalClip(const char *name);   // -1: there is none
+int R36InternalClipFor(const R36Character *c, int clip);
+const char *R36InternalClipName(int clip);
+float R36InternalClipSeconds(int clip);
+bool R36InternalClipLoops(int clip);
 
-Rectangle R36InternalCharacterBounds(const R36Character *c, const char *animation, float time);   // art pixels from the feet
-Image R36InternalCharacterImage(const R36Character *c, int scale, const char *animations, int *firstFrames);
-int R36InternalCharacterAnims(const char ***names);
+// A character's picture, in two steps: the pieces it is made of, back to front (they change only with what it wears and
+// the side it is seen from), and where each one is at a moment of an animation.
+#define CHAR_MAX_ITEMS 64
+typedef struct CharItem { short piece, order; unsigned char spot, cut; } CharItem;   // cut: rows left out at the top
+typedef struct CharQuad {
+    Vector2 p[4], uv[4];   // corners (counter-clockwise from the top left): art pixels from the feet, atlas pixels
+    Color tint;
+} CharQuad;
+int R36InternalCharacterItems(const R36Character *c, bool turned, CharItem *items);
+void R36InternalCharacterQuads(const R36Character *c, const CharItem *items, int n, int clip, float time, bool turned, CharQuad *out);
+Image R36InternalCharacterAtlas(void);
+
 int R36InternalPartIndex(R36CharacterSlot slot, int index);
 void R36InternalDrawPart(int part, float x, float y, float scale, float maxSize, const R36Character *c, Color tint);
 // (maxSize 0: any size; c: takes its hair and eye colours, or NULL)

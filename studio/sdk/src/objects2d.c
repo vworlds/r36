@@ -44,6 +44,7 @@ static void FreeObject(R36Object *o) {
             break;
         }
         case K_LAYER: W2CacheFree(&((LayerImpl *)o)->cache); break;
+        case K_SPRITE: free(((SpriteImpl *)o)->actor); break;
         case K_EMITTER: free(((EmitterImpl *)o)->ps); break;
         case K_TILELAYER:
             W2CacheFree(&((TileLayerImpl *)o)->cache);
@@ -164,6 +165,10 @@ void R36SetSheet(R36Sprite *sp, const char *sheet) {
 
 void R36Play(R36Sprite *sp, const char *key) {
     SpriteImpl *s = (SpriteImpl *)sp;
+    if (s->actor) {
+        s->actor->play(s, key);
+        return;
+    }
     int a = W2FindAnim(key);
     if (a < 0) {
         R36Log("2d: R36Play: no animation '%s'", key ? key : "(null)");
@@ -197,6 +202,10 @@ void R36SetDisplaySize(R36Sprite *sp, float width, float height) {
 }
 
 static void UpdateAnim(SpriteImpl *s, float dt) {
+    if (s->actor) {
+        s->actor->update(s, dt);
+        return;
+    }
     if (s->anim < 0 || s->animDone) return;
     const Anim *a = &W.anims[s->anim];
     s->animTime += dt;

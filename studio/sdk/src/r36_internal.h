@@ -69,9 +69,6 @@ void R36InternalOnClose(void (*close)(void));   // called once, before the windo
 bool R36InternalSaveText(const char *path, const char *text);
 char *R36InternalLoadText(const char *path);
 
-// assets2d.c
-void R36InternalAddSheet(const char *key, Image image, int frameWidth, int frameHeight);   // takes the image (premultiplied RGBA)
-bool R36InternalHasAnim(const char *key);
 
 // keyboard.c
 bool R36InternalKeyboardUpdate(const bool *down, const bool *prev, Vector2 stick, Vector2 rightStick, float dt);   // true: it has the buttons

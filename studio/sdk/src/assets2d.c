@@ -42,13 +42,13 @@ void *W2Grow(void *array, int count, int *capacity, size_t item) {
 
 
 // Takes the image (and unloads it).
-static void AddSheetTexture(const char *key, Image img, int fw, int fh, bool premultiplied) {
+static void AddSheetTexture(const char *key, Image img, int fw, int fh) {
     if (!img.data) {
         R36Log("2d: sheet '%s': no image", key);
         return;
     }
     ImageFormat(&img, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
-    if (!premultiplied) ImageAlphaPremultiply(&img);
+    ImageAlphaPremultiply(&img);
     int i = W2FindSheet(key);
     if (i < 0) {
         W.sheets = W2Grow(W.sheets, W.sheetCount, &W.sheetCap, sizeof(Sheet));
@@ -81,17 +81,11 @@ void R36LoadSheet(const char *key, const char *path, int frameWidth, int frameHe
         R36Log("2d: cannot load sheet '%s' from %s", key, path);
         return;
     }
-    AddSheetTexture(key, img, frameWidth, frameHeight, false);
+    AddSheetTexture(key, img, frameWidth, frameHeight);
 }
-
-void R36InternalAddSheet(const char *key, Image image, int frameWidth, int frameHeight) {
-    AddSheetTexture(key, image, frameWidth, frameHeight, true);
-}
-
-bool R36InternalHasAnim(const char *key) { return W2FindAnim(key) >= 0; }
 
 void R36AddSheet(const char *key, Image image, int frameWidth, int frameHeight) {
-    AddSheetTexture(key, ImageCopy(image), frameWidth, frameHeight, false);
+    AddSheetTexture(key, ImageCopy(image), frameWidth, frameHeight);
 }
 
 bool R36SheetFrameSize(const char *key, float *width, float *height) {

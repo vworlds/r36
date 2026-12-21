@@ -1,21 +1,46 @@
 // Characters (r36_character.h): what they wear, their files, their sprites and the editor, without a window.
 #include <gtest/gtest.h>
 
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <vector>
 
 #include "../src/character.h"
 #include "r36.h"
 
 namespace {
 
+const char *const ANIMATIONS[] = {"idle", "run", "stun", "attack", "attack_bow", "attack_magic", "skill", "skill_bow", "skill_magic", "death"};
+
 R36Character Hero() { return R36NewCharacter(); }
 
-int Pixels(const Image &img) {
-    int n = 0;
-    for (int i = 0; i < img.width * img.height; i++) n += ((Color *)img.data)[i].a > 0;
-    return n;
+std::vector<CharQuad> Quads(const R36Character &c, const char *anim = "idle", float time = 0, bool turned = false) {
+    CharItem items[CHAR_MAX_ITEMS];
+    std::vector<CharQuad> quads(CHAR_MAX_ITEMS);
+    int n = R36InternalCharacterItems(&c, turned, items);
+    R36InternalCharacterQuads(&c, items, n, R36InternalClipFor(&c, R36InternalClip(anim)), time, turned, quads.data());
+    quads.resize((size_t)n);
+    return quads;
+}
+
+// What a person looks like, 100x100 art pixels, painted as the GPU does.
+std::vector<unsigned> Picture(const R36Character &c) {
+    static const Image atlas = R36InternalCharacterAtlas();
+    std::vector<unsigned> out(100 * 100);
+    for (const CharQuad &q : Quads(c)) {
+        Vector2 o = q.p[0], d = {q.p[1].x - o.x, q.p[1].y - o.y}, r = {q.p[3].x - o.x, q.p[3].y - o.y};   // down, right
+        float det = r.x * d.y - r.y * d.x;
+        for (int i = 0; i < 100 * 100; i++) {
+            float x = (float)(i % 100) - 49.5f - o.x, y = (float)(i / 100) - 69.5f - o.y;
+            float u = (x * d.y - y * d.x) / det, v = (r.x * y - r.y * x) / det;
+            if (u < 0 || v < 0 || u >= 1 || v >= 1) continue;
+            Color t = ColorTint(GetImageColor(atlas, (int)(q.uv[0].x + u * (q.uv[3].x - q.uv[0].x)), (int)(q.uv[0].y + v * (q.uv[1].y - q.uv[0].y))), q.tint);
+            if (t.a > 0) out[(size_t)i] = (unsigned)ColorToInt(t);
+        }
+    }
+    return out;
 }
 
 struct Editor {   // plays buttons to the editor, as r36.c does
@@ -61,11 +86,7 @@ TEST(Character, EveryPartCanBeWornAndSeen) {
             R36Character with = {}, without = {};
             with.hair = with.eyes = RED;
             ASSERT_TRUE(R36EquipIn(&with, slot, R36PartName(slot, i)));
-            int first[32];
-            Image a = R36InternalCharacterImage(&with, 1, "idle", first), b = R36InternalCharacterImage(&without, 1, "idle", first);
-            EXPECT_NE(memcmp(a.data, b.data, (size_t)(a.width * a.height * 4)), 0) << R36PartName(slot, i);
-            UnloadImage(a);
-            UnloadImage(b);
+                    EXPECT_NE(Picture(with), Picture(without)) << R36PartName(slot, i);
         }
     }
 }
@@ -112,80 +133,113 @@ TEST(Character, SavesInANewFolder) {
 }
 
 TEST(Character, OnlyLongHairShowsUnderAHelmet) {
-    int first[32];
-    auto painted = [&](const char *hair) {
+    auto pieces = [&](const char *hair) {
         R36Character c = {};
         if (hair) R36Equip(&c, hair);
         R36Equip(&c, "iron_helmet");
-        return R36InternalCharacterImage(&c, 1, "idle", first);
+        return Quads(c).size();
     };
-    Image bald = painted(nullptr), shortHair = painted("hair_31"), longHair = painted("hair_17");
-    EXPECT_EQ(Pixels(shortHair), Pixels(bald));
-    EXPECT_GT(Pixels(longHair), Pixels(bald));
-    for (Image i : {bald, shortHair, longHair}) UnloadImage(i);
+    EXPECT_EQ(pieces("hair_31"), pieces(nullptr));
+    EXPECT_EQ(pieces("hair_17"), pieces(nullptr) + 1);
 }
 
-// The frame has room for everything: nothing is cut off, whatever it holds and does, on a horse or not.
-TEST(Character, FitsItsFrame) {
-    const char **anims;
-    int n = R36InternalCharacterAnims(&anims);
-    for (int horse = 0; horse < 2; horse++) {
+// The 2D layer skips actors further than this from the view: nothing may reach further, whatever it holds and does.
+TEST(Character, StaysWithinReach) {
+    for (int horse = 0; horse < 2; horse++)
         for (int i = 0; i < R36PartCount(R36_SLOT_HAND); i++) {
             R36Character c = Hero();
             R36EquipIn(&c, R36_SLOT_HAND, R36PartName(R36_SLOT_HAND, i));
             R36EquipIn(&c, R36_SLOT_OTHER_HAND, R36PartName(R36_SLOT_HAND, i));
             if (horse) R36Equip(&c, "red_horse");
-            for (int a = 0; a < n; a++) {
-                for (int t = 0; t <= 15; t++) {
-                    Rectangle b = R36InternalCharacterBounds(&c, anims[a], R36CharacterAnimSeconds(anims[a]) * t / 15.01f);
-                    ASSERT_TRUE(b.x >= -CHAR_CELL_W / 2 && b.x + b.width <= CHAR_CELL_W / 2 && b.y >= -CHAR_FEET &&
-                                b.y + b.height <= CHAR_CELL_H - CHAR_FEET)
-                        << anims[a] << " with " << R36PartName(R36_SLOT_HAND, i) << (horse ? " on a horse" : "");
-                }
-            }
+            for (const char *a : ANIMATIONS)
+                for (int t = 0; t <= 15; t++)
+                    for (const CharQuad &q : Quads(c, a, R36CharacterAnimSeconds(a) * t / 15.01f))
+                        for (Vector2 p : q.p) ASSERT_LT(fmaxf(fabsf(p.x), fabsf(p.y)), 90) << a << " with " << R36PartName(R36_SLOT_HAND, i);
         }
-    }
 }
 
-TEST(Character, SheetsMakeSpritesAndNewWeaponsShow) {
+TEST(Character, TurnedItIsMirroredAndItsHandsChangePlaces) {
     R36Character c = Hero();
-    ASSERT_TRUE(R36CharacterSheet(&c, "hero", 3, NULL));
-    float w, h;
-    ASSERT_TRUE(R36SheetFrameSize("hero", &w, &h));
-    EXPECT_EQ(w, CHAR_CELL_W * 3);
-    EXPECT_EQ(h, CHAR_CELL_H * 3);
-    R36Sprite *s = R36AddCharacter(400, 600, "hero");
-    EXPECT_STREQ(s->anim, "hero.idle");
-    R36CharacterBody(s);
-    EXPECT_FLOAT_EQ(s->y - s->originY * h + s->body.offsetY + s->body.height, 600);   // it stands on its feet
-    EXPECT_FLOAT_EQ(s->x - s->originX * w + s->body.offsetX + s->body.width / 2, 400);
-    for (const char *a : {"idle", "run", "stun", "attack", "attack_bow", "attack_magic", "skill", "skill_bow", "skill_magic", "death"})
-        EXPECT_TRUE(R36InternalHasAnim(TextFormat("hero.%s", a))) << a;
-
-    R36Play(s, "hero.run");
+    size_t bare = Quads(c).size();
     R36Equip(&c, "fire_sword");
-    ASSERT_TRUE(R36CharacterSheet(&c, "hero", 3, NULL));
-    EXPECT_STREQ(s->anim, "hero.run");   // goes on, with the sword
+    auto right = Quads(c), left = Quads(c, "idle", 0, true);
+    ASSERT_EQ(right.size(), bare + 1);
+    ASSERT_EQ(left.size(), right.size());
+    R36Character only = {};
+    R36Equip(&only, "fire_sword");
+    float u = 0;   // the sword's place in the atlas
+    for (const CharQuad &q : Quads(only)) {
+        bool body = false;
+        for (const CharQuad &b : Quads(R36Character{})) body = body || (b.uv[0].x == q.uv[0].x && b.uv[0].y == q.uv[0].y);
+        if (!body) u = q.uv[0].x + q.uv[0].y * 1000;
+    }
+    size_t atRight = 0, atLeft = 0;
+    for (size_t i = 0; i < right.size(); i++) {
+        if (right[i].uv[0].x + right[i].uv[0].y * 1000 == u) atRight = i;
+        if (left[i].uv[3].x + left[i].uv[3].y * 1000 == u) atLeft = i;
+    }
+    EXPECT_FLOAT_EQ(right[atRight].p[0].x, -left[atLeft].p[3].x);
+    EXPECT_LT(atRight, right.size() / 2);   // behind the body
+    EXPECT_GT(atLeft, left.size() / 2);     // in front of it
+}
 
-    ASSERT_TRUE(R36CharacterSheet(&c, "guard", 2, "idle, attack"));
-    EXPECT_TRUE(R36InternalHasAnim("guard.attack"));
-    EXPECT_FALSE(R36InternalHasAnim("guard.attack_bow"));
-    EXPECT_FALSE(R36CharacterSheet(&c, "nobody", 2, "dance"));
+TEST(Actor, StandsOnItsFeetAndHasThePersonsBody) {
+    R36Sprite *s = R36AddActor(400, 600, nullptr);
+    ASSERT_NE(s->character, nullptr);
+    EXPECT_STREQ(s->anim, "idle");
+    R36EnableBody(s);
+    EXPECT_FLOAT_EQ(R36Height(s), 28 * 3);
+    EXPECT_FLOAT_EQ(s->y - s->originY * R36Height(s) + s->body.offsetY + s->body.height, 600);
+    EXPECT_FLOAT_EQ(s->x - s->originX * R36Width(s) + s->body.offsetX + s->body.width / 2, 400);
+    R36Sprite *wall = R36AddZone(430, 500, 50, 200);
+    EXPECT_FALSE(R36Overlaps(s, wall));
+    s->x += 20;
+    EXPECT_TRUE(R36Overlaps(s, wall));
+    EXPECT_TRUE(R36Equip(s->character, "fire_sword"));
+    R36Destroy(s);
+    R36World2DUpdate(1 / 60.0f);
     R36World2DReset();
 }
 
-TEST(Character, ASwordAddsPixels) {
+TEST(Actor, AttacksPlayOnceOverWhatItDoes) {
+    R36Sprite *s = R36AddActor(0, 0, nullptr);
+    auto wait = [&](float seconds, const char *every) {
+        for (float t = 0; t < seconds; t += 1 / 60.0f) {
+            if (every) R36Act(s, every);
+            R36World2DUpdate(1 / 60.0f);
+        }
+    };
+    R36Act(s, "run");
+    wait(0.2f, "run");
+    EXPECT_NEAR(R36ActTime(s), 0.2f, 0.03f);   // saying it again does not start it again
+    R36Act(s, "attack");
+    EXPECT_STREQ(s->anim, "attack");
+    EXPECT_FALSE(R36AnimDone(s));
+    wait(0.1f, "idle");
+    EXPECT_STREQ(s->anim, "attack");           // not interrupted
+    wait(R36CharacterAnimSeconds("attack"), "idle");
+    EXPECT_STREQ(s->anim, "idle");
+    EXPECT_TRUE(R36AnimDone(s));
+    R36Act(s, "attack");
+    R36Act(s, "death");                        // that does interrupt
+    wait(R36CharacterAnimSeconds("death") + 1, "run");
+    R36Act(s, "attack");
+    EXPECT_STREQ(s->anim, "death");            // and it stays down
+    EXPECT_TRUE(R36AnimDone(s));
+    R36StopAct(s);
+    EXPECT_STREQ(s->anim, "idle");
+    R36World2DReset();
+}
+
+TEST(Actor, AttacksWithWhatItHolds) {
     R36Character c = Hero();
-    int first[32];
-    Image without = R36InternalCharacterImage(&c, 2, "idle run", first);
-    EXPECT_EQ(first[0], 0);
-    EXPECT_GT(first[1], 0);
-    EXPECT_EQ(first[2], -1);
-    R36Equip(&c, "long_sword");
-    Image with = R36InternalCharacterImage(&c, 2, "idle run", first);
-    EXPECT_GT(Pixels(with), Pixels(without) + 100);
-    UnloadImage(without);
-    UnloadImage(with);
+    int attack = R36InternalClip("attack"), skill = R36InternalClip("skill"), run = R36InternalClip("run");
+    EXPECT_EQ(R36InternalClipFor(&c, attack), attack);
+    R36Equip(&c, "elf_bow");
+    EXPECT_EQ(R36InternalClipFor(&c, attack), R36InternalClip("attack_bow"));
+    EXPECT_EQ(R36InternalClipFor(&c, run), run);
+    R36Equip(&c, "staff");
+    EXPECT_EQ(R36InternalClipFor(&c, skill), R36InternalClip("skill_magic"));
 }
 
 TEST(Character, RandomOnesAreWhole) {

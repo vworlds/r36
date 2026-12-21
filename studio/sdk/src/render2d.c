@@ -20,11 +20,6 @@
 // ------------------------------------------------------------------------------------------------ drawing
 
 
-static Color Premul(Color tint, float alpha) {
-    float a = fminf(fmaxf(alpha, 0), 1) * tint.a / 255.0f;
-    return (Color){(unsigned char)(tint.r * a), (unsigned char)(tint.g * a), (unsigned char)(tint.b * a), (unsigned char)(255 * a)};
-}
-
 // A quad with a texture coordinate per corner (uv[i] for p[i]): corners in screen pixels (top-left, bottom-left,
 // bottom-right, top-right). Turned tiles need this: a diagonal flip is not a rectangle of the texture.
 void W2QuadUV(unsigned tex, const Vector2 *p, const Vector2 *uv, float z, Color c) {
@@ -250,7 +245,12 @@ void R36World2DDraw(void) {
         bool opaqueSolid = o->blend == R36_BLEND_NORMAL && o->alpha >= 1 && o->tint.a == 255;
         SetBlend(o->blend);
         switch (o->kind_) {
-            case K_SPRITE: DrawSprite((SpriteImpl *)o, z); break;
+            case K_SPRITE: {
+                const SpriteImpl *s = (const SpriteImpl *)o;
+                if (s->actor) s->actor->draw(s, z, 0.98f / (float)(n + 1));
+                else DrawSprite(s, z);
+                break;
+            }
             case K_TEXT: DrawText2D((TextImpl *)o, z); break;
             case K_LAYER:
             case K_TILELAYER:

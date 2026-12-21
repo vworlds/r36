@@ -5,7 +5,7 @@
 # Options, in pixels from the picture's top left:
 #   at=x,y      where the picture's top left goes on the 32x32 sheet of its kind (default 0,0: it is a whole sheet)
 #   pivot=x,y   the point put on the joint: a weapon's grip, the middle of a head, a cape's top
-#   shield / bow   how it is held
+#   shield / bow / magic   how it is held, and how it attacks
 # Sheets (32x32): shirts and armor have the far sleeve left of x=10, the body in the middle and the near sleeve from
 # x=22; pants have the far leg left of x=16.
 
@@ -118,7 +118,7 @@ orange_pants       pants/New_Pant_06
 red_pants          pants/New_Pant_07
 white_pants        pants/New_Pant_08
 green_pants        pants/New_Pant_09
-red_shoes          pants/New_Pant_10
+red_shoes          pants/New_Pant_10   at=0,2
 tan_pants          pants/New_Pant_11
 violet_pants       pants/New_Pant_12
 white_fluff_pants  pants/F_SR_Pants       at=10,14
@@ -197,9 +197,9 @@ halberd            weapons/New_weapon_02  pivot=17.5,37
 trident            weapons/New_Weapon_16  pivot=16.5,20
 pitchfork          weapons/New_Weapon_14  pivot=16.5,19
 lance              weapons/New_Weapon_13  pivot=15.5,28
-staff              spum/Ward_1            pivot=3.5,16.5
-ruby_wand          weapons/New_Weapon_03  pivot=16.5,21
-scepter            weapons/New_Weapon_18  pivot=15.5,20
+staff              spum/Ward_1            pivot=3.5,16.5 magic
+ruby_wand          weapons/New_Weapon_03  pivot=16.5,21 magic
+scepter            weapons/New_Weapon_18  pivot=15.5,20 magic
 bow                weapons/Bow_1          pivot=7,8 bow
 wooden_bow         weapons/New_Weapon_12  pivot=13.5,16.5 bow
 silver_bow         weapons/New_Weapon_10  pivot=12.5,16.5 bow

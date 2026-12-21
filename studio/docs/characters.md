@@ -1,8 +1,8 @@
 # Characters: people made of parts
 
 A character is a person put together from parts: eyes, hair, clothes, armour, a helmet, a cape, weapons, a shield, even a
-horse. All of them share one skeleton, so everyone can stand, run, fight and fall whatever they wear. You keep the character
-in memory as a small value; when it finds a sword you equip the sword and make its sprites again.
+horse. All of them share one skeleton, so everyone can stand, run, fight and fall whatever they wear. Your game says where a
+character is and what it does; r36 composes and animates it. There are no sprite sheets to make or load.
 
 ## Make one
 
@@ -25,60 +25,63 @@ Slots: `eyes hair beard shirt pants armor helmet back hand other_hand mount`.
 ## Put it in the game
 
 ```c
-static R36Character hero;       // what the hero looks like and carries
-static R36Sprite *sprite;
+static R36Sprite *hero;
 
 static void Create(void) {      // a scene's create
-    if (!R36LoadCharacter(&hero, "assets/characters/ana.json")) hero = R36NewCharacter();
-    R36CharacterSheet(&hero, "hero", 3, "idle run attack death");
-    sprite = R36AddCharacter(200, 600, "hero");    // its feet at 200, 600
-    R36CharacterBody(sprite);                      // physics, as big as the person
+    hero = R36AddActor(200, 600, "assets/characters/ana.json");   // its feet at 200, 600
+    R36EnableBody(hero);                                          // physics, as big as the person
+    R36CameraFollow(hero, 0.1f);
+}
+
+static void Update(float dt) {
+    float x = R36Stick(0).x;
+    hero->body.vx = x * 260;
+    if (x != 0) hero->flipX = x < 0;                 // characters look right; flipX turns them round
+    R36Act(hero, x != 0 ? "run" : "idle");           // fine to say every frame
+    if (R36ButtonPressed(R36_A)) R36Act(hero, "attack");   // once, and then back to what it was doing
 }
 
 static void PickUpSword(void) {
-    R36Equip(&hero, "fire_sword");
-    R36CharacterSheet(&hero, "hero", 3, "idle run attack death");   // the sprite holds it from now on
+    R36Equip(hero->character, "fire_sword");         // it holds it from now on
     R36PlaySfx(R36_SFX_POWERUP);
 }
 ```
 
-Then it is a sprite like any other: `R36Play(sprite, "hero.run")`, `sprite->flipX = true` to look left (characters look
-right), `R36AnimDone(sprite)` at the end of an attack.
+An actor is an `R36Sprite`: bodies, colliders, groups, tweens, `depth`, `tint`, `alpha`, `angle` and `R36Destroy` work as with
+any other. `scaleX` and `scaleY` start at 3 (a person about 85 pixels tall), or 1 in pixel-art games; set them before
+`R36EnableBody`.
 
-- **Animations:** `idle run stun` repeat; `attack attack_bow attack_magic skill skill_bow skill_magic death` play once. Use
-  `attack` for swords, axes and spears, `attack_bow` with bows, `attack_magic` with staffs and wands. The `skill` ones are
-  bigger and jump by themselves. For walking, play `run` at a lower speed; for jumping, `run` or `idle` in the air.
-- **One key per look.** Enemies that look the same share a sheet: call `R36CharacterSheet` once, then `R36AddCharacter` for
-  each. Different looks need different keys.
-- **Equip in the right place:** a shield goes to the other hand by itself. A second weapon: `R36EquipIn(&hero,
-  R36_SLOT_OTHER_HAND, "dagger")`. Under a helmet only long hair shows, at the neck; it
-  is all back when the helmet comes off. Take things off with `R36Unequip`.
-- **What does it hold?** `R36Equipped(&hero, R36_SLOT_HAND)` gives the name (or NULL), handy for damage tables.
+- **What it does:** `idle run stun` go on until you say another. `attack skill death` play once over it, and saying `run`
+  meanwhile does not interrupt them. The attack is the right one for what it holds: a swing, a bow shot or a spell.
+  (`attack_bow attack_magic skill_bow skill_magic` ask for one in particular, say a spell with empty hands.) `skill` is a
+  bigger attack that jumps by itself. After `death` it stays down until `R36StopAct(hero)`.
+- **Walking, jumping:** `R36SetActSpeed(hero, 0.5f)` makes `run` a walk; in the air, `run` or `idle`.
+- **When the blow lands:** `hero->anim` is what it is doing and `R36ActTime(hero)` for how long, so hit when `anim` is
+  `"attack"` and the time passes 0.15 or so (once per attack). `R36AnimDone(hero)`: the last attack, skill or death has ended.
+- **A crowd:** `R36AddActor(x, y, NULL)` and then `*sprite->character = R36RandomCharacter()`. Everyone can look different:
+  it costs no more. The console draws 60 of them at 60 fps. Keep them at the same `depth`.
+- **Equip in the right place:** a shield goes to the other hand by itself. A second weapon: `R36EquipIn(hero->character,
+  R36_SLOT_OTHER_HAND, "dagger")`. Under a helmet only long hair shows, at the neck; it is all back when the helmet comes
+  off. Take things off with `R36Unequip`.
+- **What does it hold?** `R36Equipped(hero->character, R36_SLOT_HAND)` gives the name (or NULL), handy for damage tables.
 - **Items on the floor, shops, inventories:** `R36DrawPart("fire_sword", x, y, 3, WHITE)` in an `R36Drawing` or `draw`.
-- **Horses:** `R36Equip(&hero, "white_horse")`, and it rides; `R36Unequip(&hero, R36_SLOT_MOUNT)` to get off.
-- **Pixel-art games** (a small canvas such as 320x240 with `.pixelArt = true`): scale 1.
-
-## Speed
-
-Making a sheet takes a moment on the console: at scale 3, about 75 ms for three animations and 200 ms for all ten. So call
-it when something changes (a pickup, a new level), not every frame, and name only the animations the game uses
-(`"idle run attack"`). It also saves memory: a sheet with all of them at scale 3 takes about 26 MB. For many different people on screen at once, `R36DrawCharacter` draws one without any sheet (about 20
-small quads from one texture) from an `R36Drawing`.
+- **Horses:** `R36Equip(hero->character, "white_horse")`, and it rides; `R36Unequip(hero->character, R36_SLOT_MOUNT)` to get
+  off. The body stays the person's: make it bigger with `R36SetBodySize` if the horse should bump into things too.
+- **Games without the 2D layer** (Flecs, or their own drawing): keep an `R36Character` (a plain value) wherever you like and
+  call `R36DrawCharacter(&c, "run", time, x, y, 3, lookingLeft)` in `draw`.
 
 ## The editor inside the game
 
 One call opens it over the game, like the on-screen keyboard. It takes the buttons until the player is done:
 
 ```c
-if (R36ButtonPressed(R36_Y)) R36CharacterEditorOpen(&hero, R36_EDITOR_NO_WEAPONS);   // weapons must be found
-if (R36CharacterEditorResult() == R36_EDITOR_DONE) {
-    R36SaveCharacter(&hero, "saves/hero.json");
-    R36CharacterSheet(&hero, "hero", 3, "idle run attack death");
-}
+if (R36ButtonPressed(R36_Y)) R36CharacterEditorOpen(hero->character, R36_EDITOR_NO_WEAPONS);   // weapons must be found
+if (R36CharacterEditorResult() == R36_EDITOR_DONE) R36SaveCharacter(hero->character, "saves/hero.json");
 ```
 
 Characters the player makes go in `saves/` (in browsers they are kept in the browser): `r36 push` never deletes that folder. At the
-start of the game, try `saves/hero.json` first and then the one in `assets/`.
+start of the game, add the actor from `assets/` and then `R36LoadCharacter(hero->character, "saves/hero.json")`: without that
+file it changes nothing.
 
 ## Adding parts to the studio
 

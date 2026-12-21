@@ -1,11 +1,12 @@
-// character.c - characters made of parts (r36_character.h): what they wear, their JSON files, and their pictures:
-// drawn directly with the GPU or, for the 2D layer's sprites, painted into a sheet by the CPU (no window needed).
+// character.c - characters made of parts (r36_character.h): what they wear, their JSON files, and their pictures: which
+// pieces of the atlas go where at any moment. actor.c puts them in the 2D layer.
 // The parts, skeleton and animations are tables made by sdk/tools/make_characters.py. The editor is
 // character_editor.c. Games that use none of this do not link it.
 #include "r36_internal.h"
 #include "character.h"
 #include "cJSON.h"
 #include "r36_character_png.h"
+#include "rlgl.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -185,14 +186,26 @@ bool R36SaveCharacter(const R36Character *c, const char *path) {
 
 typedef struct Joint { float a, b, c, d, x, y; } Joint;
 
-static int FindClip(const char *name) {
+int R36InternalClip(const char *name) {
     for (int i = 0; name && i < CHAR_CLIPS; i++)
         if (strcmp(CLIPS[i].name, name) == 0) return i;
     return -1;
 }
 
+const char *R36InternalClipName(int clip) { return CLIPS[clip].name; }
+float R36InternalClipSeconds(int clip) { return CLIPS[clip].seconds; }
+bool R36InternalClipLoops(int clip) { return CLIPS[clip].loop; }
+
+int R36InternalClipFor(const R36Character *c, int clip) {
+    int weapon = c->parts[R36_SLOT_HAND] - 1, kind = weapon >= 0 && weapon < CHAR_PARTS ? PARTS[weapon].kind : KIND_PLAIN;
+    if (kind != KIND_BOW && kind != KIND_MAGIC) return clip;
+    if (strcmp(CLIPS[clip].name, "attack") == 0) return R36InternalClip(kind == KIND_BOW ? "attack_bow" : "attack_magic");
+    if (strcmp(CLIPS[clip].name, "skill") == 0) return R36InternalClip(kind == KIND_BOW ? "skill_bow" : "skill_magic");
+    return clip;
+}
+
 float R36CharacterAnimSeconds(const char *animation) {
-    int i = FindClip(animation);
+    int i = R36InternalClip(animation);
     return i < 0 ? 0 : CLIPS[i].seconds;
 }
 
@@ -214,8 +227,8 @@ static void Pose(int clip, float time, bool mounted, Joint out[CHAR_NODES]) {
         v[TRACKS[t].node][TRACKS[t].channel] = at[0] + (at[1] - at[0]) * (u - step);
     }
     v[0][1] = mounted ? v[0][1] - CHAR_SEAT : 0;   // node 0: the rider
-    for (int n = 0; n < CHAR_NODES; n++) {
-        float s = sinf(v[n][2] * DEG2RAD), c = cosf(v[n][2] * DEG2RAD);
+    for (int n = 0; n < (mounted ? CHAR_NODES : CHAR_MOUNT_NODE); n++) {   // (the mount's nodes are the last ones)
+        float turn = v[n][2] * DEG2RAD, s = turn != 0 ? sinf(turn) : 0, c = turn != 0 ? cosf(turn) : 1;
         Joint m = {c * v[n][3], s * v[n][3], -s * v[n][4], c * v[n][4], v[n][0], v[n][1]};
         if (NODES[n].parent >= 0) {
             Joint p = out[NODES[n].parent];
@@ -228,8 +241,6 @@ static void Pose(int clip, float time, bool mounted, Joint out[CHAR_NODES]) {
 
 // ----------------------------------------------------------------------------------- what to draw, back to front
 
-typedef struct Item { short piece, order; unsigned char spot, cut; } Item;   // cut: rows left out at the top
-#define MAX_ITEMS 64
 #define HAIR_CUT 3   // under a helmet, hair shows from this far below the middle of the head
 
 // Seen from its other side (turned), what one hand has in front of the body the other one has behind it.
@@ -242,7 +253,7 @@ static int Order(int spot, bool turned) {
     return SPOTS[spot].order;
 }
 
-static int Items(const R36Character *c, bool turned, Item *items) {
+int R36InternalCharacterItems(const R36Character *c, bool turned, CharItem *items) {
     int n = 0;
     // The animations aim a bow with the arm in front: with a bow, the two hands change places.
     int weapon = c->parts[R36_SLOT_HAND] - 1;
@@ -252,7 +263,7 @@ static int Items(const R36Character *c, bool turned, Item *items) {
     for (int s = -1; s < R36_SLOT_COUNT; s++) {
         int part = s < 0 ? CHAR_PARTS : c->parts[s] - 1;   // -1: the body
         if (part < 0 || part > CHAR_PARTS) continue;
-        for (int p = PARTS[part].first; p < PARTS[part].first + PARTS[part].count && n < MAX_ITEMS; p++) {
+        for (int p = PARTS[part].first; p < PARTS[part].first + PARTS[part].count && n < CHAR_MAX_ITEMS; p++) {
             int spot = PIECES[p].spot;
             if (s == (bow ? R36_SLOT_HAND : R36_SLOT_OTHER_HAND)) spot = spot == SPOT_HAND_SHIELD ? SPOT_OTHER_HAND_SHIELD : SPOT_OTHER_HAND;
             int cut = 0, order = Order(spot, turned);
@@ -263,7 +274,7 @@ static int Items(const R36Character *c, bool turned, Item *items) {
             }
             int i = n++;
             for (; i > 0 && items[i - 1].order > order; i--) items[i] = items[i - 1];
-            items[i] = (Item){(short)p, (short)order, (unsigned char)spot, (unsigned char)cut};
+            items[i] = (CharItem){(short)p, (short)order, (unsigned char)spot, (unsigned char)cut};
         }
     }
     return n;
@@ -280,7 +291,32 @@ static Color Tint(const R36Character *c, int spot) {
     return t;
 }
 
+void R36InternalCharacterQuads(const R36Character *c, const CharItem *items, int n, int clip, float time, bool turned, CharQuad *out) {
+    Joint pose[CHAR_NODES];
+    Pose(clip, time, c->parts[R36_SLOT_MOUNT] > 0, pose);
+    for (int i = 0; i < n; i++) {
+        int p = items[i].piece, cut = items[i].cut;
+        Joint m = pose[SPOTS[items[i].spot].node];
+        float x0 = -PIECES[p].px, y0 = cut - PIECES[p].py, x1 = x0 + PIECES[p].w, y1 = y0 + PIECES[p].h - cut;
+        float u0 = PIECES[p].x, v0 = (float)(PIECES[p].y + cut), u1 = u0 + PIECES[p].w, v1 = (float)(PIECES[p].y + PIECES[p].h);
+        const Vector2 at[4] = {{x0, y0}, {x0, y1}, {x1, y1}, {x1, y0}}, uv[4] = {{u0, v0}, {u0, v1}, {u1, v1}, {u1, v0}};
+        for (int k = 0; k < 4; k++) {
+            int from = turned ? 3 - k : k;   // mirrored, the corners go the other way round
+            float x = m.a * at[from].x + m.c * at[from].y + m.x, y = m.b * at[from].x + m.d * at[from].y + m.y;
+            out[i].p[k] = (Vector2){turned ? -x : x, y};
+            out[i].uv[k] = uv[from];
+        }
+        out[i].tint = Tint(c, items[i].spot);
+    }
+}
+
 // -------------------------------------------------------------------------------------------- drawn by the GPU
+
+Image R36InternalCharacterAtlas(void) {
+    Image img = LoadImageFromMemory(".png", R36_CHARACTER_PNG, (int)sizeof R36_CHARACTER_PNG);
+    ImageFormat(&img, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+    return img;
+}
 
 static Texture2D atlasTexture;
 
@@ -292,7 +328,7 @@ void R36InternalCharacterClose(void) {   // the window is about to close
 static bool AtlasTexture(void) {
     if (atlasTexture.id) return true;
     if (!IsWindowReady()) return false;
-    Image img = LoadImageFromMemory(".png", R36_CHARACTER_PNG, (int)sizeof R36_CHARACTER_PNG);
+    Image img = R36InternalCharacterAtlas();
     atlasTexture = LoadTextureFromImage(img);
     UnloadImage(img);
     SetTextureFilter(atlasTexture, TEXTURE_FILTER_POINT);
@@ -301,22 +337,24 @@ static bool AtlasTexture(void) {
 }
 
 void R36DrawCharacter(const R36Character *c, const char *animation, float time, float x, float y, float scale, bool flipX) {
-    int clip = FindClip(animation);
     if (!AtlasTexture()) return;
-    Joint pose[CHAR_NODES];
-    Item items[MAX_ITEMS];
-    Pose(clip < 0 ? 0 : clip, time, c->parts[R36_SLOT_MOUNT] > 0, pose);
-    int n = Items(c, flipX, items);
+    CharItem items[CHAR_MAX_ITEMS];
+    CharQuad quads[CHAR_MAX_ITEMS];
+    int clip = R36InternalClip(animation), n = R36InternalCharacterItems(c, flipX, items);
+    R36InternalCharacterQuads(c, items, n, R36InternalClipFor(c, clip < 0 ? 0 : clip), time, flipX, quads);
+    rlSetTexture(atlasTexture.id);
+    rlBegin(RL_QUADS);
+    rlNormal3f(0, 0, 1);
     for (int i = 0; i < n; i++) {
-        int p = items[i].piece, cut = items[i].cut;
-        Joint m = pose[SPOTS[items[i].spot].node];
-        // only the last node of a chain is ever scaled, so this is a turn and a scale along the piece's own axes
-        float w = PIECES[p].w * hypotf(m.a, m.b) * scale, h = (PIECES[p].h - cut) * hypotf(m.c, m.d) * scale;
-        float px = PIECES[p].px / PIECES[p].w * w, py = (PIECES[p].py - cut) * hypotf(m.c, m.d) * scale, angle = atan2f(m.b, m.a) * RAD2DEG;
-        Rectangle from = {PIECES[p].x, PIECES[p].y + cut, flipX ? -PIECES[p].w : PIECES[p].w, PIECES[p].h - cut};
-        DrawTexturePro(atlasTexture, from, (Rectangle){x + (flipX ? -m.x : m.x) * scale, y + m.y * scale, w, h},
-                       (Vector2){flipX ? w - px : px, py}, flipX ? -angle : angle, Tint(c, items[i].spot));
+        const CharQuad *q = &quads[i];
+        rlColor4ub(q->tint.r, q->tint.g, q->tint.b, q->tint.a);
+        for (int k = 0; k < 4; k++) {
+            rlTexCoord2f(q->uv[k].x / (float)atlasTexture.width, q->uv[k].y / (float)atlasTexture.height);
+            rlVertex2f(x + q->p[k].x * scale, y + q->p[k].y * scale);
+        }
     }
+    rlEnd();
+    rlSetTexture(0);
 }
 
 // A part as it is worn, turned as in its picture: the pieces around the joints of a standing person.
@@ -360,160 +398,3 @@ void R36DrawPart(const char *part, float x, float y, float scale, Color tint) {
 }
 
 int R36InternalPartIndex(R36CharacterSlot slot, int index) { return FirstPart(slot) + index; }
-
-// ---------------------------------------------------------------------------------- sheets, painted by the CPU
-
-#define SHEET_FPS 15
-#define SHEET_WIDTH 2048   // at most, in pixels
-
-static Color *atlasPixels;   // kept: a game makes sheets again and again
-static int atlasWidth;
-
-static bool AtlasPixels(void) {
-    if (atlasPixels) return true;
-    Image img = LoadImageFromMemory(".png", R36_CHARACTER_PNG, (int)sizeof R36_CHARACTER_PNG);
-    if (!img.data) return false;
-    ImageFormat(&img, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
-    atlasPixels = img.data;
-    atlasWidth = img.width;
-    return true;
-}
-
-// Premultiplied, as the 2D layer wants its textures: converting a whole sheet afterwards took longer than painting it.
-static Color Over(Color s, Color to) {
-    int rest = 255 - s.a;
-    return (Color){(unsigned char)((s.r * s.a + to.r * rest) / 255), (unsigned char)((s.g * s.a + to.g * rest) / 255),
-                   (unsigned char)((s.b * s.a + to.b * rest) / 255), (unsigned char)(s.a + to.a * rest / 255)};
-}
-
-// Paints one frame into the cell whose top left is `cell`. Returns the bounds of the painted pixels' area in art pixels
-// from the feet (also what falls outside the cell), for the tests.
-static Rectangle Paint(const R36Character *c, const Item *items, int n, int clip, float time, int scale, Color *cell, int stride) {
-    Joint pose[CHAR_NODES];
-    Pose(clip, time, c->parts[R36_SLOT_MOUNT] > 0, pose);
-    int cw = CHAR_CELL_W * scale, ch = CHAR_CELL_H * scale;
-    float bx0 = 0, by0 = 0, bx1 = 0, by1 = 0;
-    for (int i = 0; i < n; i++) {
-        int p = items[i].piece, w = PIECES[p].w, h = PIECES[p].h;
-        Joint m = pose[SPOTS[items[i].spot].node];
-        // the corners, to find the area to fill
-        float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
-        for (int k = 0; k < 4; k++) {
-            float lx = (k & 1 ? w : 0) - PIECES[p].px, ly = (k & 2 ? h : 0) - PIECES[p].py;
-            float x = m.a * lx + m.c * ly + m.x, y = m.b * lx + m.d * ly + m.y;
-            x0 = fminf(x0, x), x1 = fmaxf(x1, x), y0 = fminf(y0, y), y1 = fmaxf(y1, y);
-        }
-        bx0 = fminf(bx0, x0), bx1 = fmaxf(bx1, x1), by0 = fminf(by0, y0), by1 = fmaxf(by1, y1);
-        float det = m.a * m.d - m.b * m.c;
-        if (!cell || fabsf(det) < 1e-4f) continue;
-        int left = (int)fmaxf(0, floorf((x0 + CHAR_CELL_W / 2.0f) * scale)), right = (int)fminf(cw, ceilf((x1 + CHAR_CELL_W / 2.0f) * scale));
-        int top = (int)fmaxf(0, floorf((y0 + CHAR_FEET) * scale)), bottom = (int)fminf(ch, ceilf((y1 + CHAR_FEET) * scale));
-        // from a pixel of the cell back to the picture, in 16.16 steps along a row
-        float ia = m.d / det, ib = -m.b / det, ic = -m.c / det, id = m.a / det;
-        int stepX = (int)(ia / scale * 65536), stepY = (int)(ib / scale * 65536);
-        Color tint = Tint(c, items[i].spot);
-        bool plain = SPOTS[items[i].spot].tint == TINT_NONE;
-        const Color *from = atlasPixels + PIECES[p].y * atlasWidth + PIECES[p].x;
-        for (int y = top; y < bottom; y++) {
-            float dx = (left + 0.5f) / scale - CHAR_CELL_W / 2.0f - m.x, dy = (y + 0.5f) / scale - CHAR_FEET - m.y;
-            int u = (int)floorf((ia * dx + ic * dy + PIECES[p].px) * 65536), v = (int)floorf((ib * dx + id * dy + PIECES[p].py) * 65536);
-            Color *to = cell + y * stride + left;
-            for (int x = left; x < right; x++, u += stepX, v += stepY, to++) {
-                if (u < 0 || v < items[i].cut << 16 || u >= w << 16 || v >= h << 16) continue;
-                Color s = from[(v >> 16) * atlasWidth + (u >> 16)];
-                if (s.a == 0) continue;
-                if (!plain) {
-                    s.r = (unsigned char)(s.r * tint.r / 255);
-                    s.g = (unsigned char)(s.g * tint.g / 255);
-                    s.b = (unsigned char)(s.b * tint.b / 255);
-                }
-                *to = s.a == 255 ? s : Over(s, *to);
-            }
-        }
-    }
-    return (Rectangle){bx0, by0, bx1 - bx0, by1 - by0};
-}
-
-Rectangle R36InternalCharacterBounds(const R36Character *c, const char *animation, float time) {
-    Item items[MAX_ITEMS];
-    int n = Items(c, false, items);
-    return Paint(c, items, n, FindClip(animation), time, 1, NULL, 0);
-}
-
-static bool Wanted(const char *list, const char *name) {   // is `name` a word of the list?
-    size_t len = strlen(name);
-    for (const char *p = list; p && *p;) {
-        size_t word = strcspn(p, " ,");
-        if (word == len && strncmp(p, name, len) == 0) return true;
-        p += word;
-        p += strspn(p, " ,");
-    }
-    return !list;
-}
-
-static int ClipFrames(int clip) { return (int)lroundf(CLIPS[clip].seconds * SHEET_FPS) + !CLIPS[clip].loop; }
-
-Image R36InternalCharacterImage(const R36Character *c, int scale, const char *animations, int *firstFrames) {
-    int frames = 0;
-    for (int a = 0; a < CHAR_CLIPS; a++) {
-        firstFrames[a] = Wanted(animations, CLIPS[a].name) ? frames : -1;
-        if (firstFrames[a] >= 0) frames += ClipFrames(a);
-    }
-    if (frames == 0 || !AtlasPixels()) return (Image){0};
-    int cw = CHAR_CELL_W * scale, ch = CHAR_CELL_H * scale, columns = SHEET_WIDTH / cw;
-    if (columns > frames) columns = frames;
-    int rows = (frames + columns - 1) / columns, stride = columns * cw;
-    Color *pixels = calloc((size_t)stride * (size_t)(rows * ch), sizeof(Color));   // (the 2D layer frees it, as raylib does)
-    if (!pixels) return (Image){0};
-    Item items[MAX_ITEMS];
-    int n = Items(c, false, items);
-    for (int a = 0; a < CHAR_CLIPS; a++) {
-        for (int f = 0; firstFrames[a] >= 0 && f < ClipFrames(a); f++) {
-            int cell = firstFrames[a] + f;
-            // a loop's last frame leads to its first; an animation that plays once ends on its last pose
-            float time = CLIPS[a].seconds * f / (float)(CLIPS[a].loop ? ClipFrames(a) : ClipFrames(a) - 1);
-            Paint(c, items, n, a, time, scale, pixels + (cell / columns) * ch * stride + (cell % columns) * cw, stride);
-        }
-    }
-    return (Image){pixels, stride, rows * ch, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
-}
-
-int R36InternalCharacterAnims(const char ***names) {
-    static const char *all[CHAR_CLIPS];
-    for (int i = 0; i < CHAR_CLIPS; i++) all[i] = CLIPS[i].name;
-    *names = all;
-    return CHAR_CLIPS;
-}
-
-bool R36CharacterSheet(const R36Character *c, const char *key, int scale, const char *animations) {
-    int first[CHAR_CLIPS];
-    scale = scale < 1 ? 1 : scale > 8 ? 8 : scale;
-    Image img = R36InternalCharacterImage(c, scale, animations, first);
-    if (!img.data || !key) {
-        R36Log("character: no sheet '%s': %s", key ? key : "(null)", animations ? animations : "out of memory");
-        return false;
-    }
-    R36InternalAddSheet(key, img, CHAR_CELL_W * scale, CHAR_CELL_H * scale);
-    for (int a = 0; a < CHAR_CLIPS; a++) {
-        char name[128];
-        snprintf(name, sizeof name, "%s.%s", key, CLIPS[a].name);
-        float fps = CLIPS[a].loop ? ClipFrames(a) / CLIPS[a].seconds : (ClipFrames(a) - 1) / CLIPS[a].seconds;
-        if (first[a] >= 0) R36AddAnim(name, key, first[a], first[a] + ClipFrames(a) - 1, fps, CLIPS[a].loop ? R36_LOOP : 0);
-    }
-    return true;
-}
-
-R36Sprite *R36AddCharacter(float x, float y, const char *key) {
-    R36Sprite *s = R36AddSprite(x, y, key);
-    s->originY = (float)CHAR_FEET / CHAR_CELL_H;
-    char name[128];
-    snprintf(name, sizeof name, "%s.idle", key);
-    if (R36InternalHasAnim(name)) R36Play(s, name);
-    return s;
-}
-
-void R36CharacterBody(R36Sprite *s) {
-    float k = R36Height(s) / CHAR_CELL_H, w = 12 * k, h = 28 * k;
-    R36EnableBody(s);
-    R36SetBodySize(s, w, h, R36Width(s) / 2 - w / 2, CHAR_FEET * k - h);
-}

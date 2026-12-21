@@ -1,17 +1,14 @@
 // r36_character.h - characters made of parts: a person with hair, clothes, armour, weapons, even a horse, who runs,
 // fights and falls. Included by r36.h. Guide: r36 docs characters.
 //
-// A character is a small value (R36Character): design one in the character editor and load its file, or make one in
-// code. Change what it wears whenever you like and make its sprites again:
+// Design one in the character editor, add it to the scene and say what it does; r36 composes and animates it. There are
+// no sheets to make, and what it wears can change at any moment:
 //
-//   R36Character hero;
-//   R36LoadCharacter(&hero, "assets/characters/hero.json");
-//   R36CharacterSheet(&hero, "hero", 3, NULL);            // makes the sheet "hero" and animations "hero.idle"...
-//   R36Sprite *s = R36AddCharacter(400, 600, "hero");     // a sprite standing at 400, 600
-//   R36Play(s, "hero.run");
-//   ...
-//   R36Equip(&hero, "fire_sword");                        // found a sword!
-//   R36CharacterSheet(&hero, "hero", 3, NULL);            // every sprite of the sheet "hero" now wields it
+//   R36Sprite *hero = R36AddActor(400, 600, "assets/characters/hero.json");   // its feet at 400, 600
+//   R36EnableBody(hero);                              // a sprite like the others: bodies, groups, camera, tweens...
+//   R36Act(hero, moving ? "run" : "idle");            // every frame: what it does
+//   if (R36ButtonPressed(R36_A)) R36Act(hero, "attack");      // once, and then back to running
+//   R36Equip(hero->character, "fire_sword");          // found a sword! It holds it from now on
 #ifndef R36_CHARACTER_H
 #define R36_CHARACTER_H
 
@@ -26,7 +23,7 @@ extern "C" {
 // Where a part goes. Weapons, bows and shields are the same parts for both hands.
 typedef enum R36CharacterSlot {
     R36_SLOT_EYES, R36_SLOT_HAIR, R36_SLOT_BEARD, R36_SLOT_SHIRT, R36_SLOT_PANTS, R36_SLOT_ARMOR,
-    R36_SLOT_HELMET,       // while it is on, the hair does not show
+    R36_SLOT_HELMET,       // under it only long hair shows
     R36_SLOT_BACK,         // capes, quivers
     R36_SLOT_HAND,         // the weapon
     R36_SLOT_OTHER_HAND,   // a shield, or a second weapon
@@ -71,24 +68,26 @@ char *R36CharacterToJson(const R36Character *c);                  // to put in a
 bool R36CharacterFromJson(R36Character *c, const char *json);
 
 // ---------------------------------------------------------------------------------------------------------------
-// Sprites. Animations: "idle", "run", "stun" (they repeat), "attack" (swords, axes...), "attack_bow", "attack_magic",
-// "skill", "skill_bow", "skill_magic" (stronger attacks) and "death" (they play once). Characters look right: set
-// sprite->flipX to look left.
+// Actors: characters in the 2D layer. An actor is an R36Sprite whose x, y are its feet: move it, give it a body, put it in
+// groups, follow it with the camera, tween it, fade it, destroy it. It looks right; flipX turns it round, and then what
+// one hand held behind it is in front.
 
-// Makes (or makes again) the sheet `key` and its animations "<key>.idle", "<key>.run"... Sprites that already use the
-// sheet show the new look at once. scale: screen pixels per pixel of the art, 1 to 8 (at 3 a person is about 100
-// pixels tall). animations: the ones you need, e.g. "idle run attack" (NULL: all of them); fewer are faster to make and
-// take less memory. Call it when something changed, not every frame.
-bool R36CharacterSheet(const R36Character *c, const char *key, int scale, const char *animations);
+// path: a character file, or NULL (or a file that is not there): someone dressed simply. To use a character of your own:
+// *sprite->character = c. It is drawn at scale 3 (about 85 pixels tall; 1 in pixel-art games): change scaleX and scaleY.
+R36Sprite *R36AddActor(float x, float y, const char *path);
 
-// A sprite of that sheet with its feet at x, y, playing "<key>.idle".
-R36Sprite *R36AddCharacter(float x, float y, const char *key);
-// Turns on its physics body, as wide and tall as the person (not the whole frame, which has room for a swung sword).
-void R36CharacterBody(R36Sprite *s);
+// What it does. "idle", "run" and "stun" go on until you say another one, so it is fine to call this every frame.
+// "attack", "skill" (a bigger attack) and "death" play once over it: R36Act(hero, "run") does not interrupt them, and when
+// they end it goes on with what it was doing; after "death" it stays down until R36StopAct. The attack is the right one
+// for what it holds (a sword, a bow, a staff); "attack_bow", "attack_magic", "skill_bow", "skill_magic" ask for one.
+void R36Act(R36Sprite *actor, const char *what);
+void R36StopAct(R36Sprite *actor);              // stops at once and stands (also gets up after "death")
+void R36SetActSpeed(R36Sprite *actor, float speed);   // 1: normal; 0.5 makes "run" a walk
+float R36ActTime(const R36Sprite *actor);       // seconds since it began what it is doing (for the moment a blow lands)
+// actor->anim: what it is doing now, e.g. "attack". R36AnimDone(actor): the last attack, skill or death has ended.
 
-// Without a sheet: draws the character now, in draw() or an R36Drawing, with its feet at x, y. For a menu, or to have
-// many different characters without a sheet each. time: seconds since the animation started.
-// flipX: it turns round to look left, so what it holds behind it is now in front (a sprite's flipX only mirrors it).
+// Outside the 2D layer: draws a character now, in draw() or an R36Drawing, with its feet at x, y. For a menu, or a game
+// that keeps its own characters. time: seconds since the animation started.
 void R36DrawCharacter(const R36Character *c, const char *animation, float time, float x, float y, float scale, bool flipX);
 float R36CharacterAnimSeconds(const char *animation);   // how long an animation lasts (0: no such animation)
 
@@ -100,7 +99,7 @@ float R36CharacterAnimSeconds(const char *animation);   // how long an animation
 //   if (R36ButtonPressed(R36_Y)) R36CharacterEditorOpen(&hero, 0);
 //   if (R36CharacterEditorResult() == R36_EDITOR_DONE) {           // reported once
 //       R36SaveCharacter(&hero, "saves/hero.json");
-//       R36CharacterSheet(&hero, "hero", 3, NULL);
+//       *actor->character = hero;                                 // (or open it on actor->character itself)
 //   }
 
 typedef enum R36EditorState {

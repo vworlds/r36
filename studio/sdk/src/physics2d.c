@@ -46,7 +46,7 @@ R36Sprite *R36AddZone(float x, float y, float width, float height) {
 Rectangle W2BodyBox(const R36Sprite *sp) {
     const SpriteImpl *s = (const SpriteImpl *)sp;
     float w = FrameW(s) * fabsf(sp->scaleX), h = FrameH(s) * fabsf(sp->scaleY);
-    if (s->sheet < 0) w = sp->body.width, h = sp->body.height;
+    if (s->sheet < 0 && !s->actor) w = sp->body.width, h = sp->body.height;
     return (Rectangle){sp->x - sp->originX * w + sp->body.offsetX, sp->y - sp->originY * h + sp->body.offsetY,
                        sp->body.width, sp->body.height};
 }
