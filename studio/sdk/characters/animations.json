@@ -1,0 +1,37 @@
+{
+  "type": "r36-animations",
+  "animations": {
+    "walk": { "seconds": 0.7, "repeat": true, "horse": "run", "poses": [
+      { "at": 0,     "near_foot": -32, "near_foot_forward": -0.5, "far_foot": 32, "far_foot_forward": 0.5, "near_arm": 30, "far_arm": -14, "body_lift": 0, "head_lift": 0, "cape": 6 },
+      { "at": 0.175, "near_foot_forward": 2.5, "near_foot_lift": 2, "far_foot_forward": -2.5, "far_foot_lift": 0, "body_lift": 1.2, "head_lift": 0.4 },
+      { "at": 0.35,  "near_foot": 32, "near_foot_forward": 6, "near_foot_lift": 0, "far_foot": -32, "far_foot_forward": -6, "far_foot_lift": 0, "near_arm": -34, "far_arm": 16, "body_lift": 0, "head_lift": 0, "cape": 10 },
+      { "at": 0.525, "near_foot_forward": 2.5, "near_foot_lift": 0, "far_foot_forward": -2.5, "far_foot_lift": 2, "body_lift": 1.2, "head_lift": 0.4 } ] },
+    "jump": { "seconds": 0.4, "repeat": true, "poses": [
+      { "at": 0,   "body_lean": 5, "head_lean": -8, "head_lift": 0.8, "near_arm": 38, "far_arm": 16, "far_arm_lift": 1, "near_foot": -40, "near_foot_forward": -1, "near_foot_lift": 0.5, "far_foot": 35, "far_foot_forward": 1, "far_foot_lift": 3, "cape": -8 },
+      { "at": 0.2, "near_arm": 45, "far_arm": 21, "cape": -14 } ] },
+    "fall": { "seconds": 0.3, "repeat": true, "poses": [
+      { "at": 0,    "body_lean": -4, "head_lean": 6, "near_arm": -80, "near_arm_lift": 1.5, "far_arm": 34, "far_arm_forward": 1, "far_arm_lift": 2, "near_foot": 25, "near_foot_forward": -1, "near_foot_lift": 1, "far_foot": -20, "far_foot_forward": 1, "far_foot_lift": 2, "cape": 45 },
+      { "at": 0.15, "near_arm": -100, "far_arm": 46, "cape": 60 } ] },
+    "duck": { "seconds": 1.2, "repeat": true, "poses": [
+      { "at": 0,   "body_lift": -2.6, "body_lean": 5, "head_lift": -3, "head_forward": 1, "head_lean": -1, "near_arm": 25, "far_arm": 8, "near_foot_forward": -1.5, "far_foot_forward": 1.5, "cape": 10 },
+      { "at": 0.6, "body_lift": -3, "head_lift": -3.4 } ] },
+    "cheer": { "seconds": 0.6, "repeat": true, "poses": [
+      { "at": 0,    "near_arm": 215, "near_arm_forward": -3.5, "near_arm_lift": 3, "far_arm": 55, "far_arm_forward": 2.5, "far_arm_lift": 4, "whole_lift": 0, "body_lift": -1.2, "head_lift": -0.6, "head_lean": -2, "cape": 4 },
+      { "at": 0.12, "body_lift": 0 },
+      { "at": 0.3,  "near_arm": 195, "near_arm_lift": 5, "far_arm": 75, "far_arm_lift": 6, "whole_lift": 5, "head_lift": 0.6, "head_lean": -8, "near_foot": -20, "far_foot": 20, "cape": 30 },
+      { "at": 0.52, "whole_lift": 0, "body_lift": 0, "near_foot": 0, "far_foot": 0 } ] },
+    "wave": { "seconds": 1.2, "poses": [
+      { "at": 0 },
+      { "at": 0.2,  "near_arm": 235, "near_arm_forward": -4, "near_arm_lift": 3.5, "head_lean": 4, "body_lean": 2 },
+      { "at": 0.4,  "near_arm": 185 },
+      { "at": 0.6,  "near_arm": 235 },
+      { "at": 0.8,  "near_arm": 185 },
+      { "at": 1.0,  "near_arm": 235, "near_arm_forward": -4, "near_arm_lift": 3.5, "head_lean": 4, "body_lean": 2 },
+      { "at": 1.2,  "near_arm": 0, "near_arm_forward": 0, "near_arm_lift": 0, "head_lean": 0, "body_lean": 0 } ] },
+    "hurt": { "seconds": 0.35, "poses": [
+      { "at": 0 },
+      { "at": 0.07, "whole_forward": -3, "body_lean": -16, "head_lean": -14, "near_arm": 40, "far_arm": 30, "near_foot": 20, "far_foot": 12, "eyes": 0.15, "cape": -15 },
+      { "at": 0.2,  "whole_forward": -3, "body_lean": -12, "head_lean": -8, "eyes": 0.15 },
+      { "at": 0.35, "whole_forward": 0, "body_lean": 0, "head_lean": 0, "near_arm": 0, "far_arm": 0, "near_foot": 0, "far_foot": 0, "eyes": 1, "cape": 0 } ] }
+  }
+}

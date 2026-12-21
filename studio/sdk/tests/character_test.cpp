@@ -12,8 +12,6 @@
 
 namespace {
 
-const char *const ANIMATIONS[] = {"idle", "run", "stun", "attack", "attack_bow", "attack_magic", "skill", "skill_bow", "skill_magic", "death"};
-
 R36Character Hero() { return R36NewCharacter(); }
 
 std::vector<CharQuad> Quads(const R36Character &c, const char *anim = "idle", float time = 0, bool turned = false) {
@@ -151,10 +149,10 @@ TEST(Character, StaysWithinReach) {
             R36EquipIn(&c, R36_SLOT_HAND, R36PartName(R36_SLOT_HAND, i));
             R36EquipIn(&c, R36_SLOT_OTHER_HAND, R36PartName(R36_SLOT_HAND, i));
             if (horse) R36Equip(&c, "red_horse");
-            for (const char *a : ANIMATIONS)
+            for (int n = 0; n < R36AnimationCount(); n++)
                 for (int t = 0; t <= 15; t++)
-                    for (const CharQuad &q : Quads(c, a, R36CharacterAnimSeconds(a) * t / 15.01f))
-                        for (Vector2 p : q.p) ASSERT_LT(fmaxf(fabsf(p.x), fabsf(p.y)), 90) << a << " with " << R36PartName(R36_SLOT_HAND, i);
+                    for (const CharQuad &q : Quads(c, R36AnimationName(n), R36CharacterAnimSeconds(R36AnimationName(n)) * t / 15.01f))
+                        for (Vector2 p : q.p) ASSERT_LT(fmaxf(fabsf(p.x), fabsf(p.y)), 90) << R36AnimationName(n) << " with " << R36PartName(R36_SLOT_HAND, i);
         }
 }
 
@@ -229,6 +227,62 @@ TEST(Actor, AttacksPlayOnceOverWhatItDoes) {
     R36StopAct(s);
     EXPECT_STREQ(s->anim, "idle");
     R36World2DReset();
+}
+
+// Animation files.
+
+bool Load(const char *json) {
+    std::string path = testing::TempDir() + "r36_animations.json";
+    SaveFileText(path.c_str(), const_cast<char *>(json));
+    bool ok = R36LoadAnimations(path.c_str());
+    std::remove(path.c_str());
+    return ok;
+}
+
+TEST(Animations, TheStudiosAreThere) {
+    for (const char *a : {"walk", "jump", "fall", "duck", "cheer", "stun", "idle", "run"}) {
+        ASSERT_GE(R36InternalClip(a), 0) << a;
+        EXPECT_TRUE(R36InternalClipData(R36InternalClip(a))->loop) << a;
+    }
+    for (const char *a : {"wave", "hurt", "attack", "death"}) {
+        ASSERT_GE(R36InternalClip(a), 0) << a;
+        EXPECT_FALSE(R36InternalClipData(R36InternalClip(a))->loop) << a;
+    }
+}
+
+TEST(Animations, AGameBringsItsOwn) {
+    int before = R36AnimationCount();
+    ASSERT_TRUE(Load(R"({"type": "r36-animations", "animations": {
+        "test_rise": {"seconds": 1, "stay": true, "poses": [{"at": 0}, {"at": 1, "whole_lift": 10}]},
+        "test_sway": {"seconds": 1, "repeat": true, "poses": [{"at": 0, "whole_forward": 0}, {"at": 0.5, "whole_forward": 8}]}}})"));
+    EXPECT_EQ(R36AnimationCount(), before + 2);
+    R36Character c = Hero();
+    auto foot = [&](const char *a, float t) { return Quads(c, a, t)[2].p[0]; };
+    EXPECT_NEAR(foot("test_rise", 0).y - foot("test_rise", 1).y, 10, 0.01f);
+    EXPECT_NEAR(foot("test_rise", 0).y - foot("test_rise", 0.5f).y, 5, 0.1f);
+    EXPECT_NEAR(foot("test_sway", 0.5f).x - foot("test_sway", 0).x, 8, 0.01f);
+    EXPECT_NEAR(foot("test_sway", 0.999f).x, foot("test_sway", 0).x, 0.1f);   // comes back by itself
+
+    R36Sprite *s = R36AddActor(0, 0, nullptr);
+    R36Act(s, "test_rise");
+    for (int i = 0; i < 90; i++) R36World2DUpdate(1 / 60.0f);
+    EXPECT_STREQ(s->anim, "test_rise");   // stays
+    R36World2DReset();
+
+    int number = R36InternalClip("test_rise");
+    ASSERT_TRUE(Load(R"({"type": "r36-animations", "animations": {"test_rise": {"seconds": 2, "poses": [{"at": 0, "head_lean": 5}]}}})"));
+    EXPECT_EQ(R36InternalClip("test_rise"), number);   // replaced, not added
+    EXPECT_FLOAT_EQ(R36CharacterAnimSeconds("test_rise"), 2);
+}
+
+TEST(Animations, BrokenOnesAreLeftOut) {
+    int before = R36AnimationCount();
+    EXPECT_FALSE(R36LoadAnimations("no/such/file.json"));
+    EXPECT_FALSE(Load("{ not json"));
+    EXPECT_FALSE(Load(R"({"type": "r36-character"})"));
+    EXPECT_FALSE(Load(R"({"type": "r36-animations", "animations": {"x1": {"poses": [{"at": 0}]}, "x2": {"seconds": 1},
+        "x3": {"seconds": 1, "poses": [{"at": 0.5}, {"at": 0.2}]}, "x4": 3, "x5": {"seconds": 1, "poses": []}}})"));
+    EXPECT_EQ(R36AnimationCount(), before);
 }
 
 TEST(Actor, AttacksWithWhatItHolds) {

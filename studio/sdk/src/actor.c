@@ -29,7 +29,7 @@ static Actor *ActorOf(const R36Sprite *s) { return s ? (Actor *)((const SpriteIm
 // ------------------------------------------------------------------------------------------------------ what it does
 
 static int Now(const Actor *a) { return a->once >= 0 ? a->once : a->act; }
-static float Seconds(const Actor *a) { return R36InternalClipSeconds(R36InternalClipFor(&a->character, Now(a))); }
+static float Seconds(const Actor *a) { return R36InternalClipData(R36InternalClipFor(&a->character, Now(a)))->seconds; }
 
 static void Act(SpriteImpl *s, const char *name) {
     Actor *a = (Actor *)s->actor;
@@ -38,17 +38,17 @@ static void Act(SpriteImpl *s, const char *name) {
         R36Log("character: there is no animation '%s'", name ? name : "(null)");
         return;
     }
-    if (R36InternalClipLoops(clip)) {
+    if (R36InternalClipData(clip)->loop) {
         if (clip == a->act) return;
         a->act = clip;
         if (a->once >= 0) return;   // it starts when that one ends
     } else {
-        if (clip == a->once || (a->once >= 0 && a->once == R36InternalClip("death"))) return;
+        if (clip == a->once || (a->once >= 0 && R36InternalClipData(a->once)->stays && strcmp(name, "death") != 0)) return;
         a->once = clip;
         s->animDone = false;
     }
     a->time = 0;
-    s->pub.anim = R36InternalClipName(Now(a));
+    s->pub.anim = R36InternalClipData(Now(a))->name;
 }
 
 static void Update(SpriteImpl *s, float dt) {
@@ -56,10 +56,10 @@ static void Update(SpriteImpl *s, float dt) {
     a->time += dt * a->speed;
     if (a->once < 0 || a->time < Seconds(a)) return;
     s->animDone = true;
-    if (a->once == R36InternalClip("death")) return;   // stays down
+    if (R36InternalClipData(a->once)->stays) return;
     a->once = -1;
     a->time = 0;
-    s->pub.anim = R36InternalClipName(a->act);
+    s->pub.anim = R36InternalClipData(a->act)->name;
 }
 
 void R36Act(R36Sprite *s, const char *what) {
@@ -73,7 +73,7 @@ void R36StopAct(R36Sprite *s) {
     a->act = 0;
     a->time = 0;
     ((SpriteImpl *)s)->animDone = false;
-    s->anim = R36InternalClipName(0);
+    s->anim = R36InternalClipData(0)->name;
 }
 
 float R36ActTime(const R36Sprite *s) { return ActorOf(s) ? fminf(ActorOf(s)->time, ActorOf(s)->once >= 0 ? Seconds(ActorOf(s)) : 1e9f) : 0; }
@@ -171,6 +171,6 @@ R36Sprite *R36AddActor(float x, float y, const char *path) {
     s->pub.character = &a->character;
     s->pub.originY = 1;
     s->pub.scaleX = s->pub.scaleY = R36InternalPixelArt() ? 1 : 3;
-    s->pub.anim = R36InternalClipName(0);
+    s->pub.anim = R36InternalClipData(0)->name;
     return &s->pub;
 }

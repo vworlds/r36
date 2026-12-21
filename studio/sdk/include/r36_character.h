@@ -76,15 +76,24 @@ bool R36CharacterFromJson(R36Character *c, const char *json);
 // *sprite->character = c. It is drawn at scale 3 (about 85 pixels tall; 1 in pixel-art games): change scaleX and scaleY.
 R36Sprite *R36AddActor(float x, float y, const char *path);
 
-// What it does. "idle", "run" and "stun" go on until you say another one, so it is fine to call this every frame.
-// "attack", "skill" (a bigger attack) and "death" play once over it: R36Act(hero, "run") does not interrupt them, and when
+// What it does. "idle", "walk", "run", "jump" (going up), "fall", "duck", "cheer" and "stun" go on until you say another
+// one, so it is fine to call this every frame. "attack", "skill" (a bigger attack), "hurt", "wave" and "death" play once
+// over it: R36Act(hero, "run") does not interrupt them (another of these does), and when
 // they end it goes on with what it was doing; after "death" it stays down until R36StopAct. The attack is the right one
 // for what it holds (a sword, a bow, a staff); "attack_bow", "attack_magic", "skill_bow", "skill_magic" ask for one.
 void R36Act(R36Sprite *actor, const char *what);
 void R36StopAct(R36Sprite *actor);              // stops at once and stands (also gets up after "death")
-void R36SetActSpeed(R36Sprite *actor, float speed);   // 1: normal; 0.5 makes "run" a walk
+void R36SetActSpeed(R36Sprite *actor, float speed);   // 1: normal
 float R36ActTime(const R36Sprite *actor);       // seconds since it began what it is doing (for the moment a blow lands)
 // actor->anim: what it is doing now, e.g. "attack". R36AnimDone(actor): the last attack, skill or death has ended.
+
+// More animations, for this game: a JSON file of poses (the format, with all the joints, is in `r36 docs characters`). Load
+// it once, in init; then use their names like the others. One with the name of another replaces it. In
+// "assets/characters/animations.json", the Character Maker (`r36 characters`) shows them too. False (and a log line): no
+// animation could be read.
+bool R36LoadAnimations(const char *path);
+int R36AnimationCount(void);
+const char *R36AnimationName(int index);
 
 // Outside the 2D layer: draws a character now, in draw() or an R36Drawing, with its feet at x, y. For a menu, or a game
 // that keeps its own characters. time: seconds since the animation started.

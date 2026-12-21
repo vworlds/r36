@@ -186,27 +186,12 @@ bool R36SaveCharacter(const R36Character *c, const char *path) {
 
 typedef struct Joint { float a, b, c, d, x, y; } Joint;
 
-int R36InternalClip(const char *name) {
-    for (int i = 0; name && i < CHAR_CLIPS; i++)
-        if (strcmp(CLIPS[i].name, name) == 0) return i;
-    return -1;
-}
-
-const char *R36InternalClipName(int clip) { return CLIPS[clip].name; }
-float R36InternalClipSeconds(int clip) { return CLIPS[clip].seconds; }
-bool R36InternalClipLoops(int clip) { return CLIPS[clip].loop; }
-
 int R36InternalClipFor(const R36Character *c, int clip) {
     int weapon = c->parts[R36_SLOT_HAND] - 1, kind = weapon >= 0 && weapon < CHAR_PARTS ? PARTS[weapon].kind : KIND_PLAIN;
     if (kind != KIND_BOW && kind != KIND_MAGIC) return clip;
-    if (strcmp(CLIPS[clip].name, "attack") == 0) return R36InternalClip(kind == KIND_BOW ? "attack_bow" : "attack_magic");
-    if (strcmp(CLIPS[clip].name, "skill") == 0) return R36InternalClip(kind == KIND_BOW ? "skill_bow" : "skill_magic");
+    if (strcmp(R36InternalClipData(clip)->name, "attack") == 0) return R36InternalClip(kind == KIND_BOW ? "attack_bow" : "attack_magic");
+    if (strcmp(R36InternalClipData(clip)->name, "skill") == 0) return R36InternalClip(kind == KIND_BOW ? "skill_bow" : "skill_magic");
     return clip;
-}
-
-float R36CharacterAnimSeconds(const char *animation) {
-    int i = R36InternalClip(animation);
-    return i < 0 ? 0 : CLIPS[i].seconds;
 }
 
 static void Pose(int clip, float time, bool mounted, Joint out[CHAR_NODES]) {
@@ -217,14 +202,16 @@ static void Pose(int clip, float time, bool mounted, Joint out[CHAR_NODES]) {
         v[n][2] = NODES[n].angle;
         v[n][3] = v[n][4] = 1;
     }
-    float seconds = CLIPS[clip].seconds, u = time > 0 ? time / seconds : 0;
-    if (CLIPS[clip].loop) u -= floorf(u);
-    u = fminf(u, 1) * CLIPS[clip].steps;
-    int step = u >= CLIPS[clip].steps ? CLIPS[clip].steps - 1 : (int)u;
-    for (int t = CLIPS[clip].firstTrack; t < CLIPS[clip].firstTrack + CLIPS[clip].tracks; t++) {
-        if (mounted && TRACKS[t].node == CHAR_ROOT_NODE && TRACKS[t].channel == 1) continue;   // riders do not jump off
-        const float *at = VALUES + TRACKS[t].first + step;
-        v[TRACKS[t].node][TRACKS[t].channel] = at[0] + (at[1] - at[0]) * (u - step);
+    const Clip *a = R36InternalClipData(clip);
+    float u = time > 0 ? time / a->seconds : 0;
+    if (a->loop) u -= floorf(u);
+    u = fminf(u, 1) * (float)a->steps;
+    int step = u >= (float)a->steps ? a->steps - 1 : (int)u;
+    for (int i = 0; i < a->trackCount; i++) {
+        const Track *t = &a->tracks[i];
+        if (mounted && t->node == CHAR_ROOT_NODE && t->channel == 1) continue;   // riders do not jump off
+        const float *at = a->values + t->first + step;
+        v[t->node][t->channel] = at[0] + (at[1] - at[0]) * (u - (float)step);
     }
     v[0][1] = mounted ? v[0][1] - CHAR_SEAT : 0;   // node 0: the rider
     for (int n = 0; n < (mounted ? CHAR_NODES : CHAR_MOUNT_NODE); n++) {   // (the mount's nodes are the last ones)

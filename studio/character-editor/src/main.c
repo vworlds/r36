@@ -46,6 +46,7 @@ static void Load(const char *select) {   // select: the path of the one to highl
     if (DirectoryExists(folder)) {
         FilePathList files = LoadDirectoryFilesEx(folder, ".json", false);
         for (unsigned i = 0; i < files.count && count < MAX_CHARACTERS; i++) {
+            if (strcmp(GetFileName(files.paths[i]), "animations.json") == 0) continue;   // the game's own moves
             Entry *e = &entries[count];
             if (!R36LoadCharacter(&e->character, files.paths[i])) continue;
             snprintf(e->path, sizeof e->path, "%s", files.paths[i]);
@@ -79,6 +80,7 @@ static void NewPath(const char *name, char *out, size_t size) {
 static void Init(void) {
     const char *dir = getenv("R36_CHARACTERS");
     snprintf(folder, sizeof folder, "%s", dir && *dir ? dir : R36GetPlatform() == R36_PLATFORM_CONSOLE ? "/storage/r36/characters" : "saves");
+    if (FileExists(TextFormat("%s/animations.json", folder))) R36LoadAnimations(TextFormat("%s/animations.json", folder));
     Load(NULL);
 }
 

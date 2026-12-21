@@ -51,11 +51,14 @@ An actor is an `R36Sprite`: bodies, colliders, groups, tweens, `depth`, `tint`, 
 any other. `scaleX` and `scaleY` start at 3 (a person about 85 pixels tall), or 1 in pixel-art games; set them before
 `R36EnableBody`.
 
-- **What it does:** `idle run stun` go on until you say another. `attack skill death` play once over it, and saying `run`
-  meanwhile does not interrupt them. The attack is the right one for what it holds: a swing, a bow shot or a spell.
-  (`attack_bow attack_magic skill_bow skill_magic` ask for one in particular, say a spell with empty hands.) `skill` is a
-  bigger attack that jumps by itself. After `death` it stays down until `R36StopAct(hero)`.
-- **Walking, jumping:** `R36SetActSpeed(hero, 0.5f)` makes `run` a walk; in the air, `run` or `idle`.
+- **What it does, until you say another:** `idle walk run jump fall duck cheer stun`. (`jump` is the way up:
+  `R36Act(hero, !hero->body.onFloor ? (hero->body.vy < 0 ? "jump" : "fall") : x != 0 ? "run" : "idle")`.) They only change the
+  picture: moving it, and a lower body while it ducks (`R36SetBodySize`), is the game's.
+- **Once, over that:** `attack skill hurt wave death`. Saying `run` meanwhile does not interrupt them; another of these does.
+  The attack is the right one for what it holds: a swing, a bow shot or a spell. (`attack_bow attack_magic skill_bow
+  skill_magic` ask for one in particular, say a spell with empty hands.) `skill` is a bigger attack that jumps by itself.
+  After `death` it stays down until `R36StopAct(hero)`.
+- **Slower, faster:** `R36SetActSpeed(hero, 1.5f)`.
 - **When the blow lands:** `hero->anim` is what it is doing and `R36ActTime(hero)` for how long, so hit when `anim` is
   `"attack"` and the time passes 0.15 or so (once per attack). `R36AnimDone(hero)`: the last attack, skill or death has ended.
 - **A crowd:** `R36AddActor(x, y, NULL)` and then `*sprite->character = R36RandomCharacter()`. Everyone can look different:
@@ -69,6 +72,43 @@ any other. `scaleX` and `scaleY` start at 3 (a person about 85 pixels tall), or 
   off. The body stays the person's: make it bigger with `R36SetBodySize` if the horse should bump into things too.
 - **Games without the 2D layer** (Flecs, or their own drawing): keep an `R36Character` (a plain value) wherever you like and
   call `R36DrawCharacter(&c, "run", time, x, y, 3, lookingLeft)` in `draw`.
+
+## Animations of your own
+
+An animation is a few poses of the skeleton, in numbers: nothing to draw, and it works with everything a character can wear.
+Write them in `assets/characters/animations.json`, load it once in `init`, and use their names:
+
+```json
+{ "type": "r36-animations",
+  "animations": {
+    "bow_down": { "seconds": 1.0, "poses": [
+      { "at": 0 },
+      { "at": 0.3, "body_lean": 25, "head_lean": 20, "near_arm": -30 },
+      { "at": 0.7, "body_lean": 25, "head_lean": 20, "near_arm": -30 },
+      { "at": 1.0, "body_lean": 0, "head_lean": 0, "near_arm": 0 } ] } } }
+```
+
+```c
+R36LoadAnimations("assets/characters/animations.json");
+R36Act(king, "bow_down");
+```
+
+- `at`: seconds from the start. r36 moves smoothly from pose to pose. A pose only says what changes: a joint it does not name
+  goes on towards the next pose that does. What the first pose does not name starts as when standing.
+- `"repeat": true`: goes on until another is asked for; the last pose leads back to the first by itself.
+  `"stay": true`: plays once and keeps the last pose until `R36StopAct` (sitting down, sleeping).
+  `"horse": "run"`: under a rider the horse gallops (otherwise it stands).
+- **Turns**, in degrees from how it stands: `whole_lean body_lean head_lean` lean forward; `near_arm far_arm near_foot far_foot`
+  swing forward (an arm: 90 points ahead, 180 up; a foot: 30 is a step); `cape` flies back. Negative: the other way.
+- **Distances**, in art pixels (a person is 28 tall): each of `whole body head near_arm far_arm near_foot far_foot` with
+  `_forward` and `_lift`, such as `whole_lift` (the jump of a cheer) or `body_lift` (-3: ducking).
+- `eyes`: 1 open, 0 shut.
+- "near" is the arm in front, which holds the shield; "far" holds the weapon, and lifting it turns the weapon with it (0 points
+  ahead and up, 45 straight up). Arms and legs have no elbows or knees. A raised near arm covers the face unless it moves
+  back a little: `"near_arm": 235, "near_arm_forward": -4, "near_arm_lift": 3.5`.
+- Animations with the name of another replace it: a sneakier `walk` for the whole game, say.
+- **Look at it while you work:** `r36 characters` in the game's folder shows the game's animations too, after the others (Y
+  goes to the next). The studio's own ones, at the end of this guide, are good examples to start from.
 
 ## The editor inside the game
 

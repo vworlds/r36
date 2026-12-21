@@ -731,6 +731,7 @@ cmd_docs() {
         music) cat "$STUDIO/docs/music.md" ;;
         characters) cat "$STUDIO/docs/characters.md"
             echo; echo "---------------- the parts, by slot"; sed -n '/^\[/,$ { s/^\(\[.*\]\)/\1/p; s/^\([a-z][a-z0-9_]*\) .*/  \1/p }' "$SDK/characters/parts.txt" | awk '/^\[/ { printf "%s%s", n++ ? "\n" : "", $0; next } { printf " %s", $1 } END { print "" }'
+            echo; echo "---------------- the studio's animations (sdk/characters/animations.json)"; cat "$SDK/characters/animations.json"
             echo; echo "---------------- r36_character.h"; cat "$SDK/include/r36_character.h" ;;
         sound) cat "$STUDIO/docs/sound.md"; echo; echo "---------------- the arcade palette (sdk/sounds/arcade.ini)"; cat "$SDK/sounds/arcade.ini" ;;
         box2d) cat "$STUDIO/docs/box2d.md"; echo; echo "---------------- r36_box2d.hpp"; cat "$SDK/include/r36_box2d.hpp" ;;

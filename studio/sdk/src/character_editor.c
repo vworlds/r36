@@ -14,10 +14,10 @@ static const int ORDER[PAGES] = {PAGE_SKIN, R36_SLOT_EYES, R36_SLOT_HAIR, R36_SL
                                  R36_SLOT_MOUNT, PAGE_NAME};
 static const char *const TITLES[PAGES] = {"Eyes", "Hair", "Beard", "Shirt", "Trousers", "Armour", "Helmet", "Cape",
                                           "Weapon", "Other hand", "Horse", "Skin", "Name"};
+// What Y shows: every animation there is, the ones to try first at the start. (Those of a weapon come with the weapon.)
 static const struct { const char *anim, *label; } MOVES[] = {
-    {"idle", "Standing"}, {"run", "Running"}, {"attack", "Attack"}, {"attack_bow", "Bow attack"},
-    {"attack_magic", "Magic attack"}, {"skill", "Super attack"}, {"skill_bow", "Super bow"}, {"skill_magic", "Super magic"},
-    {"stun", "Dizzy"}, {"death", "Defeated"}};
+    {"idle", "Standing"}, {"walk", "Walking"}, {"run", "Running"}, {"attack", "Attack"}, {"skill", "Super attack"},
+    {"hurt", "Hurt"}, {"stun", "Dizzy"}, {"death", "Defeated"}, {"attack_bow", NULL}, {"attack_magic", NULL}, {"skill_bow", NULL}, {"skill_magic", NULL}};
 #define MOVE_COUNT ((int)(sizeof MOVES / sizeof MOVES[0]))
 
 #define COLS 6
@@ -42,7 +42,8 @@ static struct {
     int focus;                   // where the cursor is: ON_MENU...
     int cell, color;             // the cursor's cell and colour of the page
     int firstRow;
-    int move;
+    int move;                    // the animation shown
+    char moveLabel[32];
     bool turned;                 // the preview looks left
     float moveTime;
     int heldDir;
@@ -51,6 +52,32 @@ static struct {
     bool typing;
     bool startArmed, selectArmed, comboSeen;   // as in keyboard.c: START+SELECT together is not "done"
 } E;
+
+static void Pretty(const char *name, char *out, size_t size) {   // "fire_sword" -> "Fire sword"
+    snprintf(out, size, "%s", name);
+    for (char *p = out; *p; p++) if (*p == '_') *p = ' ';
+    if (out[0] >= 'a' && out[0] <= 'z') out[0] = (char)(out[0] - 32);
+}
+
+static int Listed(int move) {   // its place in MOVES, or -1
+    for (int i = 0; i < MOVE_COUNT; i++)
+        if (strcmp(MOVES[i].anim, R36AnimationName(move)) == 0) return i;
+    return -1;
+}
+
+static void NextMove(void) {   // MOVES in order, then the others (the studio's and the game's)
+    int listed = Listed(E.move) + 1, next = -1;
+    if (listed > 0) {
+        while (listed < MOVE_COUNT && !MOVES[listed].label) listed++;
+        if (listed < MOVE_COUNT) next = R36InternalClip(MOVES[listed].anim);
+    }
+    for (int i = listed > 0 ? 0 : E.move + 1; next < 0 && i < R36AnimationCount(); i++)
+        if (Listed(i) < 0) next = i;
+    E.move = next < 0 ? 0 : next;   // (0 is "idle")
+    E.moveTime = 0;
+    if (Listed(E.move) >= 0) snprintf(E.moveLabel, sizeof E.moveLabel, "%s", MOVES[Listed(E.move)].label);
+    else Pretty(R36AnimationName(E.move), E.moveLabel, sizeof E.moveLabel);
+}
 
 static int Page(void) { return ORDER[E.page]; }
 
@@ -189,9 +216,8 @@ bool R36InternalCharacterEditorUpdate(const bool *down, const bool *prev, Vector
     if (!E.open) return false;
 #define PRESSED(b) (down[b] && !prev[b])
     E.moveTime += dt;
-    float length = R36CharacterAnimSeconds(MOVES[E.move].anim);
-    bool repeats = E.move < 2 || strcmp(MOVES[E.move].anim, "stun") == 0;
-    if (!repeats && E.moveTime > length + 0.6f) E.moveTime = 0;   // again after a moment
+    const Clip *shown = R36InternalClipData(E.move);
+    if (!shown->loop && E.moveTime > shown->seconds + 0.6f) E.moveTime = 0;   // again after a moment
 
     if (E.typing) {   // the keyboard was on top until now
         if (R36KeyboardIsOpen()) return true;
@@ -211,10 +237,7 @@ bool R36InternalCharacterEditorUpdate(const bool *down, const bool *prev, Vector
         Move(dir);
     }
     if (PRESSED(R36_X)) TakeOff();
-    if (PRESSED(R36_Y)) {
-        E.move = (E.move + 1) % MOVE_COUNT;
-        E.moveTime = 0;
-    }
+    if (PRESSED(R36_Y)) NextMove();
     if (PRESSED(R36_L1) || PRESSED(R36_R1)) {
         E.turned = !E.turned;
         R36PlaySfx(R36_SFX_BLIP);
@@ -293,12 +316,6 @@ static void DrawTabs(void) {   // what it wears on every page
     }
 }
 
-static void Pretty(const char *name, char *out, size_t size) {   // "fire_sword" -> "Fire sword"
-    snprintf(out, size, "%s", name);
-    for (char *p = out; *p; p++) if (*p == '_') *p = ' ';
-    if (out[0] >= 'a' && out[0] <= 'z') out[0] = (char)(out[0] - 32);
-}
-
 static void DrawPreview(void) {
     Rectangle r = {24, 24, 376, 664};
     DrawRectangleRounded(r, 0.04f, 6, PANEL);
@@ -309,8 +326,8 @@ static void DrawPreview(void) {
     DrawEllipse((int)x, (int)y, mounted ? 130 : 84, 18, Fade(BLACK, 0.35f));
     R36Character shown = E.edited;
     if (Page() == R36_SLOT_HAIR) R36Unequip(&shown, R36_SLOT_HELMET);   // to see the hair being chosen
-    R36DrawCharacter(&shown, MOVES[E.move].anim, E.moveTime, x, y, scale, E.turned);
-    const char *label = MOVES[E.move].label;
+    R36DrawCharacter(&shown, R36AnimationName(E.move), E.moveTime, x, y, scale, E.turned);
+    const char *label = E.moveLabel;
     DrawText(label, (int)(x - MeasureText(label, 16) / 2.0f), 590, 16, DIM);
     const char *hint = "{Y} move  {L1} turn";
     R36DrawHint(hint, x - R36MeasureHint(hint, 16) / 2.0f, 636, 16, INK);
@@ -388,6 +405,7 @@ void R36CharacterEditorOpen(R36Character *c, int flags) {
     E.target = c;
     E.edited = c ? *c : R36NewCharacter();
     E.flags = flags;
+    snprintf(E.moveLabel, sizeof E.moveLabel, "%s", MOVES[0].label);
     E.heldDir = 4;   // a direction held since before does not move until it is let go
     E.page = PAGES - 1;
     GoToPage(1);

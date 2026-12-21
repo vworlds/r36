@@ -56,7 +56,7 @@ keep it well organised (small parts, one job each, tuning values in one place).
   - People (heroes, villagers, enemies): characters made of parts (`r36 docs characters`): clothes, hair, weapons, even a
     horse. `r36 characters` opens the editor so the kid designs them; the game adds one with `R36AddActor(x, y, file)`, says
     what it does (`R36Act(hero, "run")`, `"attack"`) and changes what it wears at any moment (`R36Equip(hero->character,
-    "fire_sword")`). No sprite sheets. The same editor opens inside the game with `R36CharacterEditorOpen`.
+    "fire_sword")`). No sprite sheets; new moves are a few poses in a JSON file (`R36LoadAnimations`). The same editor opens inside the game with `R36CharacterEditorOpen`.
   - Sound effects without files: the game's own pack in one style, `R36PlaySound("jump")`, from recipes in
     `assets/sounds.ini` (`r36 sound new` starts one). Find each sound with the kid by ear: offer three options per sound
     on the sound board (`r36 sound board`), change what they ask, adopt the one they pick (`r36 docs sound`). For a quick prototype,

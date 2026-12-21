@@ -8,12 +8,19 @@
 extern "C" {
 #endif
 
-// Animations by number. "attack" and "skill" become the bow's or the staff's when that is what it holds.
+// Animations by number (animations.c). A track moves one thing of one node: steps + 1 values, from values[first].
+typedef struct Track { unsigned char node, channel; short first; } Track;   // channel: 0 x, 1 y, 2 angle, 3 scale x, 4 scale y
+typedef struct Clip {
+    const char *name;
+    float seconds;
+    int steps, trackCount;
+    bool loop, stays, owned;   // stays: when it ends, it keeps its last pose; owned: tracks and values are its own
+    const Track *tracks;
+    const float *values;
+} Clip;
 int R36InternalClip(const char *name);   // -1: there is none
-int R36InternalClipFor(const R36Character *c, int clip);
-const char *R36InternalClipName(int clip);
-float R36InternalClipSeconds(int clip);
-bool R36InternalClipLoops(int clip);
+const Clip *R36InternalClipData(int clip);
+int R36InternalClipFor(const R36Character *c, int clip);   // "attack" and "skill": the bow's or the staff's if it holds one
 
 // A character's picture, in two steps: the pieces it is made of, back to front (they change only with what it wears and
 // the side it is seen from), and where each one is at a moment of an animation.
