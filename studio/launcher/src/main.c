@@ -65,6 +65,16 @@ static void ReadLastExit(void) {
     remove(TextFormat("%s/last-exit", runDir));
 }
 
+// Music plays unless Configuration > Launcher music turned it off: then this file exists (configuration/src/main.c
+// writes it; the same path there).
+static bool MusicOn(void) {
+#if defined(R36_TARGET_CONSOLE)
+    return !FileExists("/storage/r36/no-launcher-music");
+#else
+    return !FileExists(TextFormat("%s/no-launcher-music", runDir));
+#endif
+}
+
 static void Init(void) {
     runDir = getenv("R36_RUN");
     if (!runDir || !*runDir) runDir = "/tmp/r36";
@@ -79,6 +89,7 @@ static void Init(void) {
     // The stick lights: a slow, dim rainbow (a crash below flashes red over it)
     R36SetStickLightBrightness(0.35f);
     R36StickLightEffect(R36_LIGHTS_RAINBOW, WHITE, 0.15f);
+    if (MusicOn()) R36PlayMusic("assets/music/vflower", 0);
     ReadLastExit();
     scroll = (float)selected;
     FindAddress();
@@ -102,6 +113,7 @@ static void Launch(void) {
     fclose(f);
     R36Log("launching %s", games[selected].dir);
     R36PlaySfx(R36_SFX_COIN);
+    R36StopMusic(0.3f);
     R36SetStickLightBrightness(1);
     R36FlashStickLights(WHITE, 0.1f, 1);
     launching = 0.35f;   // show "Starting..." for a moment, then quit

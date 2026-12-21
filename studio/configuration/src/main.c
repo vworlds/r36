@@ -1,6 +1,7 @@
 // Configuration: the console's settings. Airplane mode (every radio off, to save battery), Wi-Fi (scan, pick a
 // network, type its password with the on-screen keyboard), and the two USB modes, each for one boot: USB link (SSH
-// over a cable, `r36 --usb`) and USB disk mode (the card appears as a USB drive, to write a new image); Keep logs;
+// over a cable, `r36 --usb`) and USB disk mode (the card appears as a USB drive, to write a new image); the
+// launcher's music; Keep logs;
 // Restart and Turn off. Always the last entry in the launcher.
 #include <math.h>
 #include <stdio.h>
@@ -18,13 +19,15 @@ static const Color BG = {18, 20, 30, 255}, ROW = {30, 32, 46, 255}, ROW_SEL = {4
 
 typedef enum Screen { MAIN, WIFI, USB } Screen;
 static Screen screen = MAIN;
-enum { ROW_AIRPLANE, ROW_WIFI, ROW_USB_LINK, ROW_USB_DISK, ROW_LOGS, ROW_RESTART, ROW_OFF, MAIN_ROWS };
+enum { ROW_AIRPLANE, ROW_WIFI, ROW_USB_LINK, ROW_USB_DISK, ROW_MUSIC, ROW_LOGS, ROW_RESTART, ROW_OFF, MAIN_ROWS };
 static int armed = -1;            // ROW_RESTART or ROW_OFF after one A: a second A does it
 static int mainSel;
 static int usbMode;              // ROW_USB_LINK or ROW_USB_DISK: the USB screen asking to restart in that mode
 static bool usbLinkNow;          // this boot is in USB link mode
 static char logsFlag[256];       // its presence keeps the system log across boots (the image's r36-keep-logs)
 static bool keepLogs, keepLogsAtBoot;
+static char noMusicFlag[256];    // its presence turns the launcher's music off (launcher/src/main.c reads it)
+static bool music;
 static bool restarting;
 static char bootmode[64];        // r36-bootmode's path ("" on the laptop)
 static int wifiSel, wifiScroll;
@@ -67,8 +70,12 @@ static void Init(void) {
     // the system's copy, the one sudo allows (not a newer one in /storage/r36 from r36 console-install)
     snprintf(bootmode, sizeof bootmode, "/usr/lib/r36/bin/r36-bootmode");
     if (access(bootmode, X_OK) != 0) bootmode[0] = 0;
-    // On the laptop the flag only lives in the run folder, so the row can be tried
-    snprintf(logsFlag, sizeof logsFlag, "%s", bootmode[0] ? "/storage/r36/keep-logs" : TextFormat("%s/keep-logs", getenv("R36_RUN") ? getenv("R36_RUN") : "/tmp/r36"));
+    // On the laptop the flags only live in the run folder, so the rows can be tried
+    const char *run = getenv("R36_RUN");
+    const char *settings = R36GetPlatform() == R36_PLATFORM_CONSOLE ? "/storage/r36" : run && *run ? run : "/tmp/r36";
+    snprintf(logsFlag, sizeof logsFlag, "%s/keep-logs", settings);
+    snprintf(noMusicFlag, sizeof noMusicFlag, "%s/no-launcher-music", settings);
+    music = access(noMusicFlag, F_OK) != 0;
     keepLogs = keepLogsAtBoot = access(logsFlag, F_OK) == 0;
     FILE *f = fopen("/proc/device-tree/usb@ff300000/dr_mode", "r");   // "otg" only in the USB link boot
     char mode[8] = "";
@@ -141,15 +148,25 @@ static void JobFinished(NetJob done) {
     }
 }
 
-// The flag file is read at boot (r36-keep-logs), so a change counts from the next start
-static void SetKeepLogs(bool on) {
-    if (on) {
-        FILE *f = fopen(logsFlag, "w");
+// Settings are files that exist or not. Returns whether the file exists afterwards.
+static bool SetFlag(const char *path, bool exists) {
+    if (exists) {
+        FILE *f = fopen(path, "w");
         if (f) fclose(f);
     } else {
-        unlink(logsFlag);
+        unlink(path);
     }
-    keepLogs = access(logsFlag, F_OK) == 0;
+    return access(path, F_OK) == 0;
+}
+
+static void SetMusic(bool on) {   // the launcher reads it when it starts: on the way back from here
+    music = !SetFlag(noMusicFlag, !on);
+    if (music != on) Say(BAD, "Could not change the setting");
+}
+
+// The flag file is read at boot (r36-keep-logs), so a change counts from the next start
+static void SetKeepLogs(bool on) {
+    keepLogs = SetFlag(logsFlag, on);
     if (keepLogs != on) Say(BAD, "Could not change the setting");
     else Say(GOOD, keepLogs == keepLogsAtBoot ? "As it is now" : "From the next time the console starts");
 }
@@ -176,6 +193,8 @@ static void UpdateMain(void) {
         if (!NetBusy()) NetSetOffline(!NetGetStatus().offline);
     } else if (mainSel == ROW_WIFI) {
         OpenWifi();
+    } else if (mainSel == ROW_MUSIC) {
+        SetMusic(!music);
     } else if (mainSel == ROW_LOGS) {
         SetKeepLogs(!keepLogs);
     } else {
@@ -302,28 +321,29 @@ static void DrawMain(void) {
     Header("Configuration", NetSample() ? "Laptop: sample networks only" : NULL);
     const char *wifiState = !st.known ? "..." : st.offline ? "Off (airplane mode)" : st.connectedName[0] ? st.connectedName : "Not connected";
     static const char *titles[MAIN_ROWS] = {"Airplane mode", "Wi-Fi", "Connect to a computer", "Write a new card image",
-                                            "Keep logs", "Restart", "Turn off"};
+                                            "Launcher music", "Keep logs", "Restart", "Turn off"};
     static const char *subs[MAIN_ROWS] = {"Wi-Fi off, to save battery", "Choose a network",
                                           "USB cable instead of Wi-Fi, for making games", "USB disk mode, to update the console",
+                                          "A tune while you choose a game",
                                           "For finding problems; writes to the card more", "Start the console again",
                                           "Also: press the power button in any game"};
     for (int i = 0; i < MAIN_ROWS; i++) {
-        Rectangle r = {60, 124 + i * 74.0f, R36_SCREEN_WIDTH - 120, 64};
+        Rectangle r = {60, 124 + i * 66.0f, R36_SCREEN_WIDTH - 120, 58};
         bool sel = i == mainSel;
         DrawRectangleRounded(r, 0.2f, 8, sel ? ROW_SEL : ROW);
         if (sel) DrawRectangleRoundedLinesEx(r, 0.2f, 8, 3, GOLD_LINE);
-        DrawText(titles[i], (int)r.x + 28, (int)r.y + 10, 24, INK);
-        DrawText(subs[i], (int)r.x + 28, (int)r.y + 40, 16, DIM);
-        if (i == ROW_AIRPLANE || i == ROW_LOGS) {
-            Toggle(r.x + r.width - 110, r.y + 14, i == ROW_AIRPLANE ? st.offline : keepLogs);
+        DrawText(titles[i], (int)r.x + 28, (int)r.y + 8, 24, INK);
+        DrawText(subs[i], (int)r.x + 28, (int)r.y + 36, 16, DIM);
+        if (i == ROW_AIRPLANE || i == ROW_MUSIC || i == ROW_LOGS) {
+            Toggle(r.x + r.width - 110, r.y + 11, i == ROW_AIRPLANE ? st.offline : i == ROW_MUSIC ? music : keepLogs);
             continue;
         }
         if (i == ROW_RESTART || i == ROW_OFF) continue;
         const char *state = i == ROW_WIFI ? wifiState : i == ROW_USB_LINK && usbLinkNow ? "On" : "";
         int w = MeasureText(state, 16);
-        DrawText(state, (int)(r.x + r.width - 60 - w), (int)r.y + 24, 16,
+        DrawText(state, (int)(r.x + r.width - 60 - w), (int)r.y + 21, 16,
                  (i == ROW_WIFI && st.connectedName[0] && !st.offline) || i == ROW_USB_LINK ? GOOD : DIM);
-        R36DrawButtonGlyph(R36_RIGHT, r.x + r.width - 48, r.y + 18, 16);
+        R36DrawButtonGlyph(R36_RIGHT, r.x + r.width - 48, r.y + 15, 16);
     }
     Footer("{UP}{DOWN} choose  {A} change  {B} back to the menu");
 }
