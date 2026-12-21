@@ -163,6 +163,20 @@ bool R36HasSound(const char *name);
 bool R36LoadSounds(const char *path);
 
 // ---------------------------------------------------------------------------------------------------------------
+// Music: one tune at a time, an intro once and then its loop for ever, with no gap. It goes on while the game loads
+// a level (in the browser it may stop meanwhile). `r36 music add` makes the files from a WAV, MP3, OGG or FLAC; docs: r36 docs music.
+
+// Plays assets/music/meadow-intro.qoa once, then meadow-loop.qoa for ever, for the name "assets/music/meadow". With
+// just meadow.qoa, all of it loops; with just an intro, it plays once (a jingle). Another tune first fades out over
+// fadeSeconds (0: cut); nothing playing: starts at once. The tune that plays already goes on, so calling this at
+// every level start is fine. Ends a pause. Call it before loading a level: the fade then covers the loading.
+void R36PlayMusic(const char *name, float fadeSeconds);
+void R36StopMusic(float fadeSeconds);    // the next R36PlayMusic starts its tune from the beginning
+void R36PauseMusic(bool paused);         // it goes on from where it was
+void R36SetMusicVolume(float volume);    // 0 to 1, at first 0.6 (under the sound effects); lower it while someone talks
+bool R36MusicPlaying(void);              // false when stopped, or when a jingle is over (true while paused)
+
+// ---------------------------------------------------------------------------------------------------------------
 // Built-in sound effects, made on the fly (no files needed). Each call plays the sound once. For a game's own set
 // of sounds in one style, use R36PlaySound and assets/sounds.ini instead.
 

@@ -71,6 +71,11 @@ void R36SoundsReload(void);
 void R36SoundsClose(void);
 void R36PlayAudition(const char *wavPath);
 
+// music.c
+void R36InternalMusicUpdate(void);         // once a frame
+void R36InternalMusicSuspend(bool on);     // the browser tab is hidden
+void R36InternalMusicClose(void);
+
 // batch.c
 void R36BatchSystemClose(void);
 

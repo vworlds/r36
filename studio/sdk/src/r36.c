@@ -787,6 +787,7 @@ static void Frame(void) {
         R36World2DUpdate(dt);
     }
     R36InternalLightsUpdate();
+    R36InternalMusicUpdate();
     double tDraw = GetTime();
 
     bool world = R36World2DActive();
@@ -956,9 +957,13 @@ static int webClosed;
 static void WebHide(void) {
     if (webClosed) return;
     webClosed = 1;
+    R36InternalMusicSuspend(true);   // no frames run while hidden, so no music either
     if (G.close) G.close();
 }
-static void WebShow(void) { webClosed = 0; }
+static void WebShow(void) {
+    webClosed = 0;
+    R36InternalMusicSuspend(false);
+}
 EM_JS_DEPS(r36_web_hooks, "$getWasmTableEntry");   // used below: declared, so the build always includes it
 EM_JS(void, R36WebHooks, (int hide, int show), {
     const call = (f) => getWasmTableEntry(f)();
@@ -979,6 +984,7 @@ static void Shutdown(void) {
     rlSetRenderBatchActive(NULL);   // back to raylib's own batch, which CloseWindow() unloads
     rlUnloadRenderBatch(batch);
     R36BatchSystemClose();
+    R36InternalMusicClose();
     R36SfxClose();
     R36SoundsClose();
     if (canvas.id) UnloadRenderTexture(canvas);

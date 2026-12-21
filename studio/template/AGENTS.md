@@ -76,7 +76,8 @@ keep it well organised (small parts, one job each, tuning values in one place).
   language, with a table of Canvas/TypeScript equivalents), and the studio's examples (`r36 docs` shows where).
 - `game.toml` has the title, author and description shown in the console's menu. Keep it up to date.
 - Images, sounds, music and 3D models go in `assets/` and load in `init` with paths like `"assets/ship.png"`
-  (PNG, WAV, OGG, MP3; models: GLB, OBJ). An `icon.png` (256x256) next to game.toml shows in the menu.
+  (PNG, WAV, OGG, MP3; models: GLB, OBJ). Music: `r36 music add <name> <song>`, then `R36PlayMusic`
+  (`r36 docs music`). An `icon.png` (256x256) next to game.toml shows in the menu.
 
 ## It must work in three places
 

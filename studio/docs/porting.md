@@ -145,7 +145,7 @@ something changes is always safe. Browser saves are keyed by the page's path.
 - **Fonts**: TTF/OTF files in `assets/`. Web fonts (CSS, Google Fonts) must be downloaded as TTF; check their
   licence allows it (most Google Fonts are OFL). No font: use `DrawText`.
 - **Sounds**: WAV, OGG, MP3, QOA. Effects: `LoadSound` + `PlaySound` (`LoadSoundAlias` to overlap the same sound).
-  Music: `LoadMusicStream` + `PlayMusicStream`, and call `UpdateMusicStream(music)` every frame in `update`.
+  Music: `r36 music add` + `R36PlayMusic` (an intro and a loop, fades, goes on while loading: `r36 docs music`).
   Sounds made with the Web Audio API (oscillators): use `R36PlaySfx(R36_SFX_COIN | JUMP | HIT | EXPLOSION |
   POWERUP | BLIP | LASER)` or pitch variants `R36PlaySfxPitch`, or generate a `Wave` in code.
 - **Level data**: see 4.1. Prefer data compiled into the game: nothing to parse, no file errors.

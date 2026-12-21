@@ -77,8 +77,12 @@ Sounds (a game's sound effects: recipes in assets/sounds.ini, in one style; run 
   r36 sound reload [--sim]    the running game reloads assets/sounds.ini (no rebuild)
   (--file <recipes.ini> uses another file than ./assets/sounds.ini)
 
+Music (run in the game folder; makes assets/music/<name>... from a WAV, MP3, OGG or FLAC file)
+  r36 music add <name> <song> [--loop-at S [--loop-end S]]   the song loops whole, or from second S on
+  r36 music add <name> --intro <file> --loop <file>          already in two files (only --intro: a jingle)
+
 Reference
-  r36 docs [start|api|2d|game|porting|ecs|flecs|sound]   guides: setup and new games, the API, the 2D layer
+  r36 docs [start|api|2d|game|porting|ecs|flecs|sound|music]   guides: setup and new games, the API, the 2D layer
                               (Phaser-like), making a game, porting a game, Flecs games, the Flecs guide
 
 Setup
@@ -528,6 +532,55 @@ sfx_tool() {
     "$SFX_TOOL" "$@"
 }
 
+# --- r36 music: turns songs into the files R36PlayMusic plays (sdk/tools/r36music.c, built once in Docker)
+MUSIC_TOOL="$HOME/.cache/r36/bin/r36music"
+
+music_tool() {
+    if [[ ! -x "$MUSIC_TOOL" || "$SDK/tools/r36music.c" -nt "$MUSIC_TOOL" ]]; then
+        ensure_image "$IMAGE" Dockerfile
+        mkdir -p "$(dirname "$MUSIC_TOOL")"
+        docker run --rm -u "$(id -u):$(id -g)" -v "$SDK:$SDK:ro" -v "$(dirname "$MUSIC_TOOL"):/out" "$IMAGE" \
+            gcc -O2 -static -w -o /out/r36music "$SDK/tools/r36music.c" -I"$SDK/third_party/raylib/src/external" -lm -lpthread \
+            || die "could not build the music tool"
+    fi
+    "$MUSIC_TOOL" "$@"
+}
+
+cmd_music() {
+    local usage="usage: r36 music add <name> <song> [--loop-at seconds [--loop-end seconds]] | r36 music add <name> --intro <file> --loop <file>"
+    [[ ${1:-} == add ]] || die "$usage"
+    shift
+    local name= song= intro= loop= at= end= dir out
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --intro|--loop|--loop-at|--loop-end)
+                [[ $# -ge 2 ]] || die "$usage"
+                case "$1" in --intro) intro=$2 ;; --loop) loop=$2 ;; --loop-at) at=$2 ;; --loop-end) end=$2 ;; esac
+                shift 2 ;;
+            -*) die "$usage" ;;
+            *) if [[ -z $name ]]; then name=$1; elif [[ -z $song ]]; then song=$1; else die "$usage"; fi; shift ;;
+        esac
+    done
+    [[ $name =~ ^[a-z0-9_-]+$ ]] || die "$usage (the name: small letters, digits, - and _)"
+    if [[ -n $song ]]; then [[ -z $intro$loop && ( -z $end || -n $at ) ]] || die "$usage"
+    else [[ -n $intro$loop && -z $at$end ]] || die "$usage"; fi
+    dir=$(game_dir .)
+    mkdir -p "$dir/assets/music"
+    out=$dir/assets/music/$name
+    # made in a temporary folder: when something fails, the tune the game had stays
+    local tmp; tmp=$(mktemp -d "$dir/assets/music/.new-XXXXXX"); trap "rm -rf '$tmp'" EXIT
+    if [[ -n $at ]]; then music_tool "$song" "$tmp/$name-intro.qoa" "$tmp/$name-loop.qoa" "$at" $end >/dev/null || exit 1
+    elif [[ -n $song ]]; then music_tool "$song" "$tmp/$name.qoa" >/dev/null || exit 1
+    else
+        [[ -z $intro ]] || music_tool "$intro" "$tmp/$name-intro.qoa" >/dev/null || exit 1
+        [[ -z $loop ]] || music_tool "$loop" "$tmp/$name-loop.qoa" >/dev/null || exit 1
+    fi
+    rm -f "$out.qoa" "$out-intro.qoa" "$out-loop.qoa"
+    mv "$tmp"/*.qoa "$dir/assets/music/"
+    (cd "$dir" && du -h "assets/music/$name"*.qoa)
+    say "play it with R36PlayMusic(\"assets/music/$name\", 0.8f)"
+}
+
 laptop_player() {
     local p
     for p in pw-play paplay aplay; do command -v $p >/dev/null && { echo $p; return; }; done
@@ -641,6 +694,7 @@ cmd_docs() {
         game) cat "$STUDIO/template/AGENTS.md" ;;
         porting) cat "$STUDIO/docs/porting.md" ;;
         ecs) cat "$STUDIO/docs/ecs.md"; echo; echo "---------------- r36_ecs.hpp"; cat "$SDK/include/r36_ecs.hpp" ;;
+        music) cat "$STUDIO/docs/music.md" ;;
         sound) cat "$STUDIO/docs/sound.md"; echo; echo "---------------- the arcade palette (sdk/sounds/arcade.ini)"; cat "$SDK/sounds/arcade.ini" ;;
         box2d) cat "$STUDIO/docs/box2d.md"; echo; echo "---------------- r36_box2d.hpp"; cat "$SDK/include/r36_box2d.hpp" ;;
         vphysics)
@@ -675,7 +729,7 @@ cmd_docs() {
             echo "          $STUDIO/examples/snails-vs-slugs (Snails Vs Slugs: Box2D physics + Flecs + a Tiled map, with tests),"
             echo "          $STUDIO/games/stars (2D, plain raylib),"
             echo "          $STUDIO/examples/football (3D), $STUDIO/examples/buttons (input)." ;;
-        *) die "unknown guide '$1' (use start, api, 2d, game, porting, ecs, flecs, sound, box2d or vphysics)" ;;
+        *) die "unknown guide '$1' (use start, api, 2d, game, porting, ecs, flecs, sound, music, box2d or vphysics)" ;;
     esac
 }
 
@@ -740,6 +794,7 @@ main() {
             else ssh_console "$CONSOLE_HOME/bin/r36-stop"; fi ;;
         docs) cmd_docs "$@" ;;
         sound) cmd_sound "$@" ;;
+        music) cmd_music "$@" ;;
         list) ssh_console "ls $CONSOLE_GAMES" ;;
         remove) cmd_remove "$@" ;;
         setup) cmd_setup ;;
