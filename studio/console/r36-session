@@ -21,8 +21,12 @@ echo $$ > "$R36_RUN/session.pid"
 VOLUMED=$(dirname "$0")/r36-volumed
 volumed_pid=
 if [ -x "$VOLUMED" ]; then
-    "$VOLUMED" > "$R36_RUN/volumed.log" 2>&1 &
+    rm -f "$R36_RUN/volume"
+    R36_HOME=$R36_HOME "$VOLUMED" > "$R36_RUN/volumed.log" 2>&1 &
     volumed_pid=$!
+    # it sets the saved volume before anything plays: wait for it (it writes $R36_RUN/volume), at most 5 s
+    i=0
+    while [ ! -f "$R36_RUN/volume" ] && [ $i -lt 50 ] && kill -0 $volumed_pid 2>/dev/null; do sleep 0.1; i=$((i + 1)); done
 fi
 trap 'kill $(cat "$R36_RUN/current.pid" 2>/dev/null) $volumed_pid 2>/dev/null; rm -f "$R36_RUN/session.pid" "$R36_RUN/current.pid" "$R36_RUN/current"; exit 0' INT TERM
 rm -f "$R36_RUN/current" "$R36_RUN/current.pid"   # left over when a previous session was killed

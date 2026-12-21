@@ -4,6 +4,11 @@
 // of the power button (the PMIC's "rk8xx_pwrkey" device; the system itself ignores it) rewrites $R36_RUN/power,
 // and the r36 library opens its power menu (Restart, Turn off). Holding the button turns the console off in
 // hardware, as always.
+//
+// The level is kept across restarts in $R36_HOME/volume-level (default /storage/r36; written only when a key
+// changes it). "Master" is not a hardware control: the image's ALSA setup (softvol) creates it, at 100%, the first
+// time a program plays sound. So at startup this plays a moment of silence to create it and sets the saved level
+// before anything else plays; r36-session waits for $R36_RUN/volume before it starts the launcher.
 #include <dirent.h>
 #include <fcntl.h>
 #include <linux/input.h>
@@ -18,7 +23,7 @@
 #define STEP 5
 #define MAX_DEVICES 8
 
-static char runDir[256];
+static char runDir[256], levelPath[300];
 static int volume = 60;
 static int muted;
 
@@ -29,19 +34,6 @@ static void Amixer(const char *arg1, const char *arg2) {
         _exit(127);
     }
     if (pid > 0) waitpid(pid, NULL, 0);
-}
-
-static int ReadVolume(void) {
-    FILE *p = popen("amixer sget Master", "r");
-    if (!p) return volume;
-    char line[256];
-    int v = volume;
-    while (fgets(line, sizeof line, p)) {
-        char *pct = strchr(line, '[');
-        if (pct && strchr(pct, '%')) v = atoi(pct + 1);
-    }
-    pclose(p);
-    return v;
 }
 
 static void Publish(void) {
@@ -64,10 +56,52 @@ static void Apply(void) {
     Publish();
 }
 
+static void SaveLevel(void) {
+    char tmp[310];
+    snprintf(tmp, sizeof tmp, "%s.tmp", levelPath);
+    FILE *f = fopen(tmp, "w");
+    if (!f) return;
+    fprintf(f, "%d%s\n", volume, muted ? " muted" : "");
+    fclose(f);
+    rename(tmp, levelPath);
+}
+
+// The saved level, or -1 when there is none.
+static int LoadLevel(void) {
+    FILE *f = fopen(levelPath, "r");
+    if (!f) return -1;
+    char word[16] = "";
+    int v = -1;
+    if (fscanf(f, "%d %15s", &v, word) >= 1) muted = strcmp(word, "muted") == 0;
+    fclose(f);
+    return v < 0 || v > 100 ? -1 : v;
+}
+
+static int HasMaster(void) {
+    FILE *p = popen("amixer sget Master 2>/dev/null", "r");
+    if (!p) return 0;
+    char line[256];
+    int found = 0;
+    while (fgets(line, sizeof line, p)) found |= strchr(line, '%') != NULL;
+    return pclose(p) == 0 && found;
+}
+
+// Waits (up to 10 s) for the sound card, then plays 20 ms of silence through the default device so the softvol
+// "Master" control exists before the first game opens the sound.
+static void CreateMaster(void) {
+    for (int i = 0; i < 100 && access("/dev/snd/controlC0", F_OK) != 0; i++) usleep(100000);
+    for (int i = 0; i < 5 && !HasMaster(); i++) {
+        int rc = system("head -c 3840 /dev/zero | aplay -q -t raw -f S16_LE -r 48000 -c 2 >/dev/null 2>&1");
+        if (rc != 0) usleep(300000);
+    }
+    if (!HasMaster()) printf("r36-volumed: no Master control (no sound yet?)\n");
+}
+
 static void SetVolume(int v) {
     volume = v < 0 ? 0 : (v > 100 ? 100 : v);
     muted = 0;
     Apply();
+    SaveLevel();
 }
 
 static void PowerPressed(void) {
@@ -124,9 +158,15 @@ int main(void) {
         fprintf(stderr, "r36-volumed: no input device with volume or power keys\n");
         return 1;
     }
-    volume = ReadVolume();
-    if (volume == 0) volume = 60;   // started muted: unmuting goes to a sensible level
-    printf("r36-volumed: volume %d%%%s\n", volume, muted ? " (muted)" : "");
+    const char *home = getenv("R36_HOME");
+    snprintf(levelPath, sizeof levelPath, "%s/volume-level", home && *home ? home : "/storage/r36");
+    CreateMaster();
+    int saved = LoadLevel();
+    volume = saved >= 0 ? saved : 60;
+    if (volume == 0) volume = 60;   // saved at 0: the keys go up from a sensible level
+    if (saved == 0) muted = 1;
+    Apply();                        // also tells r36-session it may start the launcher ($R36_RUN/volume)
+    printf("r36-volumed: volume %d%%%s (%s)\n", volume, muted ? " (muted)" : "", saved >= 0 ? "saved" : "default");
     struct pollfd pfd[MAX_DEVICES];
     for (int i = 0; i < n; i++) pfd[i] = (struct pollfd){.fd = fds[i], .events = POLLIN};
     for (;;) {
@@ -147,6 +187,7 @@ int main(void) {
                 else if (ev.code == KEY_MUTE && ev.value == 1) {
                     muted = !muted;
                     Apply();
+                    SaveLevel();
                 } else continue;
                 printf("r36-volumed: key %d -> %s%d%%\n", ev.code, muted ? "muted, " : "", volume);
             }
