@@ -88,12 +88,15 @@ void R36CharacterBody(R36Sprite *s);
 
 // Without a sheet: draws the character now, in draw() or an R36Drawing, with its feet at x, y. For a menu, or to have
 // many different characters without a sheet each. time: seconds since the animation started.
+// flipX: it turns round to look left, so what it holds behind it is now in front (a sprite's flipX only mirrors it).
 void R36DrawCharacter(const R36Character *c, const char *animation, float time, float x, float y, float scale, bool flipX);
 float R36CharacterAnimSeconds(const char *animation);   // how long an animation lasts (0: no such animation)
 
 // ---------------------------------------------------------------------------------------------------------------
 // The character editor, inside your game: one call opens it over the whole screen. Like the on-screen keyboard, it takes
-// the buttons while it is open and the game goes on behind it (R36Pause(true) stops it).
+// the buttons while it is open and the game goes on behind it (R36Pause(true) stops it). The cross
+// moves (up to the menu of categories, down into one), A puts on, X clears the category, B goes back,
+// L1 turns the character round, START is done.
 //   if (R36ButtonPressed(R36_Y)) R36CharacterEditorOpen(&hero, 0);
 //   if (R36CharacterEditorResult() == R36_EDITOR_DONE) {           // reported once
 //       R36SaveCharacter(&hero, "saves/hero.json");

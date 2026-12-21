@@ -111,16 +111,18 @@ TEST(Character, SavesInANewFolder) {
     EXPECT_FALSE(FileExists((path + ".tmp").c_str()));
 }
 
-TEST(Character, AHelmetHidesTheHair) {
-    R36Character c = {};
-    R36Equip(&c, "knight_helmet");
+TEST(Character, OnlyLongHairShowsUnderAHelmet) {
     int first[32];
-    Image bald = R36InternalCharacterImage(&c, 2, "idle", first);
-    R36Equip(&c, "hair_2");
-    Image hairy = R36InternalCharacterImage(&c, 2, "idle", first);
-    EXPECT_EQ(memcmp(bald.data, hairy.data, (size_t)(bald.width * bald.height * 4)), 0);
-    UnloadImage(bald);
-    UnloadImage(hairy);
+    auto painted = [&](const char *hair) {
+        R36Character c = {};
+        if (hair) R36Equip(&c, hair);
+        R36Equip(&c, "iron_helmet");
+        return R36InternalCharacterImage(&c, 1, "idle", first);
+    };
+    Image bald = painted(nullptr), shortHair = painted("hair_31"), longHair = painted("hair_17");
+    EXPECT_EQ(Pixels(shortHair), Pixels(bald));
+    EXPECT_GT(Pixels(longHair), Pixels(bald));
+    for (Image i : {bald, shortHair, longHair}) UnloadImage(i);
 }
 
 // The frame has room for everything: nothing is cut off, whatever it holds and does, on a horse or not.
@@ -193,15 +195,18 @@ TEST(Character, RandomOnesAreWhole) {
     }
 }
 
-TEST(CharacterEditor, TriesPartsOnAndKeepsThemWithStart) {
+TEST(CharacterEditor, MovesWithTheCrossWearsWithAAndKeepsWithStart) {
     R36Character c = Hero();
     Editor e;
     EXPECT_FALSE(e.Step());   // closed: the game has the buttons
     R36CharacterEditorOpen(&c, 0);
     EXPECT_TRUE(e.Step());
     EXPECT_EQ(R36CharacterEditorResult(), R36_EDITOR_OPEN);
-    e.Press(R36_L1, 4);   // name, horse, other hand, weapon
-    e.Press(R36_RIGHT);   // from "nothing" to the first weapon
+    e.Press(R36_LEFT, 4);   // along the menu: name, horse, other hand, weapon
+    e.Press(R36_DOWN);      // into the weapons
+    e.Press(R36_RIGHT);     // from "nothing" to the first weapon
+    e.Press(R36_A);
+    e.Press(R36_RIGHT);     // only moves the cursor
     EXPECT_EQ(R36Equipped(&c, R36_SLOT_HAND), nullptr);   // not before it is done
     e.Press(R36_START);
     EXPECT_FALSE(R36CharacterEditorIsOpen());
@@ -214,12 +219,40 @@ TEST(CharacterEditor, SelectLeavesItAsItWas) {
     R36Character c = Hero(), before = c;
     Editor e;
     R36CharacterEditorOpen(&c, 0);
-    e.Press(R36_R1, 2);
+    e.Press(R36_RIGHT, 2);   // hair
+    e.Press(R36_DOWN);       // its colours
     e.Press(R36_RIGHT, 3);
-    e.Press(R36_X, 2);
+    e.Press(R36_A);
+    e.Press(R36_X);
     e.Press(R36_SELECT);
     EXPECT_EQ(R36CharacterEditorResult(), R36_EDITOR_CANCELLED);
     EXPECT_EQ(memcmp(&c, &before, sizeof c), 0);
+}
+
+TEST(CharacterEditor, UpAndBGoBackToTheMenuAndXClears) {
+    R36Character c = Hero();
+    R36EquipIn(&c, R36_SLOT_HAIR, R36PartName(R36_SLOT_HAIR, 0));
+    R36EquipIn(&c, R36_SLOT_EYES, R36PartName(R36_SLOT_EYES, 0));
+    R36EquipIn(&c, R36_SLOT_SHIRT, R36PartName(R36_SLOT_SHIRT, 0));
+    R36EquipIn(&c, R36_SLOT_PANTS, R36PartName(R36_SLOT_PANTS, 0));
+    Editor e;
+    R36CharacterEditorOpen(&c, 0);
+    e.Press(R36_RIGHT, 2);   // hair
+    e.Press(R36_DOWN, 3);    // colours, parts, the second row
+    e.Press(R36_UP, 3);      // and all the way back
+    e.Press(R36_LEFT);       // the menu again: eyes
+    e.Press(R36_X);          // clears from the menu too
+    e.Press(R36_RIGHT, 3);   // shirt
+    e.Press(R36_DOWN);
+    e.Press(R36_B);          // back
+    e.Press(R36_RIGHT);      // trousers
+    e.Press(R36_A);          // opens it, as down does
+    e.Press(R36_X);
+    e.Press(R36_START);
+    EXPECT_EQ(R36Equipped(&c, R36_SLOT_EYES), nullptr);
+    EXPECT_EQ(R36Equipped(&c, R36_SLOT_PANTS), nullptr);
+    EXPECT_STREQ(R36Equipped(&c, R36_SLOT_HAIR), R36PartName(R36_SLOT_HAIR, 0));
+    EXPECT_STREQ(R36Equipped(&c, R36_SLOT_SHIRT), R36PartName(R36_SLOT_SHIRT, 0));
 }
 
 TEST(CharacterEditor, LockedPagesAreSkippedAndEveryCellIsSafe) {
@@ -227,11 +260,12 @@ TEST(CharacterEditor, LockedPagesAreSkippedAndEveryCellIsSafe) {
     Editor e;
     R36CharacterEditorOpen(&c, R36_EDITOR_NO_WEAPONS | R36_EDITOR_NO_ARMOR | R36_EDITOR_NO_MOUNT | R36_EDITOR_NO_NAME);
     for (int page = 0; page < 20; page++) {
-        e.Press(R36_R1);
+        e.Press(R36_RIGHT);
+        e.Press(R36_X);
         e.Press(R36_DOWN, 12);
         e.Press(R36_RIGHT, 7);
-        e.Press(R36_X);
         e.Press(R36_A);
+        e.Press(R36_B);
     }
     e.Press(R36_START);
     for (int s : {R36_SLOT_HAND, R36_SLOT_OTHER_HAND, R36_SLOT_ARMOR, R36_SLOT_HELMET, R36_SLOT_MOUNT})

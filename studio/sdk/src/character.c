@@ -228,23 +228,42 @@ static void Pose(int clip, float time, bool mounted, Joint out[CHAR_NODES]) {
 
 // ----------------------------------------------------------------------------------- what to draw, back to front
 
-typedef struct Item { short piece; unsigned char spot; } Item;
+typedef struct Item { short piece, order; unsigned char spot, cut; } Item;   // cut: rows left out at the top
 #define MAX_ITEMS 64
+#define HAIR_CUT 3   // under a helmet, hair shows from this far below the middle of the head
 
-static int Items(const R36Character *c, Item *items) {
+// Seen from its other side (turned), what one hand has in front of the body the other one has behind it.
+static int Order(int spot, bool turned) {
+    static const unsigned char SWAP[][2] = {{SPOT_FAR_ARM, SPOT_NEAR_ARM}, {SPOT_FAR_SLEEVE, SPOT_NEAR_SLEEVE},
+        {SPOT_FAR_SHOULDER, SPOT_NEAR_SHOULDER}, {SPOT_HAND, SPOT_OTHER_HAND}, {SPOT_HAND_SHIELD, SPOT_OTHER_HAND_SHIELD}};
+    for (size_t i = 0; turned && i < sizeof SWAP / sizeof SWAP[0]; i++)
+        for (int k = 0; k < 2; k++)
+            if (spot == SWAP[i][k]) return SPOTS[SWAP[i][1 - k]].order;
+    return SPOTS[spot].order;
+}
+
+static int Items(const R36Character *c, bool turned, Item *items) {
     int n = 0;
     // The animations aim a bow with the arm in front: with a bow, the two hands change places.
     int weapon = c->parts[R36_SLOT_HAND] - 1;
     bool bow = weapon >= 0 && weapon < CHAR_PARTS && PARTS[weapon].kind == KIND_BOW;
+    if (bow) turned = false;   // archers always hold it in front
+    bool helmet = c->parts[R36_SLOT_HELMET] > 0;
     for (int s = -1; s < R36_SLOT_COUNT; s++) {
         int part = s < 0 ? CHAR_PARTS : c->parts[s] - 1;   // -1: the body
-        if (part < 0 || part > CHAR_PARTS || (s == R36_SLOT_HAIR && c->parts[R36_SLOT_HELMET] > 0)) continue;
+        if (part < 0 || part > CHAR_PARTS) continue;
         for (int p = PARTS[part].first; p < PARTS[part].first + PARTS[part].count && n < MAX_ITEMS; p++) {
             int spot = PIECES[p].spot;
             if (s == (bow ? R36_SLOT_HAND : R36_SLOT_OTHER_HAND)) spot = spot == SPOT_HAND_SHIELD ? SPOT_OTHER_HAND_SHIELD : SPOT_OTHER_HAND;
+            int cut = 0, order = Order(spot, turned);
+            if (s == R36_SLOT_HAIR && helmet) {   // only what is long enough to come out under it
+                cut = (int)fmaxf(0, ceilf(PIECES[p].py + HAIR_CUT));
+                if (cut >= PIECES[p].h) continue;
+                order = SPOTS[SPOT_HEAD].order - 1;   // behind the face: no fringe over it
+            }
             int i = n++;
-            for (; i > 0 && SPOTS[items[i - 1].spot].order > SPOTS[spot].order; i--) items[i] = items[i - 1];
-            items[i] = (Item){(short)p, (unsigned char)spot};
+            for (; i > 0 && items[i - 1].order > order; i--) items[i] = items[i - 1];
+            items[i] = (Item){(short)p, (short)order, (unsigned char)spot, (unsigned char)cut};
         }
     }
     return n;
@@ -287,14 +306,14 @@ void R36DrawCharacter(const R36Character *c, const char *animation, float time, 
     Joint pose[CHAR_NODES];
     Item items[MAX_ITEMS];
     Pose(clip < 0 ? 0 : clip, time, c->parts[R36_SLOT_MOUNT] > 0, pose);
-    int n = Items(c, items);
+    int n = Items(c, flipX, items);
     for (int i = 0; i < n; i++) {
-        int p = items[i].piece;
+        int p = items[i].piece, cut = items[i].cut;
         Joint m = pose[SPOTS[items[i].spot].node];
         // only the last node of a chain is ever scaled, so this is a turn and a scale along the piece's own axes
-        float w = PIECES[p].w * hypotf(m.a, m.b) * scale, h = PIECES[p].h * hypotf(m.c, m.d) * scale;
-        float px = PIECES[p].px / PIECES[p].w * w, py = PIECES[p].py / PIECES[p].h * h, angle = atan2f(m.b, m.a) * RAD2DEG;
-        Rectangle from = {PIECES[p].x, PIECES[p].y, flipX ? -PIECES[p].w : PIECES[p].w, PIECES[p].h};
+        float w = PIECES[p].w * hypotf(m.a, m.b) * scale, h = (PIECES[p].h - cut) * hypotf(m.c, m.d) * scale;
+        float px = PIECES[p].px / PIECES[p].w * w, py = (PIECES[p].py - cut) * hypotf(m.c, m.d) * scale, angle = atan2f(m.b, m.a) * RAD2DEG;
+        Rectangle from = {PIECES[p].x, PIECES[p].y + cut, flipX ? -PIECES[p].w : PIECES[p].w, PIECES[p].h - cut};
         DrawTexturePro(atlasTexture, from, (Rectangle){x + (flipX ? -m.x : m.x) * scale, y + m.y * scale, w, h},
                        (Vector2){flipX ? w - px : px, py}, flipX ? -angle : angle, Tint(c, items[i].spot));
     }
@@ -400,7 +419,7 @@ static Rectangle Paint(const R36Character *c, const Item *items, int n, int clip
             int u = (int)floorf((ia * dx + ic * dy + PIECES[p].px) * 65536), v = (int)floorf((ib * dx + id * dy + PIECES[p].py) * 65536);
             Color *to = cell + y * stride + left;
             for (int x = left; x < right; x++, u += stepX, v += stepY, to++) {
-                if (u < 0 || v < 0 || u >= w << 16 || v >= h << 16) continue;
+                if (u < 0 || v < items[i].cut << 16 || u >= w << 16 || v >= h << 16) continue;
                 Color s = from[(v >> 16) * atlasWidth + (u >> 16)];
                 if (s.a == 0) continue;
                 if (!plain) {
@@ -417,7 +436,7 @@ static Rectangle Paint(const R36Character *c, const Item *items, int n, int clip
 
 Rectangle R36InternalCharacterBounds(const R36Character *c, const char *animation, float time) {
     Item items[MAX_ITEMS];
-    int n = Items(c, items);
+    int n = Items(c, false, items);
     return Paint(c, items, n, FindClip(animation), time, 1, NULL, 0);
 }
 
@@ -447,7 +466,7 @@ Image R36InternalCharacterImage(const R36Character *c, int scale, const char *an
     Color *pixels = calloc((size_t)stride * (size_t)(rows * ch), sizeof(Color));   // (the 2D layer frees it, as raylib does)
     if (!pixels) return (Image){0};
     Item items[MAX_ITEMS];
-    int n = Items(c, items);
+    int n = Items(c, false, items);
     for (int a = 0; a < CHAR_CLIPS; a++) {
         for (int f = 0; firstFrames[a] >= 0 && f < ClipFrames(a); f++) {
             int cell = firstFrames[a] + f;

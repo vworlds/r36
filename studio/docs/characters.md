@@ -51,7 +51,8 @@ right), `R36AnimDone(sprite)` at the end of an attack.
 - **One key per look.** Enemies that look the same share a sheet: call `R36CharacterSheet` once, then `R36AddCharacter` for
   each. Different looks need different keys.
 - **Equip in the right place:** a shield goes to the other hand by itself. A second weapon: `R36EquipIn(&hero,
-  R36_SLOT_OTHER_HAND, "dagger")`. A helmet hides the hair while it is on. Take things off with `R36Unequip`.
+  R36_SLOT_OTHER_HAND, "dagger")`. Under a helmet only long hair shows, at the neck; it
+  is all back when the helmet comes off. Take things off with `R36Unequip`.
 - **What does it hold?** `R36Equipped(&hero, R36_SLOT_HAND)` gives the name (or NULL), handy for damage tables.
 - **Items on the floor, shops, inventories:** `R36DrawPart("fire_sword", x, y, 3, WHITE)` in an `R36Drawing` or `draw`.
 - **Horses:** `R36Equip(&hero, "white_horse")`, and it rides; `R36Unequip(&hero, R36_SLOT_MOUNT)` to get off.

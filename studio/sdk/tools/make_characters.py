@@ -58,11 +58,11 @@ for n in rig['nodes']:
     if 'Shadow' in n['name']: continue
     nodes.append(dict(n, parent=n.get('parent') or 'Rider'))
 SEAT = 13   # how far a mount lifts its rider
-# (the head and neck are behind the far hand, or they would hide the rider's weapon)
+# (the head and neck are between the two hands: in front of the far one's weapon, behind the near one's)
 MOUNT = [   # name, parent, x, y (right and down from the parent; the root is on the ground under the rider), order
     ('Mount', None, 0, 0, None),
     ('M_Rear', 'Mount', -7.5, -16, -80), ('M_Front', 'Mount', 5.5, -16.5, -78),
-    ('M_Tail', 'Mount', -15, -21, -82), ('M_Neck', 'Mount', 11, -23, -216), ('M_Head', 'M_Neck', 6, -6, -215),
+    ('M_Tail', 'Mount', -15, -21, -82), ('M_Neck', 'Mount', 11, -23, -145), ('M_Head', 'M_Neck', 6, -6, -144),
     ('M_FarHind', 'Mount', -9, -13, -86), ('M_FarHindFoot', 'M_FarHind', 0, 5.5, -87),
     ('M_FarFore', 'Mount', 10, -13, -86), ('M_FarForeFoot', 'M_FarFore', 0, 5.5, -87),
     ('M_NearHind', 'Mount', -12.5, -13, -75), ('M_NearHindFoot', 'M_NearHind', 0, 5.5, -76),

@@ -1,6 +1,7 @@
 // character_editor.c - the character editor (r36_character.h): a full-screen page over any game, driven by the buttons.
-// L1/R1 change the kind of part, the d-pad moves over the parts and the character tries each one on at once. It works
-// like the on-screen keyboard: r36.c updates it before the game (which then sees no buttons) and draws it on top.
+// The d-pad does the moving: left/right along the menu of categories, down into one (its colours, then its parts) and up
+// back to the menu. Moving only moves the cursor: A puts the thing on, X takes the category's part off, B goes back to the
+// menu, L1 turns the character round. It works like the on-screen keyboard: r36.c updates it before the game (which then sees no buttons) and draws it on top.
 #include "character.h"
 
 #include <stdio.h>
@@ -24,19 +25,25 @@ static const struct { const char *anim, *label; } MOVES[] = {
 #define CELL 88
 #define STEP 96
 #define GRID_X 424
-#define GRID_Y 190
+#define GRID_Y 244
+#define COLORS_Y 188   // the row of colours, above the parts
+#define COLOR_STEP 58
 
 static const Color BG = {24, 26, 40, 255}, PANEL = {36, 40, 60, 255}, CELL_BG = {58, 64, 92, 255}, INK = {236, 238, 245, 255},
-                   DIM = {150, 156, 180, 255};
+                   DIM = {150, 156, 180, 255}, WORN = {60, 170, 90, 255};
+
+enum { ON_MENU, ON_COLORS, ON_CELLS };
 
 static struct {
     bool open;
     R36EditorState result;
     R36Character *target, edited;
     int flags, page;             // page: an index of ORDER
-    int cell;                    // the highlighted cell of the page
+    int focus;                   // where the cursor is: ON_MENU...
+    int cell, color;             // the cursor's cell and colour of the page
     int firstRow;
     int move;
+    bool turned;                 // the preview looks left
     float moveTime;
     int heldDir;
     float repeatIn;
@@ -62,7 +69,9 @@ static int CellCount(void) {
 
 static bool Same(Color a, Color b) { return a.r == b.r && a.g == b.g && a.b == b.b; }
 
-// The colours of the page's part (hair, beard, eyes), or NULL.
+static int Cols(void) { return Page() == PAGE_NAME ? 1 : COLS; }
+
+// The colours of the page's part (hair, beard, eyes) or the skin's, or NULL.
 static const Color *PageColors(Color **current) {
     int p = Page();
     if (p == R36_SLOT_HAIR || p == R36_SLOT_BEARD) return *current = &E.edited.hair, R36_CHAR_HAIRS;
@@ -80,28 +89,50 @@ static int ColorIndex(void) {   // of the page's current colour (0: one of the c
 }
 
 static void KeepCellInView(void) {
-    int row = E.cell / COLS;
+    int row = E.cell / Cols();
     if (row < E.firstRow) E.firstRow = row;
     if (row >= E.firstRow + ROWS) E.firstRow = row - ROWS + 1;
+}
+
+static bool HasColorRow(void) {   // the skin's colours are its cells
+    Color *current;
+    return Page() != PAGE_SKIN && PageColors(&current);
+}
+
+static int WornCell(void) {   // the cell of what it wears (0: nothing), or -1 on the name's page
+    if (Page() == PAGE_NAME) return -1;
+    if (Page() == PAGE_SKIN) return ColorIndex();
+    const char *worn = R36Equipped(&E.edited, Page());
+    for (int i = 0; worn && i < R36PartCount(Page()); i++)
+        if (strcmp(R36PartName(Page(), i), worn) == 0) return i + 1;
+    return 0;
 }
 
 static void GoToPage(int by) {
     do E.page = (E.page + by + PAGES) % PAGES;
     while (!PageShown(Page()));
-    E.cell = E.firstRow = 0;
-    if (Page() == PAGE_SKIN) E.cell = ColorIndex();
-    else if (Page() != PAGE_NAME && R36Equipped(&E.edited, Page())) {   // on what it wears
-        for (int i = 0; i < R36PartCount(Page()); i++)
-            if (strcmp(R36PartName(Page(), i), R36Equipped(&E.edited, Page())) == 0) E.cell = i + 1;
-    }
+    E.firstRow = 0;
+    E.cell = WornCell() > 0 ? WornCell() : 0;   // on what it wears
+    E.color = ColorIndex();
     KeepCellInView();
 }
 
-static void TryOn(void) {
-    if (Page() == PAGE_SKIN) E.edited.skin = R36_CHAR_SKINS[E.cell];
-    else if (Page() == PAGE_NAME) return;
+static void PutOn(void) {   // what the cursor is on
+    if (E.focus == ON_COLORS) {
+        Color *current;
+        const Color *list = PageColors(&current);
+        if (list) *current = list[E.color];
+    } else if (Page() == PAGE_SKIN) E.edited.skin = R36_CHAR_SKINS[E.cell];
     else if (E.cell == 0) R36Unequip(&E.edited, Page());
     else R36EquipIn(&E.edited, Page(), R36PartName(Page(), E.cell - 1));
+    R36PlaySfx(R36_SFX_COIN);
+}
+
+static void TakeOff(void) {   // the category's part (or back to the first skin), from anywhere in it
+    if (Page() == PAGE_NAME) return;
+    if (Page() == PAGE_SKIN) E.edited.skin = R36_CHAR_SKINS[0];
+    else R36Unequip(&E.edited, Page());
+    R36PlaySfxPitch(R36_SFX_BLIP, 0.7f);
 }
 
 static void Surprise(void) {   // only what the player may change
@@ -113,14 +144,38 @@ static void Surprise(void) {   // only what the player may change
     E.edited.eyes = r.eyes;
 }
 
-static void Move(int dir) {   // 0 up, 1 down, 2 left, 3 right
-    int n = CellCount(), to = E.cell + (dir == 0 ? -COLS : dir == 1 ? COLS : dir == 2 ? -1 : 1);
-    if (dir == 1 && to >= n && E.cell / COLS < (n - 1) / COLS) to = n - 1;   // the last row is shorter
-    if (to < 0 || to >= n) return;
+static bool MoveCursor(int dir) {   // 0 up, 1 down, 2 left, 3 right; false: there is nothing that way
+    if (E.focus == ON_MENU) {
+        if (dir == 0) return false;
+        if (dir == 1) E.focus = HasColorRow() ? ON_COLORS : ON_CELLS;
+        else GoToPage(dir == 2 ? -1 : 1);
+        return true;
+    }
+    if (E.focus == ON_COLORS) {
+        if (dir < 2) {
+            E.focus = dir == 0 ? ON_MENU : ON_CELLS;
+            return true;
+        }
+        int to = E.color + (dir == 2 ? -1 : 1);
+        if (to < 0 || to >= R36_CHAR_COLORS) return false;
+        E.color = to;
+        return true;
+    }
+    int cols = Cols(), n = CellCount(), to = E.cell + (dir == 0 ? -cols : dir == 1 ? cols : dir == 2 ? -1 : 1);
+    if (dir == 0 && to < 0) {
+        E.focus = HasColorRow() ? ON_COLORS : ON_MENU;
+        return true;
+    }
+    if (dir >= 2 && cols == 1) return false;
+    if (dir == 1 && to >= n && E.cell / cols < (n - 1) / cols) to = n - 1;   // the last row is shorter
+    if (to < 0 || to >= n) return false;
     E.cell = to;
     KeepCellInView();
-    TryOn();
-    R36PlaySfxPitch(R36_SFX_BLIP, 1.2f);
+    return true;
+}
+
+static void Move(int dir) {
+    if (MoveCursor(dir)) R36PlaySfxPitch(R36_SFX_BLIP, 1.2f);
 }
 
 static void Close(R36EditorState result) {
@@ -155,22 +210,22 @@ bool R36InternalCharacterEditorUpdate(const bool *down, const bool *prev, Vector
         E.repeatIn = 0.1f;
         Move(dir);
     }
+    if (PRESSED(R36_X)) TakeOff();
+    if (PRESSED(R36_Y)) {
+        E.move = (E.move + 1) % MOVE_COUNT;
+        E.moveTime = 0;
+    }
     if (PRESSED(R36_L1) || PRESSED(R36_R1)) {
-        GoToPage(PRESSED(R36_L1) ? -1 : 1);
+        E.turned = !E.turned;
         R36PlaySfx(R36_SFX_BLIP);
     }
-    if (PRESSED(R36_X)) {
-        Color *current;
-        const Color *list = PageColors(&current);
-        if (list) {
-            int next = (ColorIndex() + 1) % R36_CHAR_COLORS;
-            *current = list[next];
-            if (Page() == PAGE_SKIN) E.cell = next;
-            R36PlaySfx(R36_SFX_BLIP);
-        }
-    }
-    if (PRESSED(R36_A) && Page() == PAGE_NAME) {
-        if (E.cell == 0) {
+    if (PRESSED(R36_B) && E.focus != ON_MENU) {
+        E.focus = ON_MENU;
+        R36PlaySfxPitch(R36_SFX_BLIP, 0.9f);
+    } else if (PRESSED(R36_A)) {
+        if (E.focus == ON_MENU) Move(1);
+        else if (Page() != PAGE_NAME) PutOn();
+        else if (E.cell == 0) {
             snprintf(E.typed, sizeof E.typed, "%s", E.edited.name);
             R36KeyboardOpen(E.typed, sizeof E.typed, GRID_X + 80, 300, 0);
             E.typing = true;
@@ -178,9 +233,6 @@ bool R36InternalCharacterEditorUpdate(const bool *down, const bool *prev, Vector
             Surprise();
             R36PlaySfx(R36_SFX_COIN);
         }
-    } else if (PRESSED(R36_A) || PRESSED(R36_Y)) {   // A too: something happens when a kid "chooses" a part
-        E.move = (E.move + 1) % MOVE_COUNT;
-        E.moveTime = 0;
     }
     if (PRESSED(R36_START)) E.startArmed = true;
     if (PRESSED(R36_SELECT)) E.selectArmed = true;
@@ -204,6 +256,13 @@ static void Frame(Rectangle r, bool selected) {
     if (selected) DrawRectangleRoundedLinesEx(r, 0.16f, 6, 4, GOLD);
 }
 
+static void DrawWorn(Rectangle r) {   // the tick on what it wears now
+    float x = r.x + r.width - 9, y = r.y + 9;
+    DrawCircleV((Vector2){x, y}, 13, WORN);
+    DrawLineEx((Vector2){x - 6, y}, (Vector2){x - 1, y + 5}, 4, WHITE);
+    DrawLineEx((Vector2){x - 2, y + 5}, (Vector2){x + 6, y - 5}, 4, WHITE);
+}
+
 static void DrawNothing(float x, float y, float size, Color c) {   // a cross
     DrawLineEx((Vector2){x - size, y - size}, (Vector2){x + size, y + size}, 5, c);
     DrawLineEx((Vector2){x - size, y + size}, (Vector2){x + size, y - size}, 5, c);
@@ -224,7 +283,8 @@ static void DrawTabs(void) {   // what it wears on every page
         int page = ORDER[p];
         if (!PageShown(page)) continue;
         Rectangle r = {x + 44 * i++, 134, 40, 40};
-        Frame(r, p == E.page);
+        Frame(r, p == E.page && E.focus == ON_MENU);
+        if (p == E.page && E.focus != ON_MENU) DrawRectangleRoundedLinesEx(r, 0.16f, 6, 3, DIM);   // the open one
         float cx = r.x + 20, cy = r.y + 20;
         if (page == PAGE_SKIN) DrawCircleV((Vector2){cx, cy}, 11, E.edited.skin.a ? E.edited.skin : R36_CHAR_SKINS[0]);
         else if (page == PAGE_NAME) DrawText("Ab", (int)cx - 15, (int)cy - 7, 16, INK);
@@ -247,10 +307,12 @@ static void DrawPreview(void) {
     bool mounted = E.edited.parts[R36_SLOT_MOUNT] > 0;
     float x = r.x + r.width / 2, y = 540, scale = mounted ? 6 : 8;
     DrawEllipse((int)x, (int)y, mounted ? 130 : 84, 18, Fade(BLACK, 0.35f));
-    R36DrawCharacter(&E.edited, MOVES[E.move].anim, E.moveTime, x, y, scale, false);
+    R36Character shown = E.edited;
+    if (Page() == R36_SLOT_HAIR) R36Unequip(&shown, R36_SLOT_HELMET);   // to see the hair being chosen
+    R36DrawCharacter(&shown, MOVES[E.move].anim, E.moveTime, x, y, scale, E.turned);
     const char *label = MOVES[E.move].label;
     DrawText(label, (int)(x - MeasureText(label, 16) / 2.0f), 590, 16, DIM);
-    const char *hint = "{Y} next move";
+    const char *hint = "{Y} move  {L1} turn";
     R36DrawHint(hint, x - R36MeasureHint(hint, 16) / 2.0f, 636, 16, INK);
 }
 
@@ -258,9 +320,10 @@ static void DrawNamePage(void) {
     static const char *const LABELS[2] = {"Write a name", "Surprise me!"};
     for (int i = 0; i < 2; i++) {
         Rectangle r = {GRID_X, GRID_Y + i * 110.0f, 6 * STEP - 8, 94};
-        Frame(r, i == E.cell);
+        bool here = E.focus == ON_CELLS && i == E.cell;
+        Frame(r, here);
         DrawText(LABELS[i], (int)r.x + 32, (int)r.y + 35, 24, INK);
-        if (i == E.cell) R36DrawHint("{A}", r.x + r.width - 60, r.y + 39, 16, INK);
+        if (here) R36DrawHint("{A}", r.x + r.width - 60, r.y + 39, 16, INK);
     }
     DrawText("A surprise changes all the clothes.", GRID_X + 4, GRID_Y + 226, 16, DIM);
 }
@@ -269,11 +332,12 @@ static void DrawParts(void) {
     int n = CellCount();
     for (int i = E.firstRow * COLS; i < n && i < (E.firstRow + ROWS) * COLS; i++) {
         Rectangle r = {GRID_X + (float)(i % COLS) * STEP, GRID_Y + (float)(i / COLS - E.firstRow) * STEP, CELL, CELL};
-        Frame(r, i == E.cell);
+        Frame(r, E.focus == ON_CELLS && i == E.cell);
         float cx = r.x + CELL / 2.0f, cy = r.y + CELL / 2.0f;
         if (Page() == PAGE_SKIN) DrawCircleV((Vector2){cx, cy}, 28, R36_CHAR_SKINS[i]);
         else if (i == 0) DrawNothing(cx, cy, 14, DIM);
         else R36InternalDrawPart(R36InternalPartIndex(Page(), i - 1), cx, cy, Page() == R36_SLOT_EYES ? 5 : 4, 72, &E.edited, WHITE);
+        if (i == WornCell()) DrawWorn(r);
     }
     int rows = (n + COLS - 1) / COLS;
     if (rows > ROWS) {   // where the shown rows are
@@ -281,18 +345,20 @@ static void DrawParts(void) {
         DrawRectangleRounded((Rectangle){GRID_X + COLS * STEP - 2, GRID_Y, 8, h}, 1, 4, PANEL);
         DrawRectangleRounded((Rectangle){GRID_X + COLS * STEP - 2, GRID_Y + h * E.firstRow / rows, 8, h * ROWS / rows}, 1, 4, DIM);
     }
-    char text[64] = "Nothing";
-    if (Page() != PAGE_SKIN && E.cell > 0) Pretty(R36PartName(Page(), E.cell - 1), text, sizeof text);
-    if (Page() != PAGE_SKIN) DrawText(text, GRID_X + 4, GRID_Y + ROWS * STEP + 8, 16, INK);
+    if (Page() != PAGE_SKIN) {   // the name of the part under the cursor, or of the one it wears
+        char text[64] = "Nothing";
+        int cell = E.focus == ON_CELLS ? E.cell : WornCell();
+        if (cell > 0) Pretty(R36PartName(Page(), cell - 1), text, sizeof text);
+        DrawText(text, GRID_X + 4, GRID_Y + ROWS * STEP + 12, 16, INK);
+    }
+    if (!HasColorRow()) return;
     Color *current;
     const Color *list = PageColors(&current);
-    if (list && Page() != PAGE_SKIN) {
-        for (int i = 0; i < R36_CHAR_COLORS; i++) {
-            Rectangle r = {GRID_X + 50.0f * i, GRID_Y + ROWS * STEP + 42, 42, 42};
-            DrawRectangleRounded(r, 0.3f, 6, list[i]);
-            if (i == ColorIndex()) DrawRectangleRoundedLinesEx(r, 0.3f, 6, 4, GOLD);
-        }
-        R36DrawHint("{X}", GRID_X + 510, GRID_Y + ROWS * STEP + 55, 16, INK);
+    for (int i = 0; i < R36_CHAR_COLORS; i++) {
+        Rectangle r = {GRID_X + (float)i * COLOR_STEP, COLORS_Y, 44, 44};
+        DrawRectangleRounded(r, 0.3f, 6, list[i]);
+        if (E.focus == ON_COLORS && i == E.color) DrawRectangleRoundedLinesEx(r, 0.3f, 6, 4, GOLD);
+        if (i == ColorIndex()) DrawWorn(r);
     }
 }
 
@@ -303,13 +369,15 @@ static void DrawEditor(void) {
     const char *title = TITLES[Page()];
     float middle = GRID_X + (6 * STEP - 8) / 2.0f;
     DrawText(title, (int)(middle - MeasureText(title, 32) / 2.0f), 52, 32, INK);
-    R36DrawHint("{L1}", GRID_X, 60, 16, INK);
-    R36DrawHint("{R1}", GRID_X + 6 * STEP - 8 - R36MeasureHint("{R1}", 16), 60, 16, INK);
     DrawTabs();
     if (Page() == PAGE_NAME) DrawNamePage();
     else DrawParts();
     DrawRectangle(0, R36_SCREEN_HEIGHT - 64, R36_SCREEN_WIDTH, 64, Fade(BLACK, 0.35f));
-    R36DrawHint("{DPAD} choose   {L1}{R1} more   {START} done   {SELECT} cancel", 32, R36_SCREEN_HEIGHT - 40, 16, INK);
+    const char *hint = E.focus == ON_MENU ? "{DPAD} choose  {A} open  {X} clear  {START} done  {SELECT} cancel"
+                     : Page() == PAGE_NAME ? "{DPAD} move  {A} choose  {B} back  {START} done"
+                     : Page() == PAGE_SKIN || E.focus == ON_COLORS ? "{DPAD} move  {A} use  {B} back  {X} clear  {START} done"
+                                                                : "{DPAD} move  {A} wear  {B} back  {X} clear  {START} done";
+    R36DrawHint(hint, 32, R36_SCREEN_HEIGHT - 40, 16, INK);
 }
 
 // --------------------------------------------------------------------------------------------------------------- API

@@ -104,8 +104,8 @@ static const struct { unsigned char node; short order; unsigned char tint; } SPO
     {48, -80, TINT_NONE},   // M_Rear
     {49, -78, TINT_NONE},   // M_Front
     {50, -82, TINT_NONE},   // M_Tail
-    {51, -216, TINT_NONE},   // M_Neck
-    {52, -215, TINT_NONE},   // M_Head
+    {51, -145, TINT_NONE},   // M_Neck
+    {52, -144, TINT_NONE},   // M_Head
     {53, -86, TINT_NONE},   // M_FarHind
     {54, -87, TINT_NONE},   // M_FarHindFoot
     {55, -86, TINT_NONE},   // M_FarFore
