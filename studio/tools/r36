@@ -62,6 +62,7 @@ Building
                               --ecs: a Flecs game with rules, looks and tests; the author comes from
                               R36_AUTHOR or git's user.name)
   r36 characters [game]       make characters for a game (hair, clothes, weapons...): saved in its assets/characters
+  r36 characters <file.json>  open one character file, wherever it is, and change it (mouse or keyboard)
   r36 characters pull [game]  bring the characters made on the console into the game
   r36 test [--asan] [game] [-- gtest options]   build and run a Flecs game's GoogleTest suite (no window needed),
                               e.g. r36 test -- --gtest_filter=*coin*
@@ -209,7 +210,7 @@ cmd_input() {
     lines=$(printf '%s\n' "$@")
     # how long the sequence takes, plus a margin for the game to pick it up
     limit=$(awk '$1 == "wait" { t += $2 } $1 == "press" { t += ($3 == "" ? 0.15 : $3) + 0.06 }
-                 $1 == "hold" { t += ($3 == "" ? 0.15 : $3) } $1 == "stick" { t += ($5 == "" ? 0.5 : $5) }
+                 $1 == "hold" { t += ($3 == "" ? 0.15 : $3) } $1 == "click" { t += 0.3 } $1 == "mouse" { t += ($4 == "" ? 0.15 : $4) } $1 == "stick" { t += ($5 == "" ? 0.5 : $5) }
                  END { printf "%d", t + 6 }' <<<"$lines")
     local waitloop='i=0; while [ ! -f input.done ] && [ $i -lt '$((limit * 10))' ]; do sleep 0.1; i=$((i+1)); done; sleep 0.1; [ -f input.done ]'
     local ok=0
@@ -453,7 +454,7 @@ cmd_launcher() {
         build desktop "$g"
         cp -r "$g/build/desktop/dist" "$stage/$(game_id "$g")"
     done
-    R36_RUN=$SIM_RUN R36_GAMES=$stage R36_SYSTEM=$system R36_CHARACTERS="$HOME/.local/share/r36/characters" R36_LAUNCHER="$STUDIO/launcher/build/desktop/dist/game" R36_SESSION_ONCE=1 \
+    R36_RUN=$SIM_RUN R36_GAMES=$stage R36_SYSTEM=$system R36_CHARACTERS="$HOME/.local/share/r36/characters" R36_COLORS="$HOME/.local/share/r36/colors.txt" R36_LAUNCHER="$STUDIO/launcher/build/desktop/dist/game" R36_SESSION_ONCE=1 \
         exec "$STUDIO/console/r36-session"
 }
 
@@ -488,10 +489,28 @@ cmd_characters() {
         say "$new character(s) in $dir/assets/characters"
         return
     fi
-    local dir; dir=$(game_dir "${1:-.}")
-    mkdir -p "$dir/assets/characters"
-    say "characters are saved in $dir/assets/characters"
-    R36_CHARACTERS="$dir/assets/characters" cmd_run "${@:2}" "$STUDIO/character-editor"
+    local a what="" opts=()
+    for a in "$@"; do if [[ "$a" == --* ]]; then opts+=("$a"); elif [[ -z "$what" ]]; then what=$a; else die "one game or one file at a time"; fi; done
+    what=${what:-.}
+    if [[ -f "$what" ]]; then
+        [[ "$what" == *.json ]] || die "$what is not a character file (.json)"
+        R36_CHARACTER=$(realpath "$what"); export R36_CHARACTER
+        say "changes are saved in $R36_CHARACTER"
+    else
+        [[ "$what" != *.json ]] || die "no such file: $what"
+        local dir; dir=$(game_dir "$what")
+        mkdir -p "$dir/assets/characters"
+        say "characters are saved in $dir/assets/characters"
+        export R36_CHARACTERS="$dir/assets/characters"; unset R36_CHARACTER
+    fi
+    if [[ " ${opts[*]} " != *" --bg "* && $SIM_FLAG == --sim ]]; then   # a person opens it: a window like any program's,
+        local n=characters i=1                                          # which never replaces another that is open
+        while sim_pid "${R36_SIM_RUN:-/tmp/r36-sim}-$n" >/dev/null; do i=$((i + 1)); n=characters-$i; done
+        use_sim "$n"
+        export R36_APP=1 R36_SKIN=0
+    fi
+    export R36_COLORS=${R36_COLORS:-$HOME/.local/share/r36/colors.txt}   # the colours mixed in it, for every game
+    cmd_run "${opts[@]}" "$STUDIO/character-editor"
 }
 
 cmd_new() {

@@ -10,6 +10,13 @@ Monsters and animals that are not people are skeleton actors: see "Creatures wit
 - **With the kid, in the editor:** `r36 characters` (in the game's folder) opens the Character Maker on the laptop; what they
   save goes to the game's `assets/characters/<name>.json`. The console has the same app in its menu: `r36 characters pull`
   brings those characters into the game.
+- **One file, on the laptop:** `r36 characters assets/characters/hero.json` opens that character, from any folder, and saves it
+  back there. It works with the mouse: click a category, a colour or a part to use it, the wheel shows more parts, and
+  the hints at the bottom are buttons. A name can be typed on the real keyboard. Character files can also be dropped on
+  the list of characters. Closing the window with changes asks first.
+  The + after the colours of the hair, eyes and skin mixes any other colour (or takes its code, `#c8642c`) and keeps the
+  ones used often, for every character (`~/.local/share/r36/colors.txt`; in a game, `saves/colors.txt`). (Agents: with `--bg --sim=<name>` it is a
+  simulator like any other, and `r36 input --sim=<name> "click 550 154"` clicks.)
 - **In code:** `R36NewCharacter()` and `R36Equip(&c, "steel_armor")`, or `R36RandomCharacter()` for a crowd. The parts'
   names are at the end of this guide (`r36 docs characters`).
 

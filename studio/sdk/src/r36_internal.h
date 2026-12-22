@@ -78,7 +78,22 @@ bool R36InternalSaveText(const char *path, const char *text);
 char *R36InternalLoadText(const char *path);
 
 
+// r36.c, for tools with a mouse: asked when the player closes the window (NULL: it just closes). False: not yet (the page
+// asks first, and calls R36Quit when it knows).
+void R36InternalOnCloseWindow(bool (*mayClose)(void));
+
+// mouse.c. A page of the SDK that covers the game calls R36InternalMousePage as it starts to draw: the mouse works on it
+// in any game, and only its own hints can be clicked.
+R36Mouse *R36InternalMouse(void);
+void R36InternalMousePage(void);
+void R36InternalMouseTarget(Rectangle at, R36Button button);
+void R36InternalMouseUpdate(Vector2 point, bool down, float wheel, bool wanted, bool *buttons);
+bool R36InternalMouseOver(Rectangle r);
+void R36InternalMouseDraw(void);
+
 // keyboard.c
+void R36InternalKeyboardCancel(void);
+void R36InternalKeyboardTyped(int key);   // a real keyboard's character, or '\b'
 bool R36InternalKeyboardUpdate(const bool *down, const bool *prev, Vector2 stick, Vector2 rightStick, float dt);   // true: it has the buttons
 void R36InternalKeyboardDraw(void);
 void rlR36SetFontDefault(Font font, int sizeStep);

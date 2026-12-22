@@ -5,6 +5,7 @@
 - **The other parts** (`art/`): the parts collection put together by the studio's author, in SPUM's layout.
 - **The creatures' bodies** (`art/body/`: skeleton, zombie, goblin, orc, gnoll): drawn for the studio, in the layout of
   SPUM's human (whose body and limbs all but the skeleton recolour).
+- **Hair 43 and 44** (`art/hair/Hair_43.png`, `Hair_44.png`): drawn for the studio after Hair 38.
 - **The horses' skeleton and gallop** (`../tools/make_characters.py`) and the animations in `animations.json`: written for
   the studio.
 

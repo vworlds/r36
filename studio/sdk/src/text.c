@@ -149,10 +149,17 @@ static int Hint(const char *text, float x, float y, int size, Color color, bool 
     int h = GlyphHeight(size), gap = size / 4, width = 0;
     bool lastGlyph = false;
     char run[256];
+    int item = -1;         // the glyph being drawn with the words after it: one thing to click (mouse.c)
+    float from = 0;
+#define END_ITEM() if (draw && item >= 0 && item < R36_BUTTON_COUNT) \
+        R36InternalMouseTarget((Rectangle){x + from - 6, y - (h - size) / 2.0f - 2, width - from + 6, h + 4.0f}, (R36Button)item)
     for (const char *p = text; *p;) {
         int glyph = 0, n = NextGlyph(p, &glyph);
         if (n) {
+            END_ITEM();
             if (lastGlyph) width += gap;
+            item = glyph;
+            from = (float)width;
             if (draw) DrawGlyph(glyph, x + width, y - (h - size) / 2.0f, size);
             width += GlyphWidth(glyph, size);
             p += n;
@@ -171,6 +178,8 @@ static int Hint(const char *text, float x, float y, int size, Color color, bool 
         p += len;
         lastGlyph = false;
     }
+    END_ITEM();
+#undef END_ITEM
     return width;
 }
 

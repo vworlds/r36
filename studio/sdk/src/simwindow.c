@@ -4,6 +4,7 @@
 // Each name has its own place, saved when a person moves or resizes the window (~/.config/r36/window, window.<name>:
 // "x y width height"). last-window is the place of the one moved last, whichever it was: names without a place open
 // there. If a running simulator is in the way, the window opens beside it, on the same monitor if there is room.
+// R36_APP=1 is for a tool that a person opened (`r36 characters`): it takes the keyboard, as any program does.
 // Running windows are listed in /tmp/r36-windows-<user id>/<process id>.
 #include "r36_internal.h"
 
@@ -89,6 +90,8 @@ static void WritePlace(const char *path, Rectangle r) {
     rename(tmp, path);
 }
 
+static bool IsApp(void) { return getenv("R36_APP") != NULL; }
+
 static const char *SimName(void) {
     const char *name = getenv("R36_SIM");
     return name && *name && !strchr(name, '/') ? name : NULL;
@@ -151,7 +154,7 @@ static Vector2 shift;        // how far the desktop moves a window from where it
 static bool measured;
 
 void R36InternalSimWindowOpen(const char *title) {   // while the window is hidden: puts it in its place and shows it
-    if (SimName()) SetWindowTitle(TextFormat("%s [%s]", title, SimName()));
+    if (SimName() && !IsApp()) SetWindowTitle(TextFormat("%s [%s]", title, SimName()));
     place = (Rectangle){0, 0, (float)GetScreenWidth(), (float)GetScreenHeight()};
     Rectangle monitors[MAX_MONITORS], others[MAX_OTHERS], saved;
     int monitorCount = GetMonitorCount();
@@ -168,7 +171,7 @@ void R36InternalSimWindowOpen(const char *title) {   // while the window is hidd
     const char *files[] = {own, last, first};
     for (int i = 0; i < 3 && !known; i++)
         if (ReadPlace(files[i], &saved) && MonitorOf(saved, monitors, monitorCount) >= 0) {
-            if (!R36InternalSkinEnabled()) saved.width = place.width, saved.height = place.height;   // (the game's screen alone)
+            if (!R36InternalSkinEnabled() && !(IsApp() && i == 0)) saved.width = place.width, saved.height = place.height;   // (the game's screen alone)
             place = saved;
             known = true;
         }
@@ -192,7 +195,7 @@ void R36InternalSimWindowOpen(const char *title) {   // while the window is hidd
 
     SetWindowSize((int)place.width, (int)place.height);
     SetWindowPosition((int)place.x, (int)place.y);
-    R36InternalNoFocus(*(unsigned long *)GetWindowHandle());
+    if (!IsApp()) R36InternalNoFocus(*(unsigned long *)GetWindowHandle());
     ClearWindowState(FLAG_WINDOW_HIDDEN);
 }
 
@@ -210,10 +213,10 @@ void R36InternalSimWindowFrame(long frame) {   // saves the place when a person 
         return;
     place = now;
     WriteRunning(place);
-    if (!R36InternalSkinEnabled()) return;
+    if (!R36InternalSkinEnabled() && !IsApp()) return;
     char path[300];
     if (OwnFile(path, sizeof path)) WritePlace(path, place);
-    if (ConfigFile(path, sizeof path, "last-window")) WritePlace(path, place);
+    if (!IsApp() && ConfigFile(path, sizeof path, "last-window")) WritePlace(path, place);
 }
 
 void R36InternalSimWindowClose(void) {

@@ -1,7 +1,8 @@
 // The character maker app: the characters made so far, and the SDK's character editor (r36_character.h) to make and
 // change them. Each one is a JSON file that games load with R36LoadCharacter. They are kept in $R36_CHARACTERS, or else
 // in /storage/r36/characters on the console and in saves/ on the laptop. `r36 characters` opens this app on a game's own
-// characters and `r36 characters pull` brings the console's into a game.
+// characters or on one file ($R36_CHARACTER), and `r36 characters pull` brings the console's into a game. It also works with
+// a mouse, and opens character files dropped on its window.
 #include "r36.h"
 
 #include <stdio.h>
@@ -29,6 +30,8 @@ static int editing = -1;         // which entry (count: a new one), -1: none
 static bool askDelete;
 static char message[160];
 static float messageTime;
+
+static int FirstRow(void) { return selected / COLS >= ROWS ? selected / COLS - ROWS + 1 : 0; }
 
 static void Say(const char *text) {
     snprintf(message, sizeof message, "%s", text);
@@ -77,7 +80,17 @@ static void NewPath(const char *name, char *out, size_t size) {
     for (int i = 2; FileExists(out); i++) snprintf(out, size, "%s/%s_%d.json", folder, id, i);
 }
 
+static void OpenFile(const char *path);
+
 static void Init(void) {
+#if !defined(__EMSCRIPTEN__)
+    if (R36GetPlatform() == R36_PLATFORM_CONSOLE) setenv("R36_COLORS", "/storage/r36/colors.txt", 0);   // (updates replace this app's folder)
+#endif
+    const char *file = getenv("R36_CHARACTER");
+    if (file && *file) {
+        OpenFile(file);
+        return;
+    }
     const char *dir = getenv("R36_CHARACTERS");
     snprintf(folder, sizeof folder, "%s", dir && *dir ? dir : R36GetPlatform() == R36_PLATFORM_CONSOLE ? "/storage/r36/characters" : "saves");
     if (FileExists(TextFormat("%s/animations.json", folder))) R36LoadAnimations(TextFormat("%s/animations.json", folder));
@@ -88,6 +101,22 @@ static void Edit(int entry) {
     editing = entry;
     edited = entry < count ? entries[entry].character : R36NewCharacter();
     R36CharacterEditorOpen(&edited, 0);
+}
+
+// One character file: its folder's characters are shown, and that one is opened.
+static void OpenFile(const char *path) {
+    snprintf(folder, sizeof folder, "%s", GetDirectoryPath(path));
+    if (FileExists(TextFormat("%s/animations.json", folder))) R36LoadAnimations(TextFormat("%s/animations.json", folder));
+    char wanted[512];
+    snprintf(wanted, sizeof wanted, "%s/%s", folder, GetFileName(path));
+    selected = 0;
+    Load(wanted);
+    if (selected > 0) Edit(selected - 1);
+    else Say(TextFormat("%s is not a character this can change", GetFileName(path)));
+}
+
+static Rectangle Card(int i) {
+    return (Rectangle){40 + (i % COLS) * 240.0f, 104 + (i / COLS - FirstRow()) * 284.0f, 224, 268};
 }
 
 static void Update(float dt) {
@@ -114,13 +143,31 @@ static void Update(float dt) {
         }
         return;
     }
+    if (IsFileDropped()) {
+        FilePathList files = LoadDroppedFiles();
+        char path[512] = "";
+        if (files.count > 0) snprintf(path, sizeof path, "%s", files.paths[0]);
+        UnloadDroppedFiles(files);
+        if (path[0]) OpenFile(path);
+        return;
+    }
     int total = count + 1, before = selected;
+    bool open = false;   // the first click chooses, the next one opens
+    float wheel = R36GetMouse().wheel;
+    if (wheel < 0 && selected / COLS < (total - 1) / COLS) selected = selected + COLS < total ? selected + COLS : total - 1;
+    if (wheel > 0 && selected >= COLS) selected -= COLS;
+    for (int i = FirstRow() * COLS, end = i + ROWS * COLS; i < total && i < end; i++)
+        if (R36MouseClicked(Card(i))) {
+            open = i == selected;
+            selected = i;
+            break;
+        }
     if (R36ButtonPressed(R36_LEFT) && selected > 0) selected--;
     if (R36ButtonPressed(R36_RIGHT) && selected < total - 1) selected++;
     if (R36ButtonPressed(R36_UP) && selected >= COLS) selected -= COLS;
     if (R36ButtonPressed(R36_DOWN) && selected / COLS < (total - 1) / COLS) selected = selected + COLS < total ? selected + COLS : total - 1;
     if (selected != before) R36PlaySfx(R36_SFX_BLIP);
-    if (R36ButtonPressed(R36_A) || R36ButtonPressed(R36_START)) {
+    if (open || R36ButtonPressed(R36_A) || R36ButtonPressed(R36_START)) {
         if (selected == 0 && count == MAX_CHARACTERS) Say("There is no room for more: delete one first");
         else Edit(selected == 0 ? count : selected - 1);
     }
@@ -137,11 +184,11 @@ static void Draw(void) {
     ClearBackground(BG);
     if (R36CharacterEditorIsOpen()) return;   // it covers the screen
     DrawText("My characters", 40, 36, 32, INK);
-    int firstRow = selected / COLS >= ROWS ? selected / COLS - ROWS + 1 : 0;
+    int firstRow = FirstRow();
     for (int i = firstRow * COLS; i <= count && i < (firstRow + ROWS) * COLS; i++) {
-        Rectangle r = {40 + (i % COLS) * 240.0f, 104 + (i / COLS - firstRow) * 284.0f, 224, 268};
+        Rectangle r = Card(i);
         bool sel = i == selected;
-        DrawRectangleRounded(r, 0.08f, 6, sel ? CARD_SEL : CARD);
+        DrawRectangleRounded(r, 0.08f, 6, sel || (!askDelete && R36MouseOver(r)) ? CARD_SEL : CARD);
         if (sel) DrawRectangleRoundedLinesEx(r, 0.08f, 6, 4, GOLD);
         float cx = r.x + r.width / 2;
         if (i == 0) {
@@ -169,4 +216,4 @@ static void Draw(void) {
     }
 }
 
-int main(void) { return R36Run((R36Game){.title = "Character Maker", .init = Init, .update = Update, .draw = Draw}); }
+int main(void) { return R36Run((R36Game){.title = "Character Maker", .init = Init, .update = Update, .draw = Draw, .mouse = true}); }

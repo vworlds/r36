@@ -150,6 +150,19 @@ static void MoveCaret(int by) {
     K.blink = 0;
 }
 
+void R36InternalKeyboardCancel(void) {
+    if (K.open) Close(R36_KEYBOARD_CANCELLED);
+}
+
+void R36InternalKeyboardTyped(int key) {   // as it is: the keyboard on the screen has its own shift
+    bool shift = K.shift, caps = K.caps;
+    K.shift = K.caps = false;
+    if (key == '\b') Delete();
+    else if (key >= ' ' && key < 127) Type((char)key);
+    K.shift = shift;
+    K.caps = caps;
+}
+
 static void Press(const Key *k) {
     switch (k->kind) {
         case K_CHAR: Type(k->ch); break;
@@ -180,6 +193,29 @@ static void Move(int dir) {   // 0 up, 1 down, 2 left, 3 right; wraps around
         const Row *to = &rows[K.row];
         K.col = KeyColumn(to, KeyAt(to, mid));
     }
+}
+
+static Rectangle KeyRect(const Row *r, int row, int index) {
+    int span = r->keys[index].span;
+    return (Rectangle){K.x + PAD + KeyColumn(r, index) * (KEY + GAP), K.y + PAD + FIELD + 2 * GAP + row * (KEY + GAP),
+                       (float)(span * KEY + (span - 1) * GAP), KEY};
+}
+
+static void Mouse(void) {   // the key under it is the highlighted one; a click presses it
+    static Vector2 last;
+    const R36Mouse *m = R36InternalMouse();
+    bool moved = m->active && (m->x != last.x || m->y != last.y);
+    last = (Vector2){m->x, m->y};
+    if (!moved && !m->pressed) return;
+    const Row *rows = Layer();
+    for (int row = 0; row < ROWS; row++)
+        for (int i = 0; i < rows[row].count; i++) {
+            if (!R36InternalMouseOver(KeyRect(&rows[row], row, i))) continue;
+            K.row = row;
+            K.col = KeyColumn(&rows[row], i);
+            if (m->pressed) Press(&rows[row].keys[i]);
+            return;
+        }
 }
 
 // Called by r36.c after the buttons are read. Returns true while the keyboard has the buttons (also the frame
@@ -218,6 +254,8 @@ bool R36InternalKeyboardUpdate(const bool *down, const bool *prev, Vector2 stick
         MoveCaret(caretDir);
     }
 
+    Mouse();
+    if (!K.open) return true;
     const Row *r = &Layer()[K.row];
     if (PRESSED(R36_A)) Press(&r->keys[KeyAt(r, K.col)]);
     if (PRESSED(R36_B)) Delete();
@@ -277,6 +315,7 @@ static void Centered(const char *t, float cx, float cy, int size, Color col) {
 
 void R36InternalKeyboardDraw(void) {
     if (!K.open) return;
+    R36InternalMousePage();
     float w = (float)R36KeyboardWidth(), h = (float)R36KeyboardHeight();
     DrawRectangleRounded((Rectangle){K.x, K.y, w, h}, 0.06f, 8, PANEL);
     DrawRectangleRoundedLinesEx((Rectangle){K.x, K.y, w, h}, 0.06f, 8, 2, EDGE);
@@ -304,11 +343,10 @@ void R36InternalKeyboardDraw(void) {
     float top = f.y + FIELD + 2 * GAP;
     for (int ri = 0; ri < ROWS; ri++) {
         const Row *r = &rows[ri];
-        int sel = ri == K.row ? KeyAt(r, K.col) : -1, col = 0;
+        int sel = ri == K.row ? KeyAt(r, K.col) : -1;
         for (int i = 0; i < r->count; i++) {
             const Key *k = &r->keys[i];
-            Rectangle kr = {K.x + PAD + col * (KEY + GAP), top + ri * (KEY + GAP), (float)(k->span * KEY + (k->span - 1) * GAP), KEY};
-            col += k->span;
+            Rectangle kr = KeyRect(r, ri, i);
             bool lit = i == sel;
             Color bg = lit ? LIT : k->kind == K_CHAR ? KEYC : KEY_SPECIAL, ink = lit ? (Color){30, 24, 10, 255} : INK;
             DrawRectangleRounded(kr, 0.25f, 6, bg);

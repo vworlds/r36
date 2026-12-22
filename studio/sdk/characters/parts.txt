@@ -68,6 +68,8 @@ hair_39            hair/Normal_Hair10     pivot=8,7
 hair_40            hair/Normal_Hair11     pivot=10,12
 hair_41            hair/Normal_Hair12     pivot=11,11
 hair_42            hair/Normal_Hair13     pivot=11,10
+hair_43            hair/Hair_43           pivot=16,16
+hair_44            hair/Hair_44           pivot=16,16
 
 [beard]
 beard_1            facehair/FaceHair_1    pivot=7,2.5

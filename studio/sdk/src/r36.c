@@ -70,13 +70,16 @@ static char powerMsg[96];
 
 static char shotPath[320];
 
-typedef struct { char op; unsigned buttons; float seconds; int stick; Vector2 pos; } InputCmd;   // op: 'p' press/hold, 'w' wait, 's' stick
+typedef struct { char op; unsigned buttons; float seconds; int stick; Vector2 pos; } InputCmd;   // op: 'p' press/hold, 'w' wait, 's' stick, 'm' mouse there, 'c' click
 #define MAX_INPUT_CMDS 128
 static InputCmd cmds[MAX_INPUT_CMDS];
 static int cmdCount, cmdIndex;
 static double cmdStart = -1;
 static bool injected[R36_BUTTON_COUNT];
 static Vector2 injectedStick[2];
+static char injectedMouse;           // 'm', 'c' or 0
+static Vector2 injectedMouseAt;
+NATIVE_ONLY static bool (*mayCloseWindow)(void);
 
 static const char *BUTTON_NAMES[R36_BUTTON_COUNT] = {
     "UP", "DOWN", "LEFT", "RIGHT", "A", "B", "X", "Y", "L1", "R1", "L2", "R2", "SELECT", "START", "L3", "R3",
@@ -201,6 +204,8 @@ R36Stats R36GetStats(void) { return stats; }
 // ---------------------------------------------------------------------------------------------------------------
 // Input
 
+static Rectangle LetterboxRect(void);
+
 static float DeadZone(float v) { return (v > -0.2f && v < 0.2f) ? 0.0f : v; }
 
 static Vector2 ClampLength(Vector2 v) {
@@ -219,6 +224,7 @@ void R36InternalSetQueryHook(char *(*answer)(const char *request)) { (void)answe
 static void UpdateInjected(void) {
     memset(injected, 0, sizeof injected);
     memset(injectedStick, 0, sizeof injectedStick);
+    injectedMouse = 0;
     double now = GetTime();
     while (cmdIndex < cmdCount) {
         InputCmd *c = &cmds[cmdIndex];
@@ -226,6 +232,8 @@ static void UpdateInjected(void) {
         if (now - cmdStart < c->seconds) {
             for (int b = 0; c->op == 'p' && b < R36_BUTTON_COUNT; b++) injected[b] = (c->buttons >> b) & 1u;
             if (c->op == 's') injectedStick[c->stick] = c->pos;
+            injectedMouse = c->op == 'm' || c->op == 'c' ? c->op : 0;
+            if (injectedMouse) injectedMouseAt = c->pos;
             return;
         }
         cmdIndex++;
@@ -242,21 +250,48 @@ static void UpdateInjected(void) {
     cmdIndex = cmdCount = 0;
 }
 
+static void UpdateMouse(void) {   // after the buttons: clicking a hint presses its button
+    Rectangle s = skin ? R36SkinScreenRect() : LetterboxRect();
+    Vector2 at = GetMousePosition();
+    bool pressed = IsMouseButtonDown(MOUSE_BUTTON_LEFT);
+    if (GetTouchPointCount() > 0) at = GetTouchPosition(0), pressed = pressed || R36GetPlatform() == R36_PLATFORM_WEB;
+    at = (Vector2){(at.x - s.x) * R36_SCREEN_WIDTH / s.width, (at.y - s.y) * R36_SCREEN_HEIGHT / s.height};
+    static bool wasInjected;
+    if (injectedMouse) at = injectedMouseAt, pressed = injectedMouse == 'c', wasInjected = true;
+    else if (wasInjected) {   // it stays where `r36 input` left it until a person moves it
+        Vector2 d = GetMouseDelta();
+        if (d.x != 0 || d.y != 0) wasInjected = false;
+        else at = injectedMouseAt;
+    }
+    R36InternalMouseUpdate(at, pressed, injectedMouse ? 0 : GetMouseWheelMove(), G.mouse, down);
+}
+
+R36Mouse R36GetMouse(void) { return keyboardHasInput || !G.mouse ? (R36Mouse){0} : *R36InternalMouse(); }
+bool R36MouseOver(Rectangle r) { return !keyboardHasInput && G.mouse && R36InternalMouseOver(r); }
+bool R36MouseClicked(Rectangle r) { return R36MouseOver(r) && R36InternalMouse()->pressed; }
+
 static void UpdateInput(void) {
     memcpy(prevDown, down, sizeof down);
     memset(down, 0, sizeof down);
     Vector2 st[2] = {0};
 
+    bool typing = G.mouse && R36KeyboardIsOpen();   // a tool on a laptop: a real keyboard types instead
+    if (typing) {
+        for (int c; (c = GetCharPressed()) != 0;) R36InternalKeyboardTyped(c);
+        if (IsKeyPressed(KEY_BACKSPACE) || IsKeyPressedRepeat(KEY_BACKSPACE)) R36InternalKeyboardTyped('\b');
+        if (IsKeyPressed(KEY_ESCAPE)) R36InternalKeyboardCancel();
+    }
     for (int b = 0; b < R36_BUTTON_COUNT; b++) {
+        if (typing && b != R36_UP && b != R36_DOWN && b != R36_LEFT && b != R36_RIGHT && b != R36_START) continue;
         for (int k = 0; k < 2; k++) {
             if (KEYS[b][k] && IsKeyDown(KEYS[b][k])) down[b] = true;
         }
     }
     // Keyboard right stick: I J K L
-    if (IsKeyDown(KEY_J)) st[1].x -= 1;
-    if (IsKeyDown(KEY_L)) st[1].x += 1;
-    if (IsKeyDown(KEY_I)) st[1].y -= 1;
-    if (IsKeyDown(KEY_K)) st[1].y += 1;
+    if (!typing && IsKeyDown(KEY_J)) st[1].x -= 1;
+    if (!typing && IsKeyDown(KEY_L)) st[1].x += 1;
+    if (!typing && IsKeyDown(KEY_I)) st[1].y -= 1;
+    if (!typing && IsKeyDown(KEY_K)) st[1].y += 1;
 
     for (int g = 0; g < 4; g++) {
         if (!IsGamepadAvailable(g)) continue;
@@ -276,6 +311,7 @@ static void UpdateInput(void) {
 
     UpdateInjected();
     for (int b = 0; b < R36_BUTTON_COUNT; b++) down[b] = down[b] || injected[b];
+    UpdateMouse();
     st[0] = Vector2Add(st[0], injectedStick[0]);
     st[1] = Vector2Add(st[1], injectedStick[1]);
 
@@ -320,6 +356,17 @@ static void ParseInputFile(char *text) {
                 continue;
             }
             cmds[cmdCount++] = (InputCmd){'s', 0, s, right ? 1 : 0, {Clamp(x, -1, 1), Clamp(y, -1, 1)}};
+        } else if (strcmp(op, "click") == 0 || strcmp(op, "mouse") == 0) {   // click <x> <y>, mouse <x> <y> [seconds]
+            float x = 0, y = 0, s = 0.15f;
+            if (sscanf(line, "%*s %f %f %f", &x, &y, &s) < 2) {
+                R36Log("input: use click <x> <y> or mouse <x> <y> [seconds], on the 1024x768 screen");
+                continue;
+            }
+            cmds[cmdCount++] = (InputCmd){'m', 0, op[0] == 'm' ? s : 0.06f, 0, {x, y}};   // there first, then down
+            if (op[0] == 'c' && cmdCount + 1 < MAX_INPUT_CMDS) {
+                cmds[cmdCount++] = (InputCmd){'c', 0, s, 0, {x, y}};
+                cmds[cmdCount++] = (InputCmd){'m', 0, 0.06f, 0, {x, y}};
+            }
         } else if (strcmp(op, "press") == 0 || strcmp(op, "hold") == 0) {
             unsigned mask = 0;   // "start+select" presses both at once
             bool ok = true;
@@ -332,7 +379,7 @@ static void ParseInputFile(char *text) {
             // "press" lets go briefly afterwards, so "press a" twice is two presses ("hold" does not)
             if (ok && strcmp(op, "press") == 0 && cmdCount < MAX_INPUT_CMDS) cmds[cmdCount++] = (InputCmd){'w', 0, 0.06f};
         } else {
-            R36Log("input: unknown command '%s' (use press/hold <button> [seconds], stick left|right <x> <y> [seconds], wait <seconds>)", op);
+            R36Log("input: unknown command '%s' (use press/hold <button> [seconds], stick left|right <x> <y> [seconds], click <x> <y>, wait <seconds>)", op);
         }
     }
 }
@@ -673,6 +720,8 @@ void R36InternalSetOverlay(R36OverlayUpdate update, void (*draw)(void)) {
     overlayDraw = draw;
 }
 
+void R36InternalOnCloseWindow(bool (*mayClose)(void)) { mayCloseWindow = mayClose; }
+
 void R36InternalOnClose(void (*close)(void)) {
     for (int i = 0; i < 4; i++) {
         if (closers[i] == close) return;
@@ -733,11 +782,19 @@ static void PowerDo(int item) {
 #endif
 }
 
+static const Rectangle POWER_BOX = {262, 194, 500, 380};
+static Rectangle PowerItem(int i) { return (Rectangle){POWER_BOX.x + 40, POWER_BOX.y + 90 + i * 72.0f, POWER_BOX.width - 80, 58}; }
+
 // Runs the open power menu for this frame. The game sees no buttons and does not update.
 static void PowerUpdate(void) {
     bool pressed[R36_BUTTON_COUNT];
     for (int i = 0; i < R36_BUTTON_COUNT; i++) pressed[i] = down[i] && !prevDown[i];
     if (strcmp(powerMsg, "Turning off...") == 0 || strcmp(powerMsg, "Restarting...") == 0) return;   // going down
+    for (int i = 0; i < POWER_ITEMS; i++) {
+        if (!R36InternalMouseOver(PowerItem(i))) continue;
+        powerSel = i;
+        if (R36InternalMouse()->pressed) pressed[R36_A] = true;
+    }
     if (pressed[R36_UP]) powerSel = (powerSel + POWER_ITEMS - 1) % POWER_ITEMS;
     if (pressed[R36_DOWN]) powerSel = (powerSel + 1) % POWER_ITEMS;
     if (pressed[R36_B] || (pressed[R36_A] && powerSel == POWER_BACK)) {
@@ -750,12 +807,13 @@ static void PowerUpdate(void) {
 
 static void PowerDraw(void) {
     DrawRectangle(0, 0, R36_SCREEN_WIDTH, R36_SCREEN_HEIGHT, Fade(BLACK, 0.6f));
-    Rectangle box = {262, 194, 500, 380};
+    Rectangle box = POWER_BOX;
+    R36InternalMousePage();
     DrawRectangleRounded(box, 0.08f, 8, (Color){24, 26, 38, 245});
     DrawRectangleRoundedLinesEx(box, 0.08f, 8, 3, (Color){90, 96, 130, 255});
     DrawText("Power", (int)box.x + 40, (int)box.y + 32, 24, RAYWHITE);
     for (int i = 0; i < POWER_ITEMS; i++) {
-        Rectangle r = {box.x + 40, box.y + 90 + i * 72.0f, box.width - 80, 58};
+        Rectangle r = PowerItem(i);
         bool sel = i == powerSel;
         DrawRectangleRounded(r, 0.25f, 8, sel ? (Color){48, 52, 72, 255} : (Color){34, 36, 52, 255});
         if (sel) DrawRectangleRoundedLinesEx(r, 0.25f, 8, 3, GOLD);
@@ -793,6 +851,9 @@ static void DrawHud(Rectangle screen) {
     }
     if (powerOpen) PowerDraw();
     if (showFps) DrawFPS(8, 8);
+#if defined(R36_TARGET_CONSOLE)
+    R36InternalMouseDraw();
+#endif
     if (scaled) {
         rlDrawRenderBatchActive();
         rlPopMatrix();
@@ -1059,7 +1120,7 @@ int R36Run(R36Game game) {
     R36WebHooks((int)(intptr_t)WebHide, (int)(intptr_t)WebShow);
     emscripten_set_main_loop(Frame, 0, 1);
 #else
-    while (!quitRequested && !WindowShouldClose()) Frame();
+    while (!quitRequested && !(WindowShouldClose() && (!mayCloseWindow || !G.mouse || mayCloseWindow()))) Frame();
     R36Log("stopping after %ld frames", frames);
     Shutdown();
 #endif

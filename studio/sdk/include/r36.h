@@ -50,6 +50,7 @@ typedef struct R36Game {
     void (*close)(void);        // optional: save progress (and unload things). In a browser it runs when the tab is
                                 // hidden or closed, maybe more than once, and the game may continue afterwards:
                                 // do not free what the game still uses there
+    bool mouse;                 // a tool that also uses a mouse, if there is one (R36GetMouse). Not for games
 } R36Game;
 
 // Runs the game until the player quits. Returns the exit code for main().
@@ -97,6 +98,19 @@ const char *R36ButtonName(R36Button button); // "A", "UP", "START", ...
 // Stick position, each axis from -1 to 1 (y is down). stick 0 = left, 1 = right.
 // The left stick also follows the d-pad, so games work without sticks.
 Vector2 R36Stick(int stick);
+
+// The mouse, for tools that set R36Game.mouse (an editor used on a laptop). The buttons must do everything too: most
+// consoles have no mouse. Every R36DrawHint drawn on the 1024x768 screen can then be clicked: it presses its button.
+typedef struct R36Mouse {
+    bool active;     // there is one over the screen, and it was used after the buttons. False: ignore the rest
+    float x, y;      // on the 1024x768 screen
+    bool down;       // the left button (or a finger on a touch screen)
+    bool pressed;    // it went down this frame
+    float wheel;     // how far the wheel turned this frame (up: more than 0)
+} R36Mouse;
+R36Mouse R36GetMouse(void);
+bool R36MouseOver(Rectangle r);      // it is active and in r
+bool R36MouseClicked(Rectangle r);   // and it was pressed there this frame
 
 // ---------------------------------------------------------------------------------------------------------------
 // Text and button hints
