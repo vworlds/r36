@@ -319,9 +319,10 @@ static bool PreparePiece(R36Object *o, LayerCache *c, int tx, int ty) {
     return true;
 }
 
-// Paints the pieces on screen now, and one more near the screen in the frames that had none to paint (so scrolling
-// finds them ready). One piece takes the console about 5 ms, most of it waiting for the GPU to give its pixels back: two
-// in a frame make it late, which shows as stutter while the camera moves.
+// Paints the pieces on screen now, and one more near the screen (so scrolling finds them ready). One piece takes the
+// console about 5 ms, about half of it waiting for the GPU to give its pixels back: two in a frame make it late, which
+// shows as stutter while the camera moves. A frame with one to paint on screen still paints one ahead: a game may
+// repaint something in every frame, and whole columns of scenery would then be painted in the frame they appear.
 void W2PrepareLayers(void) {
     int painted = 0;
     for (int i = 0; i < W.objCount; i++) {
@@ -336,18 +337,19 @@ void W2PrepareLayers(void) {
                 painted += PreparePiece(o, c, tx, ty);
             }
     }
-    for (int i = 0; i < W.objCount && painted == 0; i++) {
+    bool ahead = painted < 2;   // may one be painted ahead in this frame?
+    for (int i = 0; i < W.objCount && ahead; i++) {
         R36Object *o = W.objs[i];
         LayerCache *c = W2CacheOf(o);
         if (!c || !c->tiles || !o->visible || HEADER(o)->destroyed) continue;
         int x0, x1, y0, y1;
         if (!W2PieceRange(o, c, 1, &x0, &x1, &y0, &y1)) continue;
-        for (int ty = y0; ty <= y1 && painted == 0; ty++)
-            for (int tx = x0; tx <= x1 && painted == 0; tx++) {
+        for (int ty = y0; ty <= y1 && ahead; ty++)
+            for (int tx = x0; tx <= x1 && ahead; tx++) {
                 LayerTile *t = &c->tiles[ty * c->nx + tx];
                 if (t->painted) continue;
                 t->usedFrame = W.frameNo;
-                painted += PreparePiece(o, c, tx, ty);
+                if (PreparePiece(o, c, tx, ty)) ahead = false;
             }
     }
 }
