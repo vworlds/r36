@@ -101,8 +101,8 @@ void W2TileQuad(const Tileset *ts, int local, unsigned gid, float x, float botto
     W2QuadUV(ts->texture.id, p, uv, z, col);
 }
 
-// Paints the tiles of a tile layer that touch the piece at (tx, ty), in the piece's coordinates.
-static void PaintTiles(const TileLayerImpl *tl, int tx, int ty) {
+// The tiles of a tile layer that can touch the piece at (tx, ty): columns c0 to c1, rows r0 to r1.
+static void TilesOfPiece(const TileLayerImpl *tl, int tx, int ty, int *firstCol, int *lastCol, int *firstRow, int *lastRow) {
     const R36Tilemap *m = tl->pub.map;
     const TilemapImpl *map = (const TilemapImpl *)m;
     float tw = (float)m->tileWidth, th = (float)m->tileHeight, x0 = (float)tx * LAYER_TILE, y0 = (float)ty * LAYER_TILE;
@@ -121,6 +121,26 @@ static void PaintTiles(const TileLayerImpl *tl, int tx, int ty) {
     if (r0 < 0) r0 = 0;
     if (c1 >= m->width) c1 = m->width - 1;
     if (r1 >= m->height) r1 = m->height - 1;
+    *firstCol = c0, *lastCol = c1, *firstRow = r0, *lastRow = r1;
+}
+
+// No tile touches the piece at (tx, ty): there is nothing to paint, and no need to paint it to find out.
+bool W2PieceEmpty(const TileLayerImpl *tl, int tx, int ty) {
+    int c0, c1, r0, r1;
+    TilesOfPiece(tl, tx, ty, &c0, &c1, &r0, &r1);
+    for (int r = r0; r <= r1; r++)
+        for (int col = c0; col <= c1; col++)
+            if ((unsigned)tl->gids[r * tl->pub.map->width + col] & GID_MASK) return false;
+    return true;
+}
+
+// Paints the tiles of a tile layer that touch the piece at (tx, ty), in the piece's coordinates.
+static void PaintTiles(const TileLayerImpl *tl, int tx, int ty) {
+    const R36Tilemap *m = tl->pub.map;
+    const TilemapImpl *map = (const TilemapImpl *)m;
+    float tw = (float)m->tileWidth, th = (float)m->tileHeight, x0 = (float)tx * LAYER_TILE, y0 = (float)ty * LAYER_TILE;
+    int c0, c1, r0, r1;
+    TilesOfPiece(tl, tx, ty, &c0, &c1, &r0, &r1);
     for (int r = r0; r <= r1; r++)
         for (int col = c0; col <= c1; col++) {
             unsigned gid = (unsigned)tl->gids[r * m->width + col];
@@ -131,6 +151,27 @@ static void PaintTiles(const TileLayerImpl *tl, int tx, int ty) {
             if (ts->animated && ts->anims[local].count > 1) continue;   // drawn every frame (W2DrawAnimatedTiles)
             W2TileQuad(ts, local, gid, col * tw - x0, (r + 1) * th - y0, 1, 0, WHITE);
         }
+}
+
+// What a cell of a painted piece is (LayerTile.cell), from its RGBA pixels, `stride` bytes from row to row. Whole pixels at
+// a time: this looks at 65536 of them for every piece, and byte by byte it took the console about 1 ms.
+unsigned char W2CellKind(const unsigned char *px, int stride, Color bg) {
+    const unsigned char alphaOnly[4] = {0, 0, 0, 255}, solidBg[4] = {bg.r, bg.g, bg.b, 255};
+    unsigned alpha, back, all = ~0u, some = 0, other = 0;   // bits in every pixel, in any, and different from the background
+    memcpy(&alpha, alphaOnly, 4);
+    memcpy(&back, solidBg, 4);
+    for (int y = 0; y < LAYER_CELL; y++, px += stride) {
+        unsigned row[LAYER_CELL];
+        memcpy(row, px, sizeof row);
+        for (int x = 0; x < LAYER_CELL; x++) {
+            all &= row[x];
+            some |= row[x];
+            other |= row[x] ^ back;
+        }
+    }
+    if ((some & alpha) == 0) return 0;
+    if (other == 0) return 3;
+    return (all & alpha) == alpha ? 2 : 1;
 }
 
 static void PaintPiece(R36Object *o, LayerCache *c, int tx, int ty) {
@@ -171,19 +212,10 @@ static void PaintPiece(R36Object *o, LayerCache *c, int tx, int ty) {
     bool any = false;
     for (int cy = 0; cy < CELLS_PER_TILE; cy++)
         for (int cx = 0; cx < CELLS_PER_TILE; cx++) {
-            int lo = 255, hi = 0;
-            bool allBg = true;
-            for (int y = 0; y < LAYER_CELL; y++) {
-                const unsigned char *row = px + ((LAYER_TILE - 1 - (cy * LAYER_CELL + y)) * LAYER_TILE + cx * LAYER_CELL) * 4;
-                for (int x = 0; x < LAYER_CELL; x++, row += 4) {
-                    int a = row[3];
-                    if (a < lo) lo = a;
-                    if (a > hi) hi = a;
-                    if (allBg && (a != 255 || row[0] != bg.r || row[1] != bg.g || row[2] != bg.b)) allBg = false;
-                }
-            }
-            int k = hi == 0 ? 0 : allBg ? 3 : lo == 255 ? 2 : 1;
-            t->cell[cy * CELLS_PER_TILE + cx] = (unsigned char)k;
+            // (its top row is the last one in memory: rows go up from the cell's bottom one)
+            const unsigned char *bottom = px + ((LAYER_TILE - (cy + 1) * LAYER_CELL) * LAYER_TILE + cx * LAYER_CELL) * 4;
+            unsigned char k = W2CellKind(bottom, LAYER_TILE * 4, bg);
+            t->cell[cy * CELLS_PER_TILE + cx] = k;
             any |= k != 0;
         }
     free(px);
@@ -272,29 +304,52 @@ bool W2PieceRange(const R36Object *o, const LayerCache *c, int margin, int *x0, 
     return *x0 <= *x1 && *y0 <= *y1;
 }
 
-// Paints the pieces on screen now, and up to two more near the screen per frame (so scrolling finds them ready).
+// Paints a piece that needs it. Returns whether that took painting: an empty piece of a tile layer costs nothing.
+static bool PreparePiece(R36Object *o, LayerCache *c, int tx, int ty) {
+    LayerTile *t = &c->tiles[ty * c->nx + tx];
+    if (t->painted) return false;
+    if (o->kind_ == K_TILELAYER && W2PieceEmpty((const TileLayerImpl *)o, tx, ty)) {
+        if (t->slot >= 0) W.slotUsed[t->slot] = false;
+        t->slot = -1;
+        memset(t->cell, 0, sizeof t->cell);
+        t->painted = true;
+        return false;
+    }
+    PaintPiece(o, c, tx, ty);
+    return true;
+}
+
+// Paints the pieces on screen now, and one more near the screen (so scrolling finds them ready). One piece takes the
+// console about 5 ms, about half of it waiting for the GPU to give its pixels back: two in a frame make it late, which
+// shows as stutter while the camera moves. A frame with one to paint on screen still paints one ahead: a game may
+// repaint something in every frame, and whole columns of scenery would then be painted in the frame they appear.
 void W2PrepareLayers(void) {
-    int budget = 2;
+    int painted = 0;
     for (int i = 0; i < W.objCount; i++) {
         R36Object *o = W.objs[i];
         LayerCache *c = W2CacheOf(o);
         if (!c || !c->tiles || !o->visible || HEADER(o)->destroyed) continue;
         int x0, x1, y0, y1;
-        if (W2PieceRange(o, c, 0, &x0, &x1, &y0, &y1))
-            for (int ty = y0; ty <= y1; ty++)
-                for (int tx = x0; tx <= x1; tx++) {
-                    LayerTile *t = &c->tiles[ty * c->nx + tx];
-                    t->usedFrame = W.frameNo;
-                    if (!t->painted) PaintPiece(o, c, tx, ty);
-                }
-        if (W2PieceRange(o, c, 1, &x0, &x1, &y0, &y1))
-            for (int ty = y0; ty <= y1 && budget > 0; ty++)
-                for (int tx = x0; tx <= x1 && budget > 0; tx++) {
-                    LayerTile *t = &c->tiles[ty * c->nx + tx];
-                    if (t->painted) continue;
-                    t->usedFrame = W.frameNo;
-                    PaintPiece(o, c, tx, ty);
-                    budget--;
-                }
+        if (!W2PieceRange(o, c, 0, &x0, &x1, &y0, &y1)) continue;
+        for (int ty = y0; ty <= y1; ty++)
+            for (int tx = x0; tx <= x1; tx++) {
+                c->tiles[ty * c->nx + tx].usedFrame = W.frameNo;
+                painted += PreparePiece(o, c, tx, ty);
+            }
+    }
+    bool ahead = painted < 2;   // may one be painted ahead in this frame?
+    for (int i = 0; i < W.objCount && ahead; i++) {
+        R36Object *o = W.objs[i];
+        LayerCache *c = W2CacheOf(o);
+        if (!c || !c->tiles || !o->visible || HEADER(o)->destroyed) continue;
+        int x0, x1, y0, y1;
+        if (!W2PieceRange(o, c, 1, &x0, &x1, &y0, &y1)) continue;
+        for (int ty = y0; ty <= y1 && ahead; ty++)
+            for (int tx = x0; tx <= x1 && ahead; tx++) {
+                LayerTile *t = &c->tiles[ty * c->nx + tx];
+                if (t->painted) continue;
+                t->usedFrame = W.frameNo;
+                if (PreparePiece(o, c, tx, ty)) ahead = false;
+            }
     }
 }

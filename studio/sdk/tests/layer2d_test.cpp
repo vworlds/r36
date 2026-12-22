@@ -2,12 +2,22 @@
 // Flecs sprites, and small things that used to crash on bad arguments.
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "r36_ecs.hpp"
 #include "../src/r36_internal.h"
+
+// from src/world2d_internal.h (a C header)
+extern "C" {
+struct TileLayerImpl;
+bool W2PieceEmpty(const TileLayerImpl *tl, int tx, int ty);
+unsigned char W2CellKind(const unsigned char *px, int stride, Color bg);
+}
 
 namespace {
 
@@ -318,4 +328,58 @@ TEST_F(Layer2D, ResetEmptiesTheLayer) {
     EXPECT_FALSE(R36SheetFrameSize("reset-sheet", &w, &h));
     EXPECT_EQ(R36CurrentScene(), nullptr);
     R36World2DUpdate(kFrame);   // still runs on the empty layer
+}
+
+// Painted scenery: pieces (256x256) with no tile in them are not painted at all, so none may be missed.
+TEST_F(Layer2D, OnlyPiecesNoTileTouchesAreEmpty) {
+    std::string data;   // 24x24 tiles of 32: 3x3 pieces. One tile, in the corner of the middle piece (column 8, row 15)
+    for (int i = 0; i < 24 * 24; i++) data += i == 15 * 24 + 8 ? "1," : "0,";
+    data.pop_back();
+    const auto load = [&](int tileW, int tileH) {
+        Image img = GenImageColor(tileW, tileH, WHITE);   // (a tileset without its picture is left out)
+        ExportImage(img, "/tmp/r36-layer2d-pieces.png");
+        UnloadImage(img);
+        FILE *f = fopen("/tmp/r36-layer2d-pieces.tmj", "w");
+        fprintf(f, R"({"type": "map", "orientation": "orthogonal", "width": 24, "height": 24, "tilewidth": 32, "tileheight": 32,
+                  "tilesets": [{"firstgid": 1, "name": "t", "image": "r36-layer2d-pieces.png", "imagewidth": %d, "imageheight": %d, "tilewidth": %d,
+                  "tileheight": %d, "columns": 1, "tilecount": 1, "margin": 0, "spacing": 0}],
+                  "layers": [{"type": "tilelayer", "name": "ground", "data": [%s]}]})", tileW, tileH, tileW, tileH, data.c_str());
+        fclose(f);
+        return R36AddTileLayer(R36LoadTilemap("/tmp/r36-layer2d-pieces.tmj"), "ground");
+    };
+    const auto empty = [](R36TileLayer *l, int x, int y) { return W2PieceEmpty((const TileLayerImpl *)l, x, y); };
+
+    R36TileLayer *small = load(32, 32);
+    ASSERT_NE(small, nullptr);
+    for (int y = 0; y < 3; y++)
+        for (int x = 0; x < 3; x++) EXPECT_EQ(empty(small, x, y), !(x == 1 && y == 1)) << x << "," << y;
+    R36SetTile(small, 0, 0, 1);
+    EXPECT_FALSE(empty(small, 0, 0)) << "a tile put there later";
+
+    R36TileLayer *big = load(320, 320);   // from its cell it reaches up and to the right, over the next pieces
+    ASSERT_NE(big, nullptr);
+    for (const auto &[x, y] : {std::pair{1, 1}, {2, 1}, {1, 0}, {2, 0}}) EXPECT_FALSE(empty(big, x, y)) << x << "," << y;
+    EXPECT_TRUE(empty(big, 1, 2)) << "nothing below it";
+}
+
+TEST_F(Layer2D, CellsAreEmptySeeThroughSolidOrBackground) {
+    const Color bg = {24, 18, 20, 255};
+    std::vector<Color> px(100 * 64);      // a cell of 64x64 in rows of 100: what is beside it does not count
+    const auto fill = [&](Color c) {
+        std::fill(px.begin(), px.end(), Color{9, 9, 9, 128});
+        for (int y = 0; y < 64; y++) std::fill_n(px.begin() + y * 100, 64, c);
+    };
+    const auto kind = [&] { return (int)W2CellKind((const unsigned char *)px.data(), 100 * 4, bg); };
+    fill({0, 0, 0, 0});
+    EXPECT_EQ(kind(), 0) << "empty";
+    px[63 * 100 + 63] = {0, 0, 0, 1};
+    EXPECT_EQ(kind(), 1) << "one faint pixel, the last";
+    fill({200, 10, 10, 255});
+    EXPECT_EQ(kind(), 2) << "solid";
+    px[0].a = 254;
+    EXPECT_EQ(kind(), 1) << "one pixel not quite solid";
+    fill(bg);
+    EXPECT_EQ(kind(), 3) << "the background's colour";
+    px[31 * 100 + 7].g++;
+    EXPECT_EQ(kind(), 2) << "one pixel of another colour";
 }
