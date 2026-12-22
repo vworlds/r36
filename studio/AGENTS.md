@@ -78,7 +78,8 @@ the playable result is in `build/<target>/dist`.
   far: `../spikes/SPIKES.md`.
 - 2D renderer design (`render2d.c`, from the S11 spike): a solid pass (opaque cells of cached scenery, front to
   back, depth write, no blending) then a blended pass (everything else, back to front, depth test). All textures
-  are premultiplied. Layers and tile layers are cached as 256x256 pieces in shared atlas pages.
+  are premultiplied. Layers and tile layers are cached as 256x256 pieces in shared atlas pages. Painting a piece takes the console
+  about 5 ms, so at most one a frame is painted ahead of the camera, and pieces without tiles are never painted.
 
 ## Rules
 

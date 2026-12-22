@@ -331,6 +331,8 @@ LayerCache *W2CacheOf(R36Object *o);
 void W2SlotOrigin(int slot, float *x, float *y);
 bool W2PieceRange(const R36Object *o, const LayerCache *c, int margin, int *x0, int *x1, int *y0, int *y1);
 void W2PrepareLayers(void);
+bool W2PieceEmpty(const TileLayerImpl *tl, int tx, int ty);
+unsigned char W2CellKind(const unsigned char *px, int stride, Color bg);
 void W2TileQuad(const Tileset *ts, int local, unsigned gid, float x, float bottom, float zm, float z, Color col);
 void W2QuadUV(unsigned tex, const Vector2 *p, const Vector2 *uv, float z, Color c);
 void W2Quad(unsigned tex, const Vector2 *p, float u0, float v0, float u1, float v1, float z, Color c);
