@@ -12,8 +12,8 @@ working on this machine take turns without messaging each other.
   lease release <res> --as NAME        give it back (do it as soon as you are done)
   lease log [N]                        the last N takes, renewals and releases (default 20)
 
-Resources: `sim` (the laptop simulator: r36 run/shot/press/input/stop --sim) and `console` (the R36: r36 push,
-shot, press, logs, bench, console-*). Any other name works too.
+Resources: `console` (the R36: r36 push, shot, press, logs, bench, console-*) and `sim` (the unnamed laptop simulator,
+plain --sim; one with a name of its own, r36 run --sim=<name>, needs no lease). Any other name works too.
 NAME is your session's name (as other sessions see it), or set LEASE_AS once instead of --as.
 Times: 90s, 15m, 1h; at most 60m at a time (renew to keep it longer). A lease that is not renewed expires by
 itself, so a session that ends or forgets never blocks the others for long.

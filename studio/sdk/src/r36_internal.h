@@ -55,6 +55,11 @@ const char *R36InternalPowerName(void);
 // skin.c: called once a frame before drawing (the drawn console shakes while vibrating)
 void R36SkinFrame(void);
 
+// simwindow.c (laptop): the window's place among the other simulators
+void R36InternalSimWindowOpen(const char *title);
+void R36InternalSimWindowFrame(long frame);
+void R36InternalSimWindowClose(void);
+
 // sfx.c
 void R36SfxInit(void);
 void R36SfxClose(void);

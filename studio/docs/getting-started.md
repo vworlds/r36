@@ -134,6 +134,8 @@ int main(void) {
 ### Debugging (also on the console)
 
 Add `--sim` to talk to the game running on the laptop; without it, they talk to the console.
+Several can run at once on the laptop when each has a name: `r36 run --bg --sim=left`, `r36 shot --sim=left`. `r36 sims`
+lists them. Each opens where you last moved it, or beside the others, and never takes the keyboard from what you are typing.
 
 ```
 r36 run --bg                       # start the game on the laptop in the background, wait until it runs

@@ -10,9 +10,14 @@ Three parts, each with its own guide. Read the one for the part you are working 
   kept in git (see `spikes/.gitignore`).
 
 Shared devices (a convention of this development laptop, not part of the product: kids make one game at a time):
-while several agent sessions seed the studio with examples and ports, they share one laptop simulator and one R36
-console. Take turns with `lease` (`tools/lease`, on the PATH): `lease take sim --as "<your session name>" --note "what for"` before
-using the simulator (`console` for the console), `lease renew` while you work, `lease release` when done, and
+while several agent sessions seed the studio with examples and ports, they share one laptop and one R36 console.
+
+- Simulator: give yours a name of your own, `r36 run --bg --sim=<name>`, and use `--sim=<name>` in every other command
+  (`shot`, `press`, `stop`...). Named simulators run side by side and need no lease. Close yours when done; `r36 sims`
+  lists those running. Only the unnamed one (plain `--sim`) is shared and needs the `sim` lease.
+- Console: take turns with `lease` (`tools/lease`, on the PATH).
+
+`lease take console --as "<your session name>" --note "what for"` before using it, `lease renew` while you work, `lease release` when done, and
 `lease wait` instead of asking other sessions. `lease status` shows who holds what; `lease --help` for the rest.
 Leases expire by themselves (15 minutes by default), so renew them. Do not message other sessions to book a device.
 

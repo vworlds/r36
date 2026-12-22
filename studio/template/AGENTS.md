@@ -124,6 +124,8 @@ The `r36` command builds and runs everything (in Docker; the first build takes a
    r36 ecs --sim "game.rules.Level"   # Flecs games: entities and their components as JSON, while it runs
    r36 stop --sim                  # close it
    ```
+   To have several open at once (two versions, or other agents working too), name each: `r36 run --bg --sim=<name>`, and
+   the same `--sim=<name>` in the other commands. `r36 sims` lists them. Windows open without taking the keyboard.
    Check the screenshot shows what you expect. If the kid is playing it themselves, just run `r36 run` and wait.
 3. When it works, save the step with git, with a message the kid would understand:
    `git add -A && git commit -m "The bat can jump now"`. This makes "undo" easy: `git log --oneline`, then

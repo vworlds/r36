@@ -361,10 +361,6 @@ static char *ReadAndRemove(const char *path) {
     return buf;
 }
 
-#if defined(R36_TARGET_DESKTOP)
-static void MeasureWindowOffset(void);
-#endif
-
 // The stick lights for the status file: 8 colours as rrggbb (000000: off), so agents can see them over SSH.
 static const char *LightsText(void) {
     static char text[R36_STICK_LIGHTS * 7 + 1];
@@ -446,10 +442,10 @@ static void PollHooks(void) {
         free(answer);
     }
 
-    if (frames % 60 == 0) {
 #if defined(R36_TARGET_DESKTOP)
-        if (skin && frames == 60) MeasureWindowOffset();
+    R36InternalSimWindowFrame(frames);
 #endif
+    if (frames % 60 == 0) {
         RunPath(path, sizeof path, "status");
         FILE *f = fopen(path, "w");
         if (f) {
@@ -938,84 +934,6 @@ static void ReadPadMap(void) {
     }
 }
 
-#if defined(R36_TARGET_DESKTOP)
-// The laptop window opens where it was last (~/.config/r36/window: x y width height), unless that place is on no
-// connected monitor any more (an external screen unplugged): then it opens where the desktop puts it.
-static int asked[2], offset[2];          // where we put it, and how far the desktop moved it (its title bar)
-static bool measureOffset;
-
-static bool WindowFile(char *path, size_t size) {
-    const char *config = getenv("XDG_CONFIG_HOME"), *home = getenv("HOME");
-    char dir[256];
-    if (config && *config) snprintf(dir, sizeof dir, "%s/r36", config);
-    else if (home && *home) snprintf(dir, sizeof dir, "%s/.config/r36", home);
-    else return false;
-    if (strstr(dir, "/.config/r36")) {   // make ~/.config first if it is missing
-        char parent[256];
-        snprintf(parent, sizeof parent, "%.*s", (int)(strstr(dir, "/r36") - dir), dir);
-        mkdir(parent, 0755);
-    }
-    mkdir(dir, 0755);
-    snprintf(path, size, "%s/window", dir);
-    return true;
-}
-
-static void RestoreWindowPlace(void) {
-    char path[300];
-    if (!WindowFile(path, sizeof path)) return;
-    FILE *f = fopen(path, "r");
-    if (!f) return;
-    int x, y, w, h;
-    int n = fscanf(f, "%d %d %d %d", &x, &y, &w, &h);
-    fclose(f);
-    if (n != 4 || w < 100 || h < 100) return;
-    // the middle of the title bar must be on a monitor, so the window can always be grabbed and moved
-    int px = x + w / 2, py = y + 10;
-    for (int m = 0; m < GetMonitorCount(); m++) {
-        Vector2 at = GetMonitorPosition(m);
-        int mw = GetMonitorWidth(m), mh = GetMonitorHeight(m);
-        if (px < at.x || py < at.y || px >= at.x + mw || py >= at.y + mh) continue;
-        if (w > mw) { h = h * mw / w; w = mw; }   // not bigger than that monitor
-        if (h > mh) { w = w * mh / h; h = mh; }
-        SetWindowSize(w, h);
-        SetWindowPosition(x, y);
-        asked[0] = x;
-        asked[1] = y;
-        measureOffset = true;
-        return;
-    }
-}
-
-// A second after a restore the window is where we asked, plus the desktop's decorations: remember how much, so
-// the saved place does not creep down a little at every launch.
-static void MeasureWindowOffset(void) {
-    if (!measureOffset) return;
-    measureOffset = false;
-    Vector2 at = GetWindowPosition();
-    int dx = (int)at.x - asked[0], dy = (int)at.y - asked[1];
-    if (abs(dx) < 64 && abs(dy) < 64) {
-        offset[0] = dx;
-        offset[1] = dy;
-    }
-}
-
-// Saved only when the game quits normally (window closed, r36 stop): after a crash the last good place stays.
-static void SaveWindowPlace(void) {
-    if (IsWindowMinimized() || IsWindowFullscreen()) return;
-    MeasureWindowOffset();
-    Vector2 at = GetWindowPosition();
-    int now[4] = {(int)at.x - offset[0], (int)at.y - offset[1], GetScreenWidth(), GetScreenHeight()};
-    char path[300], tmp[310];
-    if (!WindowFile(path, sizeof path)) return;
-    snprintf(tmp, sizeof tmp, "%s.%d", path, (int)getpid());
-    FILE *f = fopen(tmp, "w");
-    if (!f) return;
-    fprintf(f, "%d %d %d %d\n", now[0], now[1], now[2], now[3]);
-    fclose(f);
-    rename(tmp, path);
-}
-#endif
-
 #if defined(R36_TARGET_WEB)
 // The tab is going away or hidden (pagehide, visibilitychange): the only chance to save. Once per hide; it may
 // run again after the page was shown again, and the game keeps running, so close must not free what is in use.
@@ -1040,7 +958,7 @@ EM_JS(void, R36WebHooks, (int hide, int show), {
 #else
 static void Shutdown(void) {
 #if defined(R36_TARGET_DESKTOP)
-    if (skin) SaveWindowPlace();
+    R36InternalSimWindowClose();
 #endif
     if (G.close) G.close();
     R36World2DReset();   // before the window goes: it frees textures
@@ -1097,7 +1015,8 @@ int R36Run(R36Game game) {
     // Agents drive the game from the command line while the window is minimized or covered, so it must keep
     // running: raylib pauses minimized windows unless ALWAYS_RUN, and a vsynced swap can block on a covered
     // window (no frame callbacks from the compositor). A 60 fps timer paces the laptop build instead.
-    SetConfigFlags(FLAG_WINDOW_RESIZABLE | FLAG_WINDOW_ALWAYS_RUN);
+    // It opens hidden: R36InternalSimWindowOpen puts it in its place and shows it without taking the keyboard.
+    SetConfigFlags(FLAG_WINDOW_RESIZABLE | FLAG_WINDOW_ALWAYS_RUN | FLAG_WINDOW_HIDDEN);
 #endif
 #endif
 
@@ -1109,7 +1028,7 @@ int R36Run(R36Game game) {
     R36TextInit();
 #if !defined(R36_TARGET_CONSOLE) && !defined(R36_TARGET_WEB)
     SetTargetFPS(60);
-    if (skin) RestoreWindowPlace();
+    R36InternalSimWindowOpen(title);
 #endif
     SetExitKey(KEY_NULL);
     // raylib's default 3D range (0.05 to 4000) wastes depth precision: far surfaces flicker (z-fighting).

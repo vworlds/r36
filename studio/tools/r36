@@ -8,7 +8,8 @@ SDK="$STUDIO/sdk"
 HOST=${R36_HOST:-dev@r36-dev.local}
 IMAGE=r36-sdk:1
 WEB_IMAGE=r36-sdk-web:1
-SIM_RUN=${R36_SIM_RUN:-/tmp/r36-sim}      # debug-hook folder of games running on the laptop
+SIM_RUN=${R36_SIM_RUN:-/tmp/r36-sim}      # debug-hook folder of games running on the laptop (use_sim: a named simulator's)
+SIM_FLAG=--sim
 CONSOLE_RUN=/tmp/r36                       # same on the console
 CONSOLE_HOME=/storage/r36
 CONSOLE_GAMES=/storage/games
@@ -24,13 +25,30 @@ if [[ $HOST == usb || $HOST == *@usb ]]; then
 fi
 ssh_console() { ssh -o BatchMode=yes -o ConnectTimeout=5 "${SSH_OPTS[@]}" -x "$HOST" "$@"; }
 
+# Several simulators run at once when each has a name (--sim=<name>, or R36_SIM): its own folder and window place
+use_sim() {
+    [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$ ]] || die "a simulator's name has letters, numbers, . _ and - only (at most 40): '$1'"
+    export R36_SIM=$1
+    SIM_RUN=${R36_SIM_RUN:-/tmp/r36-sim}-$1
+    SIM_FLAG=--sim=$1
+}
+[[ -n "${R36_SIM:-}" ]] && use_sim "$R36_SIM"
+
+# The process id of the game running in the simulator folder $1; fails when it has closed
+sim_pid() {
+    local pid; pid=$(sed -n 's/^pid=//p' "$1/status" 2>/dev/null) || return 1
+    [[ -n "$pid" && "$(readlink "/proc/$pid/exe" 2>/dev/null)" == */game* ]] && echo "$pid"
+}
+
 usage() {
     cat <<EOF
 r36 - make games for the R36 console
 
 Playing
-  r36 run [--bg] [game]       build for the laptop and play it in a window that looks like the console
+  r36 run [--bg] [--sim=<name>] [game]   build for the laptop and play it in a window that looks like the console
                               (--bg: in the background; returns once it runs, or shows why it did not start)
+                              Simulators with different names run side by side; the same name replaces its old one
+  r36 sims                    the simulators running now
   r36 web [game]              build for browsers and serve it on the network (phones too)
   r36 push [game]             build for the console, copy it there and start it (it stays in the console's menu).
                               Only changed files are sent; files you deleted are deleted there; saves stay
@@ -51,7 +69,8 @@ Building
                               (the --asan container runs with seccomp=unconfined, to turn off address randomisation)
   r36 clean [game]            delete the build folders
 
-Debugging (add --sim to talk to the game running on the laptop instead of the console)
+Debugging (add --sim to talk to the game running on the laptop instead of the console, or --sim=<name> for the one
+started with that name)
   r36 shot [--sim] [file]     screenshot of the game screen (default ./r36-shot.png)
   r36 press [--sim] <button> [seconds] ...   press buttons (waits until played; --nowait returns at once): a b x y up down left right l1 r1 l2 r2 l3 r3 start select
   r36 input [--sim] <line>... send input lines: "press a 0.2", "hold right 1.5", "press start+select 1.2", "wait 0.5",
@@ -138,12 +157,16 @@ build() {
     esac
     local cache="$HOME/.cache/r36/emcache"
     mkdir -p "$cache"
+    # Builds of the same folder take turns (two simulators of one game started together).
+    mkdir -p "$dir/build"
+    local lock; exec {lock}>"$dir/build/.$target.lock"; flock "$lock"
     # Same paths inside and outside the container, so compiler messages point at real files.
     docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -e EM_CACHE=/emcache -e R36_WERROR="${R36_WERROR:-}" -v "$cache:/emcache" \
         -v "$SDK:$SDK:ro" -v "$dir:$dir" -w "$dir" "$image" \
         sh -c "cmake -S . -B build/$target -G Ninja -DR36_SDK=$SDK $config > build-$target.cmake.log 2>&1 \
-               || { cat build-$target.cmake.log; exit 1; }; rm -f build-$target.cmake.log; cmake --build build/$target" \
+               || { cat build-$target.cmake.log; exit 1; }; rm -f build-$target.cmake.log; cmake --build build/$target" {lock}>&- \
         || die "the $target build failed (see the errors above)"
+    exec {lock}>&-
     say "built $dir/build/$target/dist"
 }
 
@@ -238,6 +261,7 @@ temperature=$(($(cat /sys/class/thermal/thermal_zone0/temp) / 1000))"'
 cmd_status() {
     local sim=0
     [[ "${1:-}" == "--sim" ]] && sim=1
+    if [[ $sim == 1 ]] && ! sim_pid "$SIM_RUN" >/dev/null; then echo "running: nothing"; return; fi
     run_dir_cmd "$sim" 'echo "running: $(cat $RUN/current 2>/dev/null || echo "launcher or nothing")"; cat $RUN/status 2>/dev/null; true'
     [[ $sim == 1 ]] || ssh_console "$CPU_STATE"
 }
@@ -434,6 +458,16 @@ cmd_launcher() {
 }
 
 # The character maker on a game's characters (assets/characters/*.json, which the game loads with R36LoadCharacter).
+cmd_sims() {
+    local d base=${R36_SIM_RUN:-/tmp/r36-sim} name any=0
+    for d in "$base" "$base"-*; do
+        sim_pid "$d" >/dev/null || continue
+        any=1; name=${d#"$base"}
+        printf '%-24s %s\n' "--sim${name/#-/=}" "$(sed -n 's/^title=//p' "$d/status")"
+    done
+    [[ $any == 1 ]] || say "no simulator is running"
+}
+
 cmd_characters() {
     if [[ "${1:-}" == pull ]]; then   # those made on the console
         shift
@@ -498,7 +532,7 @@ cmd_run() {
     local dir; dir=$(game_dir "${args[0]:-.}")
     mkdir -p "$SIM_RUN"
     # stop a game still running from before, so status and screenshots come from this one
-    local old; old=$(sed -n 's/^pid=//p' "$SIM_RUN/status" 2>/dev/null || true)
+    local old; old=$(sim_pid "$SIM_RUN" || true)
     [[ -n "$old" ]] && kill "$old" 2>/dev/null && sleep 0.5
     rm -f "$SIM_RUN/status" "$SIM_RUN/crash.log"   # `r36 status --sim` is empty until the game is up
     build desktop "$dir"
@@ -509,7 +543,7 @@ cmd_run() {
     (cd "$dir" && R36_RUN=$SIM_RUN setsid "$dir/build/desktop/dist/game" > "$SIM_RUN/current.log" 2>&1 < /dev/null &)
     local i
     for i in $(seq 100); do
-        grep -q '^fps=' "$SIM_RUN/status" 2>/dev/null && { say "running on the laptop (r36 shot --sim, r36 stop --sim)"; return 0; }
+        grep -q '^fps=' "$SIM_RUN/status" 2>/dev/null && { say "running on the laptop (r36 shot $SIM_FLAG, r36 stop $SIM_FLAG)"; return 0; }
         sleep 0.2
     done
     tail -n 30 "$SIM_RUN/current.log" >&2
@@ -817,9 +851,19 @@ cmd_usb_setup() {   # ModemManager sends AT commands to new USB serial ports, wh
 main() {
     local cmd=${1:-help}
     shift || true
+    if [[ $cmd != ssh ]]; then   # --sim=<name> works wherever --sim does; run and characters only need the name
+        local a args=() rest=0
+        for a in "$@"; do
+            [[ "$a" == -- ]] && rest=1
+            if [[ $rest == 0 && "$a" == --sim=* ]]; then use_sim "${a#--sim=}"; a=--sim; fi
+            [[ $rest == 0 && "$a" == --sim && ( $cmd == run || $cmd == characters || $cmd == launcher ) ]] || args+=("$a")
+        done
+        set -- "${args[@]}"
+    fi
     case "$cmd" in
         build) [[ $# -ge 1 ]] || die "usage: r36 build <desktop|r36|web> [game]"; local t=$1; shift; build "$t" "$(game_dir "${1:-.}")" ;;
         run) cmd_run "$@" ;;
+        sims) cmd_sims ;;
         addr2line) cmd_addr2line "$@" ;;
         web) cmd_web "$@" ;;
         push) cmd_push "$@" ;;
@@ -836,7 +880,7 @@ main() {
         status) cmd_status "$@" ;;
         stop)
             if [[ "${1:-}" == "--sim" ]]; then
-                local pid; pid=$(sed -n 's/^pid=//p' "$SIM_RUN/status" 2>/dev/null || true)
+                local pid; pid=$(sim_pid "$SIM_RUN" || true)
                 [[ -n "$pid" ]] && kill "$pid" 2>/dev/null && say "stopped" || say "no game running on the laptop"
             else ssh_console "$CONSOLE_HOME/bin/r36-stop"; fi ;;
         docs) cmd_docs "$@" ;;
