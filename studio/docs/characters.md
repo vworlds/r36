@@ -21,7 +21,12 @@ The file is plain JSON, easy to write by hand too. Leave out what it does not we
   "parts": { "eyes": "eyes_4", "hair": "hair_3", "shirt": "blue_coat", "pants": "brown_pants" } }
 ```
 
-Slots: `eyes hair beard shirt pants armor helmet back hand other_hand mount`.
+Slots: `eyes hair beard shirt pants armor helmet back hand other_hand mount body`.
+
+**Creatures that wear things:** `"body": "skeleton"` (or `zombie goblin orc gnoll`) instead of a person, with the same
+clothes, weapons and moves. They have eyes and colours of their own: leave out `eyes`, `hair` and the `skin` colour (another
+skin shifts their colours, for a blue goblin). In code: `R36Equip(&c, "goblin")`. `R36RandomCharacter` only makes people, and
+`R36_EDITOR_NO_BODY` keeps creatures out of the editor when the player opens it in the game.
 
 ## Put it in the game
 
@@ -178,3 +183,6 @@ file it changes nothing.
 
 The art is in `sdk/characters/art/`, listed in `sdk/characters/parts.txt` (the format is explained there). Put the PNG in,
 add its line, run `sdk/tools/make_characters.py` and check it in the editor. Never rename a part: saved characters use the names.
+
+A new body (`[body]`) is a 32x32 picture with the head, body, arms and feet where `art/spum/Human_1.png` has them, looking
+left, in its own colours. The head may use the free columns on its right (ears).

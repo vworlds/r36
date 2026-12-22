@@ -9,11 +9,11 @@
 
 // The pages: skin, one per slot, and the name.
 enum { PAGE_SKIN = R36_SLOT_COUNT, PAGE_NAME, PAGES };
-static const int ORDER[PAGES] = {PAGE_SKIN, R36_SLOT_EYES, R36_SLOT_HAIR, R36_SLOT_BEARD, R36_SLOT_SHIRT, R36_SLOT_PANTS,
+static const int ORDER[PAGES] = {R36_SLOT_BODY, PAGE_SKIN, R36_SLOT_EYES, R36_SLOT_HAIR, R36_SLOT_BEARD, R36_SLOT_SHIRT, R36_SLOT_PANTS,
                                  R36_SLOT_ARMOR, R36_SLOT_HELMET, R36_SLOT_BACK, R36_SLOT_HAND, R36_SLOT_OTHER_HAND,
                                  R36_SLOT_MOUNT, PAGE_NAME};
 static const char *const TITLES[PAGES] = {"Eyes", "Hair", "Beard", "Shirt", "Trousers", "Armour", "Helmet", "Cape",
-                                          "Weapon", "Other hand", "Horse", "Skin", "Name"};
+                                          "Weapon", "Other hand", "Horse", "Body", "Skin", "Name"};
 // What Y shows: every animation there is, the ones to try first at the start. (Those of a weapon come with the weapon.)
 static const struct { const char *anim, *label; } MOVES[] = {
     {"idle", "Standing"}, {"walk", "Walking"}, {"run", "Running"}, {"attack", "Attack"}, {"skill", "Super attack"},
@@ -28,6 +28,7 @@ static const struct { const char *anim, *label; } MOVES[] = {
 #define GRID_Y 244
 #define COLORS_Y 188   // the row of colours, above the parts
 #define COLOR_STEP 58
+#define TAB_STEP 41   // the menu of categories
 
 static const Color BG = {24, 26, 40, 255}, PANEL = {36, 40, 60, 255}, CELL_BG = {58, 64, 92, 255}, INK = {236, 238, 245, 255},
                    DIM = {150, 156, 180, 255}, WORN = {60, 170, 90, 255};
@@ -86,6 +87,7 @@ static bool PageShown(int page) {
     if ((E.flags & R36_EDITOR_NO_ARMOR) && (page == R36_SLOT_ARMOR || page == R36_SLOT_HELMET)) return false;
     if ((E.flags & R36_EDITOR_NO_MOUNT) && page == R36_SLOT_MOUNT) return false;
     if ((E.flags & R36_EDITOR_NO_NAME) && page == PAGE_NAME) return false;
+    if ((E.flags & R36_EDITOR_NO_BODY) && page == R36_SLOT_BODY) return false;
     return true;
 }
 
@@ -301,14 +303,14 @@ static int WornPart(int slot) {   // the index of what it wears in the slot, or 
 static void DrawTabs(void) {   // what it wears on every page
     int shown = 0, i = 0;
     for (int p = 0; p < PAGES; p++) shown += PageShown(ORDER[p]);
-    float x = GRID_X + (6 * STEP - 8 - shown * 44) / 2.0f;
+    float x = GRID_X + (6 * STEP - 8 - shown * TAB_STEP) / 2.0f;
     for (int p = 0; p < PAGES; p++) {
         int page = ORDER[p];
         if (!PageShown(page)) continue;
-        Rectangle r = {x + 44 * i++, 134, 40, 40};
+        Rectangle r = {x + TAB_STEP * i++, 134, 38, 40};
         Frame(r, p == E.page && E.focus == ON_MENU);
         if (p == E.page && E.focus != ON_MENU) DrawRectangleRoundedLinesEx(r, 0.16f, 6, 3, DIM);   // the open one
-        float cx = r.x + 20, cy = r.y + 20;
+        float cx = r.x + 19, cy = r.y + 20;
         if (page == PAGE_SKIN) DrawCircleV((Vector2){cx, cy}, 11, E.edited.skin.a ? E.edited.skin : R36_CHAR_SKINS[0]);
         else if (page == PAGE_NAME) DrawText("Ab", (int)cx - 15, (int)cy - 7, 16, INK);
         else if (WornPart(page) >= 0) R36InternalDrawPart(WornPart(page), cx, cy, 2, 30, &E.edited, WHITE);

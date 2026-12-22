@@ -7,7 +7,7 @@
 #   pivot=x,y   the point put on the joint: a weapon's grip, the middle of a head, a cape's top
 #   shield / bow / magic   how it is held, and how it attacks
 # Sheets (32x32): shirts and armor have the far sleeve left of x=10, the body in the middle and the near sleeve from
-# x=22; pants have the far leg left of x=16.
+# x=22; pants have the far leg left of x=16. Bodies are laid out like spum/Human_1.png, in their own colours.
 
 [eyes]
 eyes_dots          spum/Eye_1
@@ -215,3 +215,10 @@ brown_horse        horses/Horse1
 white_horse        horses/Horse2
 red_horse          horses/RedHorse
 black_horse        horses/BlackHorse
+
+[body]
+skeleton           body/Skeleton_1
+zombie             body/Zombie_1
+goblin             body/Goblin_1
+orc                body/Orc_1
+gnoll              body/Gnoll_1

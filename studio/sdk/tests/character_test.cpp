@@ -89,6 +89,34 @@ TEST(Character, EveryPartCanBeWornAndSeen) {
     }
 }
 
+TEST(Character, ASkeletonIsABodyThatWearsTheSameThings) {
+    R36Character c = {};
+    ASSERT_TRUE(R36CharacterFromJson(&c, R"({"type": "r36-character", "parts": {"body": "skeleton", "hand": "sword", "helmet": "iron_helmet"}})"));
+    EXPECT_STREQ(R36Equipped(&c, R36_SLOT_BODY), "skeleton");
+    R36Character person = c;
+    R36Unequip(&person, R36_SLOT_BODY);
+    EXPECT_NE(Picture(c), Picture(person));
+    EXPECT_EQ(Quads(c).size(), Quads(person).size()) << "instead of the person's body, not over it";
+}
+
+TEST(Character, CreaturesHaveTheirOwnColoursUntilTheSkinChanges) {
+    R36Character goblin = {}, person = {};
+    ASSERT_TRUE(R36Equip(&goblin, "goblin"));
+    const auto greens = [](const R36Character &c) {
+        int n = 0;
+        for (unsigned v : Picture(c)) {
+            const Color p = GetColor(v);
+            n += p.a > 0 && p.g > p.r + 30 && p.g > p.b + 30;
+        }
+        return n;
+    };
+    EXPECT_GT(greens(goblin), 100);
+    EXPECT_EQ(greens(person), 0);
+    const auto usual = Picture(goblin);
+    goblin.skin = Color{132, 180, 232, 255};
+    EXPECT_NE(Picture(goblin), usual);
+}
+
 TEST(Character, JsonKeepsEverything) {
     R36Character c = Hero();
     snprintf(c.name, sizeof c.name, "Ñandú \"the\" 3rd");
@@ -327,7 +355,7 @@ TEST(CharacterEditor, SelectLeavesItAsItWas) {
     R36Character c = Hero(), before = c;
     Editor e;
     R36CharacterEditorOpen(&c, 0);
-    e.Press(R36_RIGHT, 2);   // hair
+    e.Press(R36_RIGHT, 3);   // hair
     e.Press(R36_DOWN);       // its colours
     e.Press(R36_RIGHT, 3);
     e.Press(R36_A);
@@ -345,7 +373,7 @@ TEST(CharacterEditor, UpAndBGoBackToTheMenuAndXClears) {
     R36EquipIn(&c, R36_SLOT_PANTS, R36PartName(R36_SLOT_PANTS, 0));
     Editor e;
     R36CharacterEditorOpen(&c, 0);
-    e.Press(R36_RIGHT, 2);   // hair
+    e.Press(R36_RIGHT, 3);   // hair
     e.Press(R36_DOWN, 3);    // colours, parts, the second row
     e.Press(R36_UP, 3);      // and all the way back
     e.Press(R36_LEFT);       // the menu again: eyes
@@ -366,7 +394,7 @@ TEST(CharacterEditor, UpAndBGoBackToTheMenuAndXClears) {
 TEST(CharacterEditor, LockedPagesAreSkippedAndEveryCellIsSafe) {
     R36Character c = Hero();
     Editor e;
-    R36CharacterEditorOpen(&c, R36_EDITOR_NO_WEAPONS | R36_EDITOR_NO_ARMOR | R36_EDITOR_NO_MOUNT | R36_EDITOR_NO_NAME);
+    R36CharacterEditorOpen(&c, R36_EDITOR_NO_WEAPONS | R36_EDITOR_NO_ARMOR | R36_EDITOR_NO_MOUNT | R36_EDITOR_NO_NAME | R36_EDITOR_NO_BODY);
     for (int page = 0; page < 20; page++) {
         e.Press(R36_RIGHT);
         e.Press(R36_X);
@@ -376,6 +404,6 @@ TEST(CharacterEditor, LockedPagesAreSkippedAndEveryCellIsSafe) {
         e.Press(R36_B);
     }
     e.Press(R36_START);
-    for (int s : {R36_SLOT_HAND, R36_SLOT_OTHER_HAND, R36_SLOT_ARMOR, R36_SLOT_HELMET, R36_SLOT_MOUNT})
+    for (int s : {R36_SLOT_HAND, R36_SLOT_OTHER_HAND, R36_SLOT_ARMOR, R36_SLOT_HELMET, R36_SLOT_MOUNT, R36_SLOT_BODY})
         EXPECT_EQ(R36Equipped(&c, (R36CharacterSlot)s), nullptr) << R36SlotName((R36CharacterSlot)s);
 }

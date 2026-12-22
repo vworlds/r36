@@ -29,7 +29,7 @@ const Color R36_CHAR_EYES[R36_CHAR_COLORS] = {
     {150, 110, 40, 255}, {130, 70, 180, 255}, {200, 48, 48, 255}, {230, 110, 170, 255}, {130, 134, 150, 255}};
 
 static const char *const SLOT_NAMES[R36_SLOT_COUNT] = {
-    "eyes", "hair", "beard", "shirt", "pants", "armor", "helmet", "back", "hand", "other_hand", "mount"};
+    "eyes", "hair", "beard", "shirt", "pants", "armor", "helmet", "back", "hand", "other_hand", "mount", "body"};
 
 // ------------------------------------------------------------------------------------------------------- the parts
 
@@ -100,7 +100,7 @@ R36Character R36NewCharacter(void) {
 
 R36Character R36RandomCharacter(void) {
     // out of 10: how often a character has something there
-    static const int CHANCE[R36_SLOT_COUNT] = {10, 10, 2, 10, 10, 4, 3, 4, 8, 4, 1};
+    static const int CHANCE[R36_SLOT_COUNT] = {10, 10, 2, 10, 10, 4, 3, 4, 8, 4, 1, 0};
     // people's skins (the first 6), not the editor's green and blue ones
     R36Character c = {.name = "Hero", .skin = R36_CHAR_SKINS[GetRandomValue(0, 5)],
                       .hair = R36_CHAR_HAIRS[GetRandomValue(0, R36_CHAR_COLORS - 1)],
@@ -248,7 +248,8 @@ int R36InternalCharacterItems(const R36Character *c, bool turned, CharItem *item
     if (bow) turned = false;   // archers always hold it in front
     bool helmet = c->parts[R36_SLOT_HELMET] > 0;
     for (int s = -1; s < R36_SLOT_COUNT; s++) {
-        int part = s < 0 ? CHAR_PARTS : c->parts[s] - 1;   // -1: the body
+        if (s == R36_SLOT_BODY) continue;   // drawn first, as s = -1
+        int part = s < 0 ? (c->parts[R36_SLOT_BODY] > 0 ? c->parts[R36_SLOT_BODY] - 1 : CHAR_PARTS) : c->parts[s] - 1;   // -1: the body (a person's, if none)
         if (part < 0 || part > CHAR_PARTS) continue;
         for (int p = PARTS[part].first; p < PARTS[part].first + PARTS[part].count && n < CHAR_MAX_ITEMS; p++) {
             int spot = PIECES[p].spot;

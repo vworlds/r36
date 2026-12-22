@@ -218,6 +218,8 @@ def add_pieces(slot, picture, opt):
                 (['M_FarHindFoot', 'M_FarForeFoot'], (48, 18, 6, 8), (3, 1)),
                 (['M_Saddle'], (23, 44, 15, 14), (7.5, 7))):
             for spot in spots: piece(picture, x, y, pw, ph, x + gx, y + gy, spot)
+    elif slot == 'body':
+        body_pieces(picture)
     else:
         piece(picture, 0, 0, w, h, px, py, slot)
 
@@ -229,16 +231,18 @@ def add_part(name, slot, kind, add):
     parts.append((name, slot, kind, first, len(pieces) - first))
 
 
-def body():   # SPUM's human, made white-ish: its colour is the character's skin
+def body_pieces(picture):
+    """A body's sheet, laid out like art/spum/Human_1.png (a head may use the free columns on its right, say for ears). It is
+    stored divided by the usual skin colour, which gives its own colours back when it is drawn; other skins shift them."""
     skin = (255, 238, 197)
-    white = [[tuple(min(255, round(c * 255 / s)) for c, s in zip(p[:3], skin)) + (p[3],) for p in r]
-             for r in read_png(os.path.join(HOME, 'art/spum/Human_1.png'))]
-    for spot, x, y, w, h in (('head', 0, 0, 17, 15), ('body', 2, 15, 12, 10), ('far_arm', 15, 16, 6, 7),
-                             ('far_foot', 3, 24, 4, 7), ('near_foot', 9, 24, 4, 7), ('near_arm', 15, 24, 6, 7)):
-        piece(white, x, y, w, h, x + w / 2, y + h / 2, spot)
+    white = [[tuple(min(255, round(c * 255 / s)) for c, s in zip(p[:3], skin)) + (p[3],) for p in r] for r in picture]
+    for spot, x, y, w, h, px, py in (('head', 0, 0, 21, 15, 8.5, 7.5), ('body', 2, 15, 12, 10, 8, 20),
+                                     ('far_arm', 15, 16, 6, 7, 18, 19.5), ('far_foot', 3, 24, 4, 7, 5, 27.5),
+                                     ('near_foot', 9, 24, 4, 7, 11, 27.5), ('near_arm', 15, 24, 6, 7, 18, 27.5)):
+        piece(white, x, y, w, h, px, py, spot)
 
 
-SLOTS = ['eyes', 'hair', 'beard', 'shirt', 'pants', 'armor', 'helmet', 'back', 'hand', 'other_hand', 'mount']
+SLOTS = ['eyes', 'hair', 'beard', 'shirt', 'pants', 'armor', 'helmet', 'back', 'hand', 'other_hand', 'mount', 'body']
 slot, names = None, set()
 for number, line in enumerate(open(os.path.join(HOME, 'parts.txt')), 1):
     words = line.split('#')[0].split()
@@ -254,7 +258,7 @@ for number, line in enumerate(open(os.path.join(HOME, 'parts.txt')), 1):
     rows = read_png(os.path.join(HOME, 'art', picture + '.png'))
     if slot in ('hair', 'beard'): rows = [[hair_grey(p) for p in r] for r in rows]
     add_part(name, SLOTS.index(slot), 1 if 'shield' in opt else 2 if 'bow' in opt else 3 if 'magic' in opt else 0, lambda: add_pieces(slot, rows, opt))
-add_part('body', 255, 0, body)
+add_part('body', 255, 0, lambda: body_pieces(read_png(os.path.join(HOME, 'art/spum/Human_1.png'))))   # the person
 
 # ------------------------------------------------------------------------------------------------------ the atlas
 

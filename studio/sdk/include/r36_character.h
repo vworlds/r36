@@ -28,6 +28,7 @@ typedef enum R36CharacterSlot {
     R36_SLOT_HAND,         // the weapon
     R36_SLOT_OTHER_HAND,   // a shield, or a second weapon
     R36_SLOT_MOUNT,        // a horse
+    R36_SLOT_BODY,         // what it is: "skeleton", "goblin"...; nothing: a person
     R36_SLOT_COUNT
 } R36CharacterSlot;
 
@@ -130,6 +131,7 @@ enum {
     R36_EDITOR_NO_ARMOR = 2,     // armour and helmets
     R36_EDITOR_NO_MOUNT = 4,
     R36_EDITOR_NO_NAME = 8,
+    R36_EDITOR_NO_BODY = 16,     // always a person: no skeletons, goblins...
 };
 
 void R36CharacterEditorOpen(R36Character *c, int flags);   // c: the start and the result; keep it alive meanwhile
