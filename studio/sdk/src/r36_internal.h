@@ -49,6 +49,9 @@ bool R36InternalVibrating(void);
 long R36InternalVibrationCount(void);
 void R36VibrateClose(void);
 
+// power.c: "low", "normal" or "high" (the status file)
+const char *R36InternalPowerName(void);
+
 // skin.c: called once a frame before drawing (the drawn console shakes while vibrating)
 void R36SkinFrame(void);
 

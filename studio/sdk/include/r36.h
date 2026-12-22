@@ -222,6 +222,19 @@ void R36SetFog(Color color, float start, float end);
 void R36Vibrate(float seconds);
 
 // ---------------------------------------------------------------------------------------------------------------
+// CPU power. How fast the console's CPU runs at least; the console goes faster by itself when it is busy. Every game starts
+// with NORMAL, which is right for most of them. More power empties the battery sooner and warms the console, so go back
+// when the heavy part is over. Change it at any time; calling it every frame with the same value costs nothing. It does
+// nothing on the laptop and in browsers, and ends with the game, also when it crashes.
+
+typedef enum R36Power {
+    R36_POWER_LOW,      // 408 MHz: menus, pause, turn-based games. A game with much moving may miss frames
+    R36_POWER_NORMAL,   // 1008 MHz
+    R36_POWER_HIGH,     // 1512 MHz, the fastest: loading, or a game that NORMAL leaves below 60 fps
+} R36Power;
+void R36SetPower(R36Power power);
+
+// ---------------------------------------------------------------------------------------------------------------
 // Stick lights. Each stick has a ring of 8 RGB lights; both rings always show the same 8 colours. Light 0 is at
 // about 8 o'clock, then clockwise, 45 degrees apart (1: 9 o'clock... 4: 1 o'clock, 6: 4 o'clock). Each light takes
 // any colour; a darker colour is a dimmer light (Fade(RED, 0.3f): red at 30%). The ring blurs neighbours a little.

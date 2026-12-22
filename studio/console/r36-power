@@ -1,0 +1,13 @@
+#!/bin/sh
+# r36-power low|normal|high: the slowest the CPU may run (R36SetPower does the same inside a game, sdk/src/power.c).
+# r36-session sets normal before the launcher and every game (at low the launcher drops to 47 fps) and low when nothing
+# runs, so nothing a game asked for outlives it. Does nothing where the file cannot be written: the laptop, or a console that needs `r36 console-setup`.
+f=/sys/devices/system/cpu/cpufreq/policy0/scaling_min_freq
+case "$1" in
+    low) khz=408000 ;;
+    normal) khz=1008000 ;;
+    high) khz=1512000 ;;
+    *) echo "usage: r36-power low|normal|high" >&2; exit 2 ;;
+esac
+[ -w "$f" ] && echo "$khz" > "$f"
+exit 0

@@ -74,6 +74,10 @@ keep it well organised (small parts, one job each, tuning values in one place).
     weapon, a health bar), `R36PointStickLights(direction, color)` to point at something. A darker colour (or
     `Fade`) is a dimmer light. They turn off when the game ends. The drawn console shows them on the laptop and in
     browsers; `r36 status` lists them (`lights=`, 8 colours as rrggbb). Details in r36.h.
+  - CPU power: games start with `R36_POWER_NORMAL`, right for most. `R36SetPower(R36_POWER_LOW)` in menus and on pause
+    saves battery; `R36SetPower(R36_POWER_HIGH)` while loading, or in a scene that stays below 60 fps on the console.
+    `r36 status` shows the clock (`cpu_mhz=`, `cpu_min_mhz=`) and `temperature=`. `r36 bench` keeps the CPU busy, so its
+    clock rises by itself: check the real game with `r36 status` too.
   - Logs: `R36Log("score %d", score)`.
   - Canvas options in `R36Game`: `.width`/`.height` (draw at another size, scaled to the screen; other shapes get
     black bars; `R36CanvasWidth()`/`R36CanvasHeight()` give the size, not `GetScreenWidth()`), `.pixelArt = true`

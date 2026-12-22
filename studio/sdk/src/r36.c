@@ -454,10 +454,10 @@ static void PollHooks(void) {
         FILE *f = fopen(path, "w");
         if (f) {
             fprintf(f, "title=%s\nframe=%ld\nfps=%d\ncanvas=%dx%d\npid=%d\nvibrations=%ld\nflushes=%d\ndrawcalls=%d\n"
-                       "update_ms=%.2f\ndraw_ms=%.2f\nscreens=%.2f\nobjects=%d\nlights=%s\n",
+                       "update_ms=%.2f\ndraw_ms=%.2f\nscreens=%.2f\nobjects=%d\nlights=%s\npower=%s\n",
                     G.title ? G.title : "", frames, (int)(stats.fps + 0.5f), canvasW, canvasH, (int)getpid(),
                     R36InternalVibrationCount(), flushesPerFrameAll, drawCallsPerFrameAll, stats.updateMs, stats.drawMs,
-                    stats.screens, stats.objects, LightsText());
+                    stats.screens, stats.objects, LightsText(), R36InternalPowerName());
             fclose(f);
         }
     }

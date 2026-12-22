@@ -60,7 +60,8 @@ Debugging (add --sim to talk to the game running on the laptop instead of the co
   r36 addr2line <desktop|r36> [offsets]    function and line of a crash (no offsets: the last crash.log; in the game folder)
   r36 ecs [--sim] "<query>"   a Flecs game's entities as JSON while it runs: "game.rules.Score",
                               "r36.sim.Position, game.rules.Star", or "entity Blob"
-  r36 status [--sim]          what is running, fps, and where the time goes (update/draw ms, screens drawn)
+  r36 status [--sim]          what is running, fps, and where the time goes (update/draw ms, screens drawn);
+                              on the console also the CPU clock and the temperature
   r36 bench [game] [--seconds N] ["press a 0.2" ...]   how fast the game really is on the console: runs it
                               without vsync and prints fps and ms per frame (input lines get past a title)
   r36 stop [--sim]            stop the game (on the console: back to the launcher)
@@ -229,10 +230,16 @@ cmd_logs() {
     else ssh_console "tail -n 80 $follow $CONSOLE_RUN/$file; [ -f $CONSOLE_RUN/crash.log ] && { echo '--- crash.log'; cat $CONSOLE_RUN/crash.log; }; true"; fi
 }
 
+# The console's CPU clock (now, and the lowest allowed: R36SetPower) and the chip's temperature, also in the launcher
+CPU_STATE='cd /sys/devices/system/cpu/cpufreq/policy0 && echo "cpu_mhz=$(($(cat scaling_cur_freq) / 1000))
+cpu_min_mhz=$(($(cat scaling_min_freq) / 1000))
+temperature=$(($(cat /sys/class/thermal/thermal_zone0/temp) / 1000))"'
+
 cmd_status() {
     local sim=0
     [[ "${1:-}" == "--sim" ]] && sim=1
     run_dir_cmd "$sim" 'echo "running: $(cat $RUN/current 2>/dev/null || echo "launcher or nothing")"; cat $RUN/status 2>/dev/null; true'
+    [[ $sim == 1 ]] || ssh_console "$CPU_STATE"
 }
 
 # r36 test [--asan] [game] [-- gtest options]: builds the game's TESTS (r36_game) for the laptop and runs them, headless.
@@ -338,6 +345,7 @@ cmd_bench() {
     say "running $id for ${secs}s without vsync..."
     printf '%s\n' "${lines[@]}" | ssh_console "B=/tmp/r36-bench; rm -rf \$B; mkdir -p \$B; cat > \$B/input.pending
         cd $CONSOLE_GAMES/$id || exit 1
+        P=$CONSOLE_HOME/bin/r36-power; [ -x \$P ] && \$P normal   # as r36-session does for games
         R36_NOVSYNC=1 R36_RUN=\$B ./game > \$B/log 2>&1 &
         pid=\$!; sleep 1; mv \$B/input.pending \$B/input
         i=0; while [ \$i -lt $secs ] && kill -0 \$pid 2>/dev/null; do sleep 1; i=\$((i+1))
@@ -363,7 +371,7 @@ build_console_files() {
         aarch64-linux-gnu-gcc -O2 -Wall -Wextra -o build/r36-volumed r36-volumed.c || die "r36-volumed did not build"
     local out="$STUDIO/console/build/r36"
     rm -rf "$out" && mkdir -p "$out/bin" "$out/launcher"
-    cp "$STUDIO/console/r36-session" "$STUDIO/console/r36-run" "$STUDIO/console/r36-stop" "$STUDIO/console/r36-net" \
+    cp "$STUDIO/console/r36-session" "$STUDIO/console/r36-run" "$STUDIO/console/r36-stop" "$STUDIO/console/r36-power" "$STUDIO/console/r36-net" \
         "$STUDIO/console/r36-known" "$STUDIO/console/r36-bootmode" \
         "$STUDIO/console/build/r36-volumed" "$out/bin/"
     chmod 755 "$out"/bin/*

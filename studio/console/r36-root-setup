@@ -2,6 +2,7 @@
 # r36-root-setup: the root part of setting up a console that runs the R36 image (run by `r36 console-setup`
 # with sudo; safe to run again). Images made by a current linux/stage.sh already have all of this.
 #   - /storage belongs to root:dev and is writable by dev; the games and studio folders belong to dev
+#   - games may set the CPU's lowest speed (in r36-session.service)
 #   - the launcher starts at boot (r36-session.service), the Terminal entry opens the text console
 set -eu
 here=$(dirname "$0")

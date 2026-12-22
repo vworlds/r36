@@ -70,6 +70,8 @@ again, run `prepare.sh` again first (`stage.sh` changes the unpacked system in p
   after the rumble. The vendor's `.dtb` stays on the card, unused;
 - adds the two USB modes (next section): a device tree whose OTG port may be a USB device (`r36-usblink.dtb`,
   `r36-boot.py dtb ... otg`: also `dr_mode` "host" -> "otg"), their boot files and `r36-usb-link.service`;
+- lets `dev` set the CPU's lowest speed (`scaling_min_freq`, by `r36-session.service` when it starts), so games choose
+  their power (`R36SetPower`) without root;
 - keeps the system log across boots only when Configuration > Keep logs is on (`r36-keep-logs.service`, the flag
   `/storage/r36/keep-logs`; at most 10 MB in `/storage/.cache/journal`): for finding problems, off by default to
   spare the card;

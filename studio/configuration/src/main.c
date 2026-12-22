@@ -61,6 +61,7 @@ static void Say(Color c, const char *text) {
 static bool diskMode;   // the USB disk boot: only that screen (usbdisk.c)
 
 static void Init(void) {
+    R36SetPower(R36_POWER_LOW);
     if ((diskMode = UsbDiskMode())) {
         UsbDiskInit();
         return;

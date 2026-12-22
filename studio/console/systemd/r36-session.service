@@ -10,6 +10,10 @@ User=dev
 Group=dev
 SupplementaryGroups=video render input audio
 Environment=R36_RUN=/tmp/r36 R36_GAMES=/storage/games HOME=/home/dev
+# Games choose the CPU's lowest speed (R36SetPower, r36-power) without root: "+" runs these two as root. The kernel's
+# own lowest speed comes back when the service stops.
+ExecStartPre=-+/bin/sh -c 'cd /sys/devices/system/cpu/cpufreq/policy0 && chown root:dev scaling_min_freq && chmod 0664 scaling_min_freq'
+ExecStopPost=-+/bin/sh -c 'cd /sys/devices/system/cpu/cpufreq/policy0 && cat cpuinfo_min_freq > scaling_min_freq'
 ExecStart=/bin/sh -c 'h=/storage/r36; [ -x "$$h/bin/r36-session" ] || h=/usr/lib/r36; R36_HOME=$$h exec "$$h/bin/r36-session"'
 Restart=always
 RestartSec=1

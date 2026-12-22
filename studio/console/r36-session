@@ -15,6 +15,7 @@ export R36_RUN=${R36_RUN:-/tmp/r36}
 export R36_GAMES=${R36_GAMES:-/storage/games}
 export R36_SYSTEM=${R36_SYSTEM:-$R36_HOME/system}   # the launcher's extra entries (Terminal)
 LAUNCHER=${R36_LAUNCHER:-$R36_HOME/launcher/game}
+POWER=$(dirname "$0")/r36-power                      # the CPU's lowest speed: every program starts with normal
 mkdir -p "$R36_RUN"
 echo $$ > "$R36_RUN/session.pid"
 # Volume keys -> volume (console only; the program is installed next to this script)
@@ -28,7 +29,7 @@ if [ -x "$VOLUMED" ]; then
     i=0
     while [ ! -f "$R36_RUN/volume" ] && [ $i -lt 50 ] && kill -0 $volumed_pid 2>/dev/null; do sleep 0.1; i=$((i + 1)); done
 fi
-trap 'kill $(cat "$R36_RUN/current.pid" 2>/dev/null) $volumed_pid 2>/dev/null; rm -f "$R36_RUN/session.pid" "$R36_RUN/current.pid" "$R36_RUN/current"; exit 0' INT TERM
+trap 'kill $(cat "$R36_RUN/current.pid" 2>/dev/null) $volumed_pid 2>/dev/null; "$POWER" low; rm -f "$R36_RUN/session.pid" "$R36_RUN/current.pid" "$R36_RUN/current"; exit 0' INT TERM
 rm -f "$R36_RUN/current" "$R36_RUN/current.pid"   # left over when a previous session was killed
 
 exec_name() {   # the `exec = "..."` value of a game.toml, or "game"
@@ -37,12 +38,14 @@ exec_name() {   # the `exec = "..."` value of a game.toml, or "game"
 }
 
 while :; do
+    "$POWER" low
     while [ -f "$R36_RUN/paused" ] && [ ! -f "$R36_RUN/launch-next" ]; do sleep 1; done
     if [ -f "$R36_RUN/launch-next" ]; then
         dir=$(cat "$R36_RUN/launch-next")
         rm -f "$R36_RUN/launch-next"
     else
         rm -f "$R36_RUN/launch"
+        "$POWER" normal
         (cd "$(dirname "$LAUNCHER")" && exec "$LAUNCHER") > "$R36_RUN/launcher.log" 2>&1 &
         echo $! > "$R36_RUN/current.pid"
         wait $!
@@ -60,6 +63,7 @@ while :; do
     echo "$id" > "$R36_RUN/current"
     ln -sf "$id.log" "$R36_RUN/current.log"
     echo "[r36-session] $(date '+%F %T') starting $dir/$exe" > "$R36_RUN/$id.log"
+    "$POWER" normal
     (cd "$dir" && exec "./$exe") >> "$R36_RUN/$id.log" 2>&1 &
     echo $! > "$R36_RUN/current.pid"
     wait $!

@@ -121,7 +121,7 @@ int main(void) {
 - Read input only through r36 (no keyboard or mouse on the console). Buttons are the console's: `R36_UP DOWN LEFT RIGHT A B X Y L1 R1 L2 R2 SELECT START L3 R3`. Holding START +
   SELECT for a second always goes back to the console's menu.
 - Everything in raylib works for drawing, text, textures, sound and 3D. The r36 extras: `R36PlaySfx` (sounds
-  without files), `R36Vibrate` (the console's vibration motor), `R36FlashStickLights`/`R36StickLightEffect` (the light rings around the sticks), `R36SaveNumber`/`R36LoadNumber` (high scores), `R36Batch` (fast 3D), a smaller canvas for heavy
+  without files), `R36Vibrate` (the console's vibration motor), `R36SetPower` (how fast the console's CPU runs), `R36FlashStickLights`/`R36StickLightEffect` (the light rings around the sticks), `R36SaveNumber`/`R36LoadNumber` (high scores), `R36Batch` (fast 3D), a smaller canvas for heavy
   games (`.width = 640, .height = 480`), `.pixelArt = true`, and `drawHud` for sharp text on top.
 - JSON: cJSON comes with the studio (`#include "cJSON.h"`), for games that read or write their own data files.
 - 2D games: the 2D layer (`r36 docs 2d`) works like Phaser (scenes, sprites, Tiled maps, camera, physics).
