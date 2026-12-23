@@ -65,6 +65,8 @@ keep it well organised (small parts, one job each, tuning values in one place).
     on the sound board (`r36 sound board`), change what they ask, adopt the one they pick (`r36 docs sound`). For a quick prototype,
     `R36PlaySfx(R36_SFX_COIN)` has seven built in (COIN JUMP HIT EXPLOSION POWERUP BLIP LASER).
   - High scores: `R36SaveNumber("best", score)`, `R36LoadNumber("best", 0)`.
+  - Progress ("Continue"): `R36SaveText("progress", json)`, `R36LoadText("progress")` (NULL: nothing saved; `MemFree` it),
+    `R36SaveText("progress", NULL)` for a new game. Save at checkpoints, not every frame.
   - Vibration: `R36Vibrate(0.3f)` (seconds) makes the console buzz: great for hits and explosions. Keep buzzes
     short. On the laptop the drawn console shakes instead (`r36 status --sim` counts them: `vibrations=`).
   - Stick lights: each stick has a ring of 8 RGB lights (both rings show the same). Use them for game feel:
@@ -95,8 +97,8 @@ keep it well organised (small parts, one job each, tuning values in one place).
 The same code runs on the laptop, on the console (a weak Arm computer: 4 cores at 1.5 GHz, 1 GB of memory, a
 small Mali GPU) and in web browsers. So:
 
-- No threads, no `sleep`, no waiting loops, no reading the keyboard or files directly (use r36 buttons, assets
-  and `R36SaveNumber`). No other libraries unless they are plain C added to this folder.
+- No threads, no `sleep`, no waiting loops, no reading the keyboard or files directly (use r36 buttons, assets,
+  `R36SaveNumber` and `R36SaveText`). No other libraries unless they are plain C added to this folder.
 - Aim for 60 frames per second on the console. 2D: use the 2D layer (`r36 docs 2d` explains what is expensive:
   `screens=` in `r36 status` near 2-3 is fine), or with plain raylib a few thousand sprites/shapes. 3D: draw many
   copies of the same thing with an `R36Batch` (see r36.h), not one `DrawModel`/`DrawCube` each; keep scenes

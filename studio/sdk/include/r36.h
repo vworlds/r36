@@ -294,6 +294,20 @@ void R36SetStickLightBrightness(float brightness);   // all of them, 0..1 (defau
 void R36SaveNumber(const char *name, int value);
 int R36LoadNumber(const char *name, int fallback);   // fallback when nothing was saved yet
 
+// Saving a text, for progress that does not fit in numbers ("continue": the level, the gear, what the story
+// remembers), as JSON (cJSON.h) or lines of your own. Any text, up to some hundred KB; names as above, but a text and a
+// number may share one. Kept in saves/<name>.save next to the game, or in the browser's storage. A failed save (false)
+// leaves the last one as it was.
+//
+//     R36SaveText("progress", json);
+//     char *json = R36LoadText("progress");   // NULL: nothing saved, so no "Continue" in the menu
+//     if (json) { ...; MemFree(json); }
+//     R36SaveText("progress", NULL);          // forget it ("New game")
+//
+// Texts saved by an older version of the game come back too: expect missing or unknown things in them.
+bool R36SaveText(const char *name, const char *text);   // NULL or "" removes it
+char *R36LoadText(const char *name);                    // free it with MemFree
+
 // ---------------------------------------------------------------------------------------------------------------
 // Debugging
 

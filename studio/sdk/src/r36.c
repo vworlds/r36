@@ -666,7 +666,7 @@ int R36LoadNumber(const char *name, int fallback) {
 }
 #endif
 
-// Small text files (saved characters).
+// Small text files (saved characters, R36SaveText).
 #if defined(R36_TARGET_WEB)
 bool R36InternalSaveText(const char *path, const char *text) {
     if (!path || !text) return false;
@@ -711,6 +711,32 @@ bool R36InternalSaveText(const char *path, const char *text) {
 
 char *R36InternalLoadText(const char *path) { return path && FileExists(path) ? LoadFileText(path) : NULL; }
 #endif
+
+#define TEXT_FILE "saves/%s.save"   // (saves/ has the player's characters and colours too: .json, .txt)
+
+bool R36SaveText(const char *name, const char *text) {
+    if (!ValidName(name)) return false;
+    char path[96];
+    snprintf(path, sizeof path, TEXT_FILE, name);
+    if (text && *text) return R36InternalSaveText(path, text);
+#if defined(R36_TARGET_WEB)
+    R36WebSaveInit();
+    return EM_ASM_INT({
+        try { localStorage.removeItem(Module.r36Key("file:" + UTF8ToString($0))); return 1; } catch (e) { return 0; }
+    }, path);
+#else
+    if (!FileExists(path) || remove(path) == 0) return true;
+    R36Log("save: cannot remove %s (read-only folder?)", path);
+    return false;
+#endif
+}
+
+char *R36LoadText(const char *name) {
+    if (!ValidName(name)) return NULL;
+    char path[96];
+    snprintf(path, sizeof path, TEXT_FILE, name);
+    return R36InternalLoadText(path);
+}
 
 // ---------------------------------------------------------------------------------------------------------------
 // Frame

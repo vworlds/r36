@@ -140,6 +140,40 @@ TEST_F(Layer2D, LoadNumberWithABadName) {
     EXPECT_EQ(R36LoadNumber("not a name!", 7), 7);
 }
 
+TEST_F(Layer2D, SavedTextsComeBackUntilRemoved) {
+    char dir[] = "/tmp/r36-save-test-XXXXXX";
+    ASSERT_NE(mkdtemp(dir), nullptr);
+    std::string before = GetWorkingDirectory();
+    ASSERT_EQ(chdir(dir), 0);
+    auto load = [](const char *name) {
+        char *text = R36LoadText(name);
+        std::string s = text ? text : "(nothing)";
+        MemFree(text);
+        return s;
+    };
+    EXPECT_EQ(load("progress"), "(nothing)");
+    EXPECT_TRUE(R36SaveText("progress", NULL));   // nothing to remove: fine
+    std::string big(100000, 'x');
+    std::string text = "{\"level\": 3,\n \"said\": \"¡Continúa! 100%\"}\n" + big;
+    EXPECT_TRUE(R36SaveText("progress", text.c_str()));
+    EXPECT_TRUE(R36SaveText("other", "2"));
+    EXPECT_EQ(load("progress"), text);
+    EXPECT_TRUE(R36SaveText("progress", "shorter"));
+    EXPECT_EQ(load("progress"), "shorter");
+    EXPECT_TRUE(R36SaveText("progress", ""));
+    EXPECT_EQ(load("progress"), "(nothing)");
+    EXPECT_EQ(load("other"), "2");
+    EXPECT_TRUE(R36SaveText("other", NULL));
+    EXPECT_EQ(load("other"), "(nothing)");
+    for (const char *bad : {(const char *)nullptr, "", "../up", "a b"}) {
+        EXPECT_FALSE(R36SaveText(bad, "x"));
+        EXPECT_EQ(load(bad), "(nothing)");
+    }
+    EXPECT_EQ(rmdir("saves"), 0);   // nothing left behind, no .tmp either
+    ASSERT_EQ(chdir(before.c_str()), 0);
+    rmdir(dir);
+}
+
 // A tileset without tilewidth/tileheight used to divide by zero.
 TEST_F(Layer2D, ATilesetWithoutATileSize) {
     Image img = GenImageColor(32, 32, WHITE);

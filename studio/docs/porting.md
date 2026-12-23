@@ -94,7 +94,7 @@ Read the whole original and write down (in the port's commit message or a short 
 | `Math.random()` | `GetRandomValue(min, max)` (integers), `GetRandomValue(0, 10000) / 10000.0f` for floats |
 | `Math.*` | `<cmath>`; raylib's `raymath.h` has `Vector2` maths with operators (`a + b`, `v * 2.0f`), `Clamp`, `Lerp` |
 | JSON level files | Convert to C++ data in a header (`levels.h`) with a small script, or load text with `LoadFileText("assets/level1.txt")` |
-| `localStorage` | `R36SaveNumber("best", score)` / `R36LoadNumber("best", 0)`: whole numbers, up to 64 names. Tables: `best1`..`best10`; floats: `value * 1000`; short names: letter codes in several numbers |
+| `localStorage` | `R36SaveNumber("best", score)` / `R36LoadNumber("best", 0)`: whole numbers, up to 64 names. Tables: `best1`..`best10`; floats: `value * 1000`; short names: letter codes in several numbers. Texts and JSON: `R36SaveText("progress", json)` / `R36LoadText("progress")` |
 | `console.log` | `R36Log("hp %d", hp)`: shows in `r36 logs` |
 | `navigator.vibrate(ms)`, gamepad haptics | `R36Vibrate(seconds)`: the console's motor (on/off), phones in browsers, a shake on the laptop |
 | gamepad light bars (DualShock/DualSense lightbar, Switch HOME LED) | `R36SetStickLight(s)`, `R36FlashStickLights`, `R36StickLightEffect`: the R36's 8 light positions around the sticks |
@@ -234,6 +234,6 @@ stops it). The files in `build/web/dist` can be put on any static web host.
 - Every screen of the original works with the gamepad only, and START + SELECT returns to the menu.
 - It runs at about 60 fps on the console (`r36 status`).
 - `game.toml` is filled in and there is an `icon.png`.
-- High scores or progress survive a restart (`R36SaveNumber`).
+- High scores or progress survive a restart (`R36SaveNumber`, `R36SaveText`).
 - The port's `AGENTS.md` is still there (for whoever continues the game), and everything is committed.
 - Tell the user what differs from the original and why.
