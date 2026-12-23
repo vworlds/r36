@@ -6,6 +6,10 @@
 #   at=x,y      where the picture's top left goes on the 32x32 sheet of its kind (default 0,0: it is a whole sheet)
 #   pivot=x,y   the point put on the joint: a weapon's grip, the middle of a head, a cape's top
 #   shield / bow / magic   how it is held, and how it attacks
+#   open              a helmet that does not cover the hair: a crown, a hairband
+#   behind=picture    hair, helmet: what falls behind the shoulders (long hair, a veil), with the same pivot
+#   skirt=picture     pants: a skirt over the legs, on the sheet of shirts
+#   collar=picture    back: what goes over the shoulders (fur, a mantle), on the sheet of shirts
 # Sheets (32x32): shirts and armor have the far sleeve left of x=10, the body in the middle and the near sleeve from
 # x=22; pants have the far leg left of x=16. Bodies are laid out like spum/Human_1.png, in their own colours.
 
@@ -70,6 +74,17 @@ hair_41            hair/Normal_Hair12     pivot=11,11
 hair_42            hair/Normal_Hair13     pivot=11,10
 hair_43            hair/Hair_43           pivot=16,16
 hair_44            hair/Hair_44           pivot=16,16
+hair_long          drawn/hair_long         pivot=16,16 behind=drawn/hair_long_behind
+hair_wavy          drawn/hair_wavy         pivot=16,16 behind=drawn/hair_wavy_behind
+hair_princess      drawn/hair_princess     pivot=16,16 behind=drawn/hair_princess_behind
+hair_half_up       drawn/hair_half_up      pivot=16,16 behind=drawn/hair_half_up_behind
+hair_ponytail      drawn/hair_ponytail     pivot=16,16 behind=drawn/hair_ponytail_behind
+hair_braid         drawn/hair_braid        pivot=16,16
+hair_two_braids    drawn/hair_two_braids   pivot=16,16
+hair_back_braid    drawn/hair_back_braid   pivot=16,16 behind=drawn/hair_back_braid_behind
+hair_braided_crown drawn/hair_braided_crown pivot=16,16
+hair_bun           drawn/hair_bun          pivot=16,16
+hair_low_bun       drawn/hair_low_bun      pivot=16,16
 
 [beard]
 beard_1            facehair/FaceHair_1    pivot=7,2.5
@@ -105,6 +120,14 @@ rust_coat          cloth/New_Cloth_11
 violet_coat        cloth/New_Cloth_12
 leather_coat       cloth/Normal_Cloth1    at=3,9
 white_fluff        cloth/F_SR_Cloth       at=-1,11
+rose_bodice        drawn/bodice_rose
+sky_bodice         drawn/bodice_sky
+moss_bodice        drawn/bodice_moss
+royal_bodice       drawn/bodice_royal
+violet_bodice      drawn/bodice_violet
+cream_bodice       drawn/bodice_cream
+village_bodice     drawn/bodice_village
+night_bodice       drawn/bodice_night
 
 [pants]
 navy_pants         pants/Foot_1           at=10,13
@@ -124,6 +147,16 @@ red_shoes          pants/New_Pant_10   at=0,2
 tan_pants          pants/New_Pant_11
 violet_pants       pants/New_Pant_12
 white_fluff_pants  pants/F_SR_Pants       at=10,14
+rose_skirt         drawn/shoes_rose        skirt=drawn/skirt_rose
+sky_skirt          drawn/shoes_sky         skirt=drawn/skirt_sky
+moss_skirt         drawn/shoes_moss        skirt=drawn/skirt_moss
+royal_skirt        drawn/shoes_royal       skirt=drawn/skirt_royal
+violet_skirt       drawn/shoes_violet      skirt=drawn/skirt_violet
+cream_skirt        drawn/shoes_cream       skirt=drawn/skirt_cream
+village_skirt      drawn/shoes_village     skirt=drawn/skirt_village
+night_skirt        drawn/shoes_night       skirt=drawn/skirt_night
+short_skirt        drawn/shoes_short       skirt=drawn/skirt_short
+short_red_skirt    drawn/shoes_short_red   skirt=drawn/skirt_short_red
 
 [armor]
 leather_armor      armor/Armor_1
@@ -171,6 +204,16 @@ stone_horns        helmets/Normal_Helmet1 pivot=14,12
 stone_helmet       helmets/Normal_Helmet2 pivot=9.5,9
 stone_visor        helmets/Normal_Helmet3 pivot=9.5,11
 bunny_hood         helmets/F_SR_Helmet    pivot=11.5,17
+hairband_rose      drawn/hairband_rose     pivot=16,16 open
+hairband_bow       drawn/hairband_bow      pivot=16,16 open
+ribbon_bow         drawn/ribbon_bow        pivot=16,16 open
+flower_wreath      drawn/flower_wreath     pivot=16,16 open
+tiara              drawn/tiara             pivot=16,16 open
+princess_crown     drawn/princess_crown    pivot=16,16 open
+queen_crown        drawn/queen_crown       pivot=16,16 open
+veil               drawn/veil              pivot=16,16 open behind=drawn/veil_behind
+headscarf_red      drawn/headscarf_red     pivot=16,16
+headscarf_linen    drawn/headscarf_linen   pivot=16,16
 
 [back]
 red_cape           back/Back_1            pivot=11.5,1
@@ -180,6 +223,10 @@ hero_cape          back/Back_4            pivot=14,5
 quiver             back/BowBack_1         pivot=3,6
 horn               back/New_Back_01       pivot=11,11
 feather_quiver     back/New_Back_02       pivot=12,13
+long_red_cape      drawn/cape_long_red     pivot=16,12
+long_blue_cape     drawn/cape_long_blue    pivot=16,12
+fur_cape           drawn/cape_fur          pivot=16,12 collar=drawn/collar_fur
+green_mantle       drawn/cape_mantle       pivot=16,12 collar=drawn/collar_mantle
 
 [hand]
 sword              spum/Sword_1           pivot=3.5,14.4

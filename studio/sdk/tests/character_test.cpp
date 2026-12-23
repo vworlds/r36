@@ -60,6 +60,31 @@ struct Editor {   // plays buttons to the editor, as r36.c does
 
 }  // namespace
 
+TEST(Character, ACrownLeavesTheHairAsItIsAndAHelmetDoesNot) {
+    auto hair = [](const char *onHead) {   // how many of its pieces show, and how much of them is cut off
+        R36Character c = Hero();
+        R36Equip(&c, "hair_long");
+        if (onHead) R36Equip(&c, onHead);
+        CharItem items[CHAR_MAX_ITEMS];
+        int n = R36InternalCharacterItems(&c, false, items), pieces = 0, cut = 0;
+        for (int i = 0; i < n; i++) cut += items[i].cut;
+        for (int i = 0; i < n; i++) pieces += items[i].cut == 0;
+        return std::make_pair(pieces, cut);
+    };
+    EXPECT_EQ(hair("princess_crown").second, 0);
+    EXPECT_EQ(hair("princess_crown").first, hair(nullptr).first + 1);   // the crown
+    EXPECT_EQ(hair("veil").first, hair(nullptr).first + 2);             // on the head, and what falls behind
+    EXPECT_GT(hair("iron_helmet").second, 0);
+}
+
+TEST(Character, ASkirtGoesOverTheLegsAndUnderTheShirt) {
+    R36Character bare = {}, c = {};
+    R36Equip(&c, "royal_skirt");
+    EXPECT_STREQ(R36Equipped(&c, R36_SLOT_PANTS), "royal_skirt");
+    EXPECT_EQ(Quads(c).size(), Quads(bare).size() + 3);   // two shoes and the skirt
+    EXPECT_TRUE(R36Equip(&c, "royal_bodice"));
+}
+
 TEST(Character, EquipsPartsInTheirSlots) {
     R36Character c = {};
     EXPECT_EQ(R36Equipped(&c, R36_SLOT_HAND), nullptr);

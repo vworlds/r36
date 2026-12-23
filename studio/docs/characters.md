@@ -30,6 +30,9 @@ The file is plain JSON, easy to write by hand too. Leave out what it does not we
 
 Slots: `eyes hair beard shirt pants armor helmet back hand other_hand mount body`.
 
+**Gowns:** a bodice and a skirt of the same name (`"shirt": "royal_bodice", "pants": "royal_skirt"`), or any mix of them with the other
+shirts. Skirts are with the pants, crowns, hairbands and veils with the helmets, long capes and mantles with the capes.
+
 **Creatures that wear things:** `"body": "skeleton"` (or `zombie goblin orc gnoll`) instead of a person, with the same
 clothes, weapons and moves. They have eyes and colours of their own: leave out `eyes`, `hair` and the `skin` colour (another
 skin shifts their colours, for a blue goblin). In code: `R36Equip(&c, "goblin")`. `R36RandomCharacter` only makes people, and
@@ -190,6 +193,9 @@ file it changes nothing.
 
 The art is in `sdk/characters/art/`, listed in `sdk/characters/parts.txt` (the format is explained there). Put the PNG in,
 add its line, run `sdk/tools/make_characters.py` and check it in the editor. Never rename a part: saved characters use the names.
+Options in `parts.txt` say how a part is worn: `open` (a crown: the hair stays), `behind=` (what falls behind the shoulders: long
+hair, a veil), `skirt=` (with `[pants]`: a skirt over the legs) and `collar=` (with `[back]`: fur or a mantle over the shoulders).
+The parts in `art/drawn/` are drawn by `sdk/tools/draw_parts.py`: change their shapes and colours there.
 
 A new body (`[body]`) is a 32x32 picture with the head, body, arms and feet where `art/spum/Human_1.png` has them, looking
 left, in its own colours. The head may use the free columns on its right (ears).

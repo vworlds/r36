@@ -246,7 +246,8 @@ int R36InternalCharacterItems(const R36Character *c, bool turned, CharItem *item
     int weapon = c->parts[R36_SLOT_HAND] - 1;
     bool bow = weapon >= 0 && weapon < CHAR_PARTS && PARTS[weapon].kind == KIND_BOW;
     if (bow) turned = false;   // archers always hold it in front
-    bool helmet = c->parts[R36_SLOT_HELMET] > 0;
+    int on = c->parts[R36_SLOT_HELMET] - 1;   // (a crown or a hairband leaves the hair as it is)
+    bool helmet = on >= 0 && on < CHAR_PARTS && PARTS[on].kind != KIND_OPEN;
     for (int s = -1; s < R36_SLOT_COUNT; s++) {
         if (s == R36_SLOT_BODY) continue;   // drawn first, as s = -1
         int part = s < 0 ? (c->parts[R36_SLOT_BODY] > 0 ? c->parts[R36_SLOT_BODY] - 1 : CHAR_PARTS) : c->parts[s] - 1;   // -1: the body (a person's, if none)
@@ -258,7 +259,7 @@ int R36InternalCharacterItems(const R36Character *c, bool turned, CharItem *item
             if (s == R36_SLOT_HAIR && helmet) {   // only what is long enough to come out under it
                 cut = (int)fmaxf(0, ceilf(PIECES[p].py + HAIR_CUT));
                 if (cut >= PIECES[p].h) continue;
-                order = SPOTS[SPOT_HEAD].order - 1;   // behind the face: no fringe over it
+                if (order >= SPOTS[SPOT_HEAD].order) order = SPOTS[SPOT_HEAD].order - 1;   // behind the face: no fringe over it
             }
             int i = n++;
             for (; i > 0 && items[i - 1].order > order; i--) items[i] = items[i - 1];

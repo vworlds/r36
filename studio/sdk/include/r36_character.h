@@ -23,7 +23,7 @@ extern "C" {
 // Where a part goes. Weapons, bows and shields are the same parts for both hands.
 typedef enum R36CharacterSlot {
     R36_SLOT_EYES, R36_SLOT_HAIR, R36_SLOT_BEARD, R36_SLOT_SHIRT, R36_SLOT_PANTS, R36_SLOT_ARMOR,
-    R36_SLOT_HELMET,       // under it only long hair shows
+    R36_SLOT_HELMET,       // under it only long hair shows (crowns, hairbands and veils leave it all)
     R36_SLOT_BACK,         // capes, quivers
     R36_SLOT_HAND,         // the weapon
     R36_SLOT_OTHER_HAND,   // a shield, or a second weapon
