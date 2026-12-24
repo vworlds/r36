@@ -56,7 +56,7 @@ keep it well organised (small parts, one job each, tuning values in one place).
   - People (heroes, villagers, enemies): characters made of parts (`r36 docs characters`): clothes, hair, weapons, even a
     horse. `r36 characters` opens the editor so the kid designs them; the game adds one with `R36AddActor(x, y, file)`, says
     what it does (`R36Act(hero, "run")`, `"attack"`) and changes what it wears at any moment (`R36Equip(hero->character,
-    "fire_sword")`). No sprite sheets; new moves are a few poses in a JSON file (`R36LoadAnimations`). The same editor opens inside the game with `R36CharacterEditorOpen`.
+    "fire_sword")`). No sprite sheets; new moves are a few poses in a JSON file (`R36LoadAnimations`), and the game can bring its own swords, hats and clothes (`R36LoadParts`). The same editor opens inside the game with `R36CharacterEditorOpen`.
   - Monsters and animals: skeleton actors, a picture of loose parts moved by bones, in one JSON file (`r36 docs
     characters`, "Creatures with bones"). The same `R36AddActor(x, y, "assets/creatures/blob/blob.json")` and `R36Act` (with
     the same move names), plus `R36SetActorSkin` for another colour. Their behaviour is the game's code.

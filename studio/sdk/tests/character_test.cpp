@@ -4,8 +4,12 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <fstream>
+#include <sstream>
 #include <string>
 #include <vector>
+
+#include <unistd.h>
 
 #include "../src/character.h"
 #include "r36.h"
@@ -83,6 +87,109 @@ TEST(Character, ASkirtGoesOverTheLegsAndUnderTheShirt) {
     EXPECT_STREQ(R36Equipped(&c, R36_SLOT_PANTS), "royal_skirt");
     EXPECT_EQ(Quads(c).size(), Quads(bare).size() + 3);   // two shoes and the skirt
     EXPECT_TRUE(R36Equip(&c, "royal_bodice"));
+}
+
+// The studio's own parts, brought by a "game" under other names: they must look exactly like the studio's, so
+// R36LoadParts and sdk/tools/make_characters.py cut and place pictures the same way.
+TEST(Character, AGameBringsItsOwnParts) {
+    char dir[] = "/tmp/r36-parts-test-XXXXXX";
+    ASSERT_NE(mkdtemp(dir), nullptr);
+    std::string here = __FILE__, sdk = here.substr(0, here.rfind("/tests/")), at = dir;
+    ASSERT_EQ(symlink((sdk + "/characters/art").c_str(), (at + "/art").c_str()), 0);
+    std::ifstream in(sdk + "/characters/parts.txt");
+    std::ofstream out(at + "/parts.txt");
+    std::vector<std::string> names;
+    bool skip = false;
+    for (std::string line; std::getline(in, line);) {
+        line = line.substr(0, line.find('#'));
+        std::istringstream words(line);
+        std::string name, picture, option;
+        if (!(words >> name)) continue;
+        if (name[0] == '[') {
+            skip = name == "[mount]" || name == "[body]";   // (only the studio has those)
+            if (!skip) out << name << "\n";
+            continue;
+        }
+        if (skip) continue;
+        words >> picture;
+        names.push_back(name);
+        out << "my_" << name << " art/" << picture;
+        while (words >> option) {
+            for (const char *second : {"behind=", "skirt=", "collar="})
+                if (option.rfind(second, 0) == 0) option.insert(strlen(second), "art/");
+            out << " " << option;
+        }
+        out << "\n";
+    }
+    out.close();
+    ASSERT_GT(names.size(), 200u);
+    int before = R36PartCount(R36_SLOT_HAND), version = R36InternalCharacterAtlasVersion();
+    R36Character old = Hero();
+    R36Equip(&old, "fire_sword");
+    ASSERT_TRUE(R36LoadParts((at + "/parts.txt").c_str()));
+    EXPECT_TRUE(R36LoadParts((at + "/parts.txt").c_str()));   // again: nothing happens
+    EXPECT_EQ(R36PartCount(R36_SLOT_HAND), 2 * before);
+    EXPECT_NE(R36InternalCharacterAtlasVersion(), version);
+    EXPECT_STREQ(R36PartName(R36_SLOT_HAND, before), "my_sword");   // after the studio's
+    EXPECT_STREQ(R36Equipped(&old, R36_SLOT_HAND), "fire_sword");
+    Image atlas = R36InternalCharacterAtlas();
+    auto pixel = [&](const CharQuad &q, int x, int y) { return ColorToInt(GetImageColor(atlas, (int)q.uv[0].x + x, (int)q.uv[0].y + y)); };
+    for (const std::string &name : names) {
+        SCOPED_TRACE(name);
+        R36Character a = {}, b = {};
+        ASSERT_TRUE(R36Equip(&a, name.c_str()));
+        ASSERT_TRUE(R36Equip(&b, ("my_" + name).c_str()));
+        std::vector<CharQuad> qa = Quads(a, "attack", 0.2f), qb = Quads(b, "attack", 0.2f);
+        ASSERT_EQ(qa.size(), qb.size());
+        int wrong = 0;
+        for (size_t i = 0; i < qa.size(); i++) {
+            for (int k = 0; k < 4; k++) {
+                EXPECT_NEAR(qa[i].p[k].x, qb[i].p[k].x, 0.01f);
+                EXPECT_NEAR(qa[i].p[k].y, qb[i].p[k].y, 0.01f);
+            }
+            int w = (int)(qa[i].uv[3].x - qa[i].uv[0].x), h = (int)(qa[i].uv[1].y - qa[i].uv[0].y);
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++) wrong += pixel(qa[i], x, y) != pixel(qb[i], x, y);
+        }
+        EXPECT_EQ(wrong, 0);
+    }
+    UnloadImage(atlas);
+    char *json = R36CharacterToJson(&old);
+    std::string text = json;
+    free(json);
+    text.replace(text.find("fire_sword"), 10, "my_fire_sword");
+    ASSERT_TRUE(R36CharacterFromJson(&old, text.c_str()));
+    EXPECT_STREQ(R36Equipped(&old, R36_SLOT_HAND), "my_fire_sword");
+    for (int i = 0; i < 300; i++) {
+        R36Character r = R36RandomCharacter();
+        for (int s = 0; s < R36_SLOT_COUNT; s++) {
+            const char *part = R36Equipped(&r, (R36CharacterSlot)s);
+            EXPECT_FALSE(part && strncmp(part, "my_", 3) == 0) << part;
+        }
+    }
+
+    // what is wrong is left out, and the rest is there; see-through pixels stay so
+    Image glass = GenImageColor(5, 9, Color{10, 200, 30, 90});
+    ASSERT_TRUE(ExportImage(glass, (at + "/glass.png").c_str()));
+    UnloadImage(glass);
+    std::ofstream(at + "/bad.txt") << "lost glass\n[hand]\nsword glass\nno_picture nowhere\nodd glass wings\nonly_a_name\n"
+                                      "glass_sword glass pivot=2,8 # fine\r\n[mount]\ncow glass\n[helmet]\nglass_hat glass open";
+    EXPECT_FALSE(R36LoadParts((at + "/bad.txt").c_str()));
+    EXPECT_FALSE(R36LoadParts((at + "/not_there.txt").c_str()));
+    EXPECT_FALSE(R36LoadParts(nullptr));
+    R36Character c = {};
+    for (const char *no : {"lost", "no_picture", "odd", "only_a_name", "cow"}) EXPECT_FALSE(R36Equip(&c, no)) << no;
+    EXPECT_TRUE(R36Equip(&c, "glass_hat"));
+    ASSERT_TRUE(R36Equip(&c, "glass_sword"));
+    CharItem items[CHAR_MAX_ITEMS];
+    EXPECT_GT(R36InternalCharacterItems(&c, false, items), 0);
+    atlas = R36InternalCharacterAtlas();
+    int see = 0;
+    for (const CharQuad &q : Quads(c)) see += GetImageColor(atlas, (int)q.uv[0].x, (int)q.uv[0].y).a == 90;
+    EXPECT_EQ(see, 2);
+    UnloadImage(atlas);
+    for (const char *f : {"/art", "/parts.txt", "/bad.txt", "/glass.png"}) unlink((at + f).c_str());
+    EXPECT_EQ(rmdir(dir), 0);
 }
 
 TEST(Character, EquipsPartsInTheirSlots) {

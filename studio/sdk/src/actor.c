@@ -155,6 +155,7 @@ static const ActorKind CHARACTER = {CharacterFind, CharacterClip};
 // ---------------------------------------------------------------------------------------------------------- drawing
 
 static Texture2D atlas;    // as character.c's, premultiplied like all the 2D layer draws
+static int atlasVersion;
 static Shader seeThrough;  // leaves out the empty pixels, so that they do not hide what is behind them
 
 static void CloseActors(void) {   // the window is about to close
@@ -165,11 +166,17 @@ static void CloseActors(void) {   // the window is about to close
 }
 
 static void Prepare(void) {
+    if (atlas.id) {   // the game loaded more parts
+        rlDrawRenderBatchActive();
+        UnloadTexture(atlas);
+    }
+    atlasVersion = R36InternalCharacterAtlasVersion();
     Image img = R36InternalCharacterAtlas();
     ImageAlphaPremultiply(&img);
     atlas = LoadTextureFromImage(img);
     UnloadImage(img);
     SetTextureFilter(atlas, TEXTURE_FILTER_POINT);
+    if (seeThrough.id) return;
 #if defined(R36_TARGET_DESKTOP)
 #define GLSL "#version 330\n"
 #else
@@ -192,7 +199,7 @@ static void Draw(const SpriteImpl *s, float z, float room) {
     float zoom = W.cam.zoom > 0 ? W.cam.zoom : 1, sx = fabsf(o->scaleX) * zoom, sy = fabsf(o->scaleY) * zoom;
     float x = o->x * zoom + off.x, y = o->y * zoom + off.y, reach = REACH * fmaxf(sx, sy);
     if (x < -reach || y < -reach || x > ViewW() + reach || y > ViewH() + reach) return;
-    if (!atlas.id) Prepare();
+    if (!atlas.id || atlasVersion != R36InternalCharacterAtlasVersion()) Prepare();
 
     bool turned = o->flipX != (o->scaleX < 0), upsideDown = o->flipY != (o->scaleY < 0);
     if (!a->count || turned != a->turned || memcmp(a->wears, a->character.parts, sizeof a->wears) != 0) {

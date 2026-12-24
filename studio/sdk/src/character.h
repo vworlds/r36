@@ -33,6 +33,7 @@ typedef struct CharQuad {
 int R36InternalCharacterItems(const R36Character *c, bool turned, CharItem *items);
 void R36InternalCharacterQuads(const R36Character *c, const CharItem *items, int n, int clip, float time, bool turned, CharQuad *out);
 Image R36InternalCharacterAtlas(void);
+int R36InternalCharacterAtlasVersion(void);   // another one: the atlas has grown (R36LoadParts), make its texture again
 
 int R36InternalPartIndex(R36CharacterSlot slot, int index);
 void R36InternalDrawPart(int part, float x, float y, float scale, float maxSize, const R36Character *c, Color tint);

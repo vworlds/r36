@@ -189,6 +189,34 @@ Characters the player makes go in `saves/` (in browsers they are kept in the bro
 start of the game, add the actor from `assets/` and then `R36LoadCharacter(hero->character, "saves/hero.json")`: without that
 file it changes nothing.
 
+## Parts of your game's own
+
+A sword of the story, a hat nobody else has: list them in `assets/characters/parts.txt`, with their PNGs in the same folder
+(or folders inside it):
+
+```
+[hand]
+fathers_sword   swords/fathers   pivot=6,22
+moon_shield     moon_shield      pivot=8,8 shield
+[helmet]
+star_crown      star_crown       pivot=16,16 open
+```
+
+```c
+R36LoadParts("assets/characters/parts.txt");     // in init, before the characters that wear them
+R36Equip(hero->character, "fathers_sword");
+```
+
+- A line is a name, a picture (without `.png`) and options. The pictures look **left**; a weapon points up. See-through pixels
+  stay so. `pivot=x,y` (pixels from the picture's top left) is the point put on the joint: a weapon's grip, the middle of the
+  head, a cape's top. A person is about 28 pixels tall; a sword 7 to 13 wide and 18 to 27 tall.
+- Slots: `[eyes] [hair] [beard] [shirt] [pants] [armor] [helmet] [back]` and `[hand]`, for both hands: `shield`, `bow` or `magic`
+  (a staff) says how it is held and attacks. Clothes are cut into sleeves and legs, so copy the layout of one of the studio's.
+  All the options are explained at the top of `sdk/characters/parts.txt`.
+- The names are for ever: saved characters use them. They can't be the names of the studio's parts.
+- `r36 characters` shows them after the studio's, and so does the editor inside the game (`R36_EDITOR_NO_WEAPONS` hides weapons
+  that must be found). `R36RandomCharacter` never picks them.
+
 ## Adding parts to the studio
 
 The art is in `sdk/characters/art/`, listed in `sdk/characters/parts.txt` (the format is explained there). Put the PNG in,

@@ -121,7 +121,7 @@ static const struct { unsigned char node; short order; unsigned char tint; } SPO
 };
 
 // where a piece is in parts.png, and its pivot from its top left
-static const struct { short x, y; unsigned char w, h; float px, py; unsigned char spot; } PIECES[] = {
+static const Piece PIECES[] = {
     {47, 301, 1, 3, 0.5, 1.5, 17},
     {47, 301, 1, 3, 0.5, 1.5, 18},
     {45, 301, 1, 3, 0.5, 1.5, 17},
@@ -604,7 +604,7 @@ static const struct { short x, y; unsigned char w, h; float px, py; unsigned cha
     {93, 272, 6, 7, 3, 3.5, 4},
 };
 
-static const struct { const char *name; unsigned char slot, kind; short first, count; } PARTS[] = {
+static const Part PARTS[] = {
     {"eyes_dots", 0, 0, 0, 2},
     {"eyes_0", 0, 0, 2, 2},
     {"eyes_1", 0, 0, 4, 4},
@@ -845,3 +845,6 @@ static const struct { const char *name; unsigned char slot, kind; short first, c
     {"body", 255, 0, 474, 6},
 };
 #define CHAR_PARTS ((int)(sizeof PARTS / sizeof PARTS[0]) - 1)   // without the last one, the body
+#define CHAR_PIECES ((int)(sizeof PIECES / sizeof PIECES[0]))
+#define CHAR_ATLAS_W 256
+#define CHAR_ATLAS_H 305

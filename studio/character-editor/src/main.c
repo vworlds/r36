@@ -94,6 +94,7 @@ static void Init(void) {
     const char *dir = getenv("R36_CHARACTERS");
     snprintf(folder, sizeof folder, "%s", dir && *dir ? dir : R36GetPlatform() == R36_PLATFORM_CONSOLE ? "/storage/r36/characters" : "saves");
     if (FileExists(TextFormat("%s/animations.json", folder))) R36LoadAnimations(TextFormat("%s/animations.json", folder));
+    if (FileExists(TextFormat("%s/parts.txt", folder))) R36LoadParts(TextFormat("%s/parts.txt", folder));   // the game's own
     Load(NULL);
 }
 
@@ -107,6 +108,7 @@ static void Edit(int entry) {
 static void OpenFile(const char *path) {
     snprintf(folder, sizeof folder, "%s", GetDirectoryPath(path));
     if (FileExists(TextFormat("%s/animations.json", folder))) R36LoadAnimations(TextFormat("%s/animations.json", folder));
+    if (FileExists(TextFormat("%s/parts.txt", folder))) R36LoadParts(TextFormat("%s/parts.txt", folder));   // the game's own
     char wanted[512];
     snprintf(wanted, sizeof wanted, "%s/%s", folder, GetFileName(path));
     selected = 0;

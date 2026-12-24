@@ -58,6 +58,12 @@ const char *R36SlotName(R36CharacterSlot slot);   // "hair", "hand"... as in the
 // Draws a part by itself (a sword on the floor, a shop, an inventory), centred on x, y.
 void R36DrawPart(const char *part, float x, float y, float scale, Color tint);
 
+// Parts of this game's own: a text file that lists them, with their PNGs in the same folder ("Parts of your game's own" in
+// `r36 docs characters`). Load it once, in init, before the characters that wear them; then their names work like the
+// others. In "assets/characters/parts.txt" the Character Maker (`r36 characters`) has them too. R36RandomCharacter does not
+// pick them. False (and log lines): something in it could not be used; the rest is there.
+bool R36LoadParts(const char *path);
+
 // ---------------------------------------------------------------------------------------------------------------
 // Files: JSON. Characters that come with the game go in assets/; those the player makes go in "saves/..." (say
 // "saves/hero.json"), a folder `r36 push` leaves alone. In browsers saves are kept in the browser. A missing or broken

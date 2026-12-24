@@ -13,6 +13,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+typedef struct Piece { short x, y; unsigned char w, h; float px, py; unsigned char spot; } Piece;
+typedef struct Part { const char *name; unsigned char slot, kind; short first, count; } Part;
 #include "character_data.h"
 
 static const Color SKIN = {255, 238, 197, 255}, HAIR = {120, 72, 44, 255}, EYES = {70, 44, 30, 255};
@@ -33,29 +35,46 @@ static const char *const SLOT_NAMES[R36_SLOT_COUNT] = {
 
 // ------------------------------------------------------------------------------------------------------- the parts
 
+// A part's number: the studio's first (then the body, that nobody chooses), and after them the game's own (R36LoadParts).
+// Numbers do not change while the game runs; files have the names.
+#define OWN_FIRST (CHAR_PARTS + 1)
+static Part *own;
+static Piece *ownPieces;
+static int ownCount, ownPieceCount;
+static Image ownArt;          // their pictures, under the studio's in the atlas
+static int atlasVersion = 1;  // grows when the atlas does
+
+static int PartEnd(void) { return OWN_FIRST + ownCount; }
+static bool IsPart(int i) { return i >= 0 && i < PartEnd() && i != CHAR_PARTS; }
+static const Part *PartAt(int i) { return i < OWN_FIRST ? &PARTS[i] : &own[i - OWN_FIRST]; }
+static const Piece *PieceAt(int i) { return i < CHAR_PIECES ? &PIECES[i] : &ownPieces[i - CHAR_PIECES]; }
+
 // Both hands take the same parts, listed once, under the hand.
 static int PartSlot(R36CharacterSlot slot) { return slot == R36_SLOT_OTHER_HAND ? R36_SLOT_HAND : (int)slot; }
 
 static int FindPart(const char *name) {
-    for (int i = 0; name && i < CHAR_PARTS; i++)
-        if (strcmp(PARTS[i].name, name) == 0) return i;
+    for (int i = 0; name && i < PartEnd(); i++)
+        if (IsPart(i) && strcmp(PartAt(i)->name, name) == 0) return i;
     return -1;
 }
 
-static int FirstPart(R36CharacterSlot slot) {
-    int i = 0;
-    while (i < CHAR_PARTS && PARTS[i].slot != PartSlot(slot)) i++;
-    return i;
+static int NthPart(R36CharacterSlot slot, int index) {   // -1: there are not so many
+    for (int i = 0; index >= 0 && i < PartEnd(); i++)
+        if (IsPart(i) && PartAt(i)->slot == PartSlot(slot) && index-- == 0) return i;
+    return -1;
 }
 
-int R36PartCount(R36CharacterSlot slot) {
+static int CountParts(R36CharacterSlot slot, int end) {
     int n = 0;
-    for (int i = 0; i < CHAR_PARTS; i++) n += PARTS[i].slot == PartSlot(slot);
+    for (int i = 0; i < end; i++) n += IsPart(i) && PartAt(i)->slot == PartSlot(slot);
     return n;
 }
 
+int R36PartCount(R36CharacterSlot slot) { return CountParts(slot, PartEnd()); }
+
 const char *R36PartName(R36CharacterSlot slot, int index) {
-    return index >= 0 && index < R36PartCount(slot) ? PARTS[FirstPart(slot) + index].name : NULL;
+    int i = NthPart(slot, index);
+    return i >= 0 ? PartAt(i)->name : NULL;
 }
 
 const char *R36SlotName(R36CharacterSlot slot) { return slot >= 0 && slot < R36_SLOT_COUNT ? SLOT_NAMES[slot] : NULL; }
@@ -63,12 +82,12 @@ const char *R36SlotName(R36CharacterSlot slot) { return slot >= 0 && slot < R36_
 bool R36EquipIn(R36Character *c, R36CharacterSlot slot, const char *part) {
     int i = FindPart(part);
     if (i < 0) {
-        R36Log("character: there is no part '%s' (r36 docs characters lists them)", part ? part : "(null)");
+        R36Log("character: there is no part '%s' (r36 docs characters lists them; the game's own need R36LoadParts first)", part ? part : "(null)");
         return false;
     }
-    if (slot < 0 || slot >= R36_SLOT_COUNT || PARTS[i].slot != PartSlot(slot)) {
+    if (slot < 0 || slot >= R36_SLOT_COUNT || PartAt(i)->slot != PartSlot(slot)) {
         R36Log("character: '%s' does not go in slot %s but in %s", part, R36SlotName(slot) ? R36SlotName(slot) : "?",
-               SLOT_NAMES[PARTS[i].slot]);
+               SLOT_NAMES[PartAt(i)->slot]);
         return false;
     }
     c->parts[slot] = (short)(i + 1);
@@ -77,7 +96,7 @@ bool R36EquipIn(R36Character *c, R36CharacterSlot slot, const char *part) {
 
 bool R36Equip(R36Character *c, const char *part) {
     int i = FindPart(part);
-    return R36EquipIn(c, i < 0 ? 0 : PARTS[i].kind == KIND_SHIELD ? R36_SLOT_OTHER_HAND : (R36CharacterSlot)PARTS[i].slot, part);
+    return R36EquipIn(c, i < 0 ? 0 : PartAt(i)->kind == KIND_SHIELD ? R36_SLOT_OTHER_HAND : (R36CharacterSlot)PartAt(i)->slot, part);
 }
 
 void R36Unequip(R36Character *c, R36CharacterSlot slot) {
@@ -86,7 +105,7 @@ void R36Unequip(R36Character *c, R36CharacterSlot slot) {
 
 const char *R36Equipped(const R36Character *c, R36CharacterSlot slot) {
     int i = slot >= 0 && slot < R36_SLOT_COUNT ? c->parts[slot] : 0;
-    return i > 0 && i <= CHAR_PARTS ? PARTS[i - 1].name : NULL;
+    return IsPart(i - 1) ? PartAt(i - 1)->name : NULL;
 }
 
 R36Character R36NewCharacter(void) {
@@ -107,10 +126,237 @@ R36Character R36RandomCharacter(void) {
                       .eyes = R36_CHAR_EYES[GetRandomValue(0, R36_CHAR_COLORS - 1)]};
     for (int s = 0; s < R36_SLOT_COUNT; s++) {
         if (GetRandomValue(1, 10) > CHANCE[s]) continue;
-        const char *part = R36PartName(s, GetRandomValue(0, R36PartCount(s) - 1));
+        const char *part = R36PartName(s, GetRandomValue(0, CountParts(s, CHAR_PARTS) - 1));   // (not the game's own)
         R36EquipIn(&c, s, part);
     }
     return c;
+}
+
+// ------------------------------------------------------------------------------------------------ the game's own parts
+// The same as sdk/tools/make_characters.py does for the studio's: a part's picture is cut into the pieces that move by
+// themselves, each one trimmed, mirrored (pictures look left, characters right) and put on a spot of the skeleton.
+
+typedef struct Sheet { Image image; int x, y; } Sheet;   // a picture, and where its top left is
+
+static Color At(const Sheet *s, int x, int y) {
+    x -= s->x, y -= s->y;
+    return x >= 0 && y >= 0 && x < s->image.width && y < s->image.height ? ((const Color *)s->image.data)[y * s->image.width + x] : BLANK;
+}
+
+static bool ColumnUsed(const Sheet *s, int x) {
+    for (int y = 0; y < 32; y++)
+        if (At(s, x, y).a) return true;
+    return false;
+}
+
+static bool RowUsed(const Sheet *s, int y) {
+    for (int x = 0; x < s->image.width; x++)
+        if (At(s, x, y).a) return true;
+    return false;
+}
+
+// Room for a w x h piece in ownArt, in rows as high as their tallest piece.
+static Rectangle Room(int w, int h) {
+    static int x = 1, y = 1, high = 0;
+    if (x + w + 1 > CHAR_ATLAS_W) x = 1, y += high + 1, high = 0;
+    if (h > high) high = h;
+    if (!ownArt.data) ownArt = GenImageColor(CHAR_ATLAS_W, 64, BLANK);
+    int need = ownArt.height;
+    while (need < y + h + 1) need *= 2;
+    if (need != ownArt.height) ImageResizeCanvas(&ownArt, CHAR_ATLAS_W, need, 0, 0, BLANK);
+    Rectangle r = {(float)x, (float)y, (float)w, (float)h};
+    x += w + 1;
+    return r;
+}
+
+static void AddPiece(const Sheet *s, int x, int y, int w, int h, float px, float py, int spot) {   // px, py: the pivot
+    int x0 = x + w, x1 = x, y0 = y + h, y1 = y;
+    for (int j = y; j < y + h; j++)
+        for (int i = x; i < x + w; i++)
+            if (At(s, i, j).a) {
+                if (i < x0) x0 = i;
+                if (i >= x1) x1 = i + 1;
+                if (j < y0) y0 = j;
+                y1 = j + 1;
+            }
+    if (x0 >= x1) return;   // nothing there
+    w = x1 - x0, h = y1 - y0;
+    Rectangle to = Room(w, h);
+    for (int j = 0; j < h; j++)
+        for (int i = 0; i < w; i++) ((Color *)ownArt.data)[((int)to.y + j) * CHAR_ATLAS_W + (int)to.x + i] = At(s, x1 - 1 - i, y0 + j);
+    ownPieces = realloc(ownPieces, sizeof *ownPieces * (size_t)(ownPieceCount + 1));
+    ownPieces[ownPieceCount++] = (Piece){(short)to.x, (short)(CHAR_ATLAS_H + (int)to.y), (unsigned char)w, (unsigned char)h, (float)x1 - px, py - (float)y0, (unsigned char)spot};
+}
+
+static void AddEyes(const Sheet *s) {   // tall pictures have two parts: the eye, and under it the iris, which takes the eyes' colour
+    int w = s->image.width, h = s->image.height, gap = 0, iris = 0, irisRows = 0, white = -1;
+    while (gap < h && RowUsed(s, gap)) gap++;
+    for (int y = gap; y < h; y++)
+        if (RowUsed(s, y)) iris = irisRows++ ? iris : y;
+    for (int y = 0; y < gap; y++)
+        for (int x = 0; x < w; x++)
+            if (At(s, x, y).a && At(s, x, y).r > 60) white = y;
+    for (int side = 0; side < 2; side++) {
+        int eye = side ? SPOT_NEAR_EYE : SPOT_FAR_EYE, colour = side ? SPOT_NEAR_IRIS : SPOT_FAR_IRIS;
+        if (irisRows) {
+            AddPiece(s, 0, 0, w, gap, 1.5f, gap / 2.0f, eye);
+            AddPiece(s, 0, iris, w, irisRows, 1.5f, iris + gap / 2.0f - (white + 1 - irisRows), colour);
+        } else {
+            AddPiece(s, 0, 0, w, h, w / 2.0f, h / 2.0f, colour);
+        }
+    }
+}
+
+static void AddClothes(const Sheet *s, bool armor) {   // on the 32x32 sheet, with 8 columns of margin on both sides
+    int left = 10, right = 22;
+    float side = armor ? 5.5f : 6.5f;
+    for (int i = 10; i >= 9; i--)
+        if (!ColumnUsed(s, i + 7)) left = i;
+    for (int i = 24; i >= 21; i--)
+        if (!ColumnUsed(s, i + 8)) right = i;
+    AddPiece(s, 0, 0, left + 8, 32, side + 8, 13.5f, armor ? SPOT_FAR_SHOULDER : SPOT_FAR_SLEEVE);
+    AddPiece(s, left + 8, 0, right - left, 32, 24, 16, armor ? SPOT_ARMOR : SPOT_SHIRT);
+    AddPiece(s, right + 8, 0, 40 - right, 32, 40 - side, 13.5f, armor ? SPOT_NEAR_SHOULDER : SPOT_NEAR_SLEEVE);
+}
+
+static bool ReadPicture(const char *folder, const char *name, bool grey, Sheet *s) {
+    const char *path = TextFormat("%s/%s.png", folder, name);
+    *s = (Sheet){0};
+    if (FileExists(path)) s->image = LoadImage(path);
+    if (!s->image.data) {
+        R36Log("parts: there is no picture %s", path);
+        return false;
+    }
+    ImageFormat(&s->image, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+    if (s->image.width > 128 || s->image.height > 128) {
+        R36Log("parts: %s is too big (%dx%d; at most 128x128, and a person is about 28 tall)", path, s->image.width, s->image.height);
+        UnloadImage(s->image);
+        return false;
+    }
+    Color *px = s->image.data;
+    for (int i = 0; grey && i < s->image.width * s->image.height; i++) {   // hair takes the character's colour: greys, not too dark
+        float v = (px[i].r * 299 + px[i].g * 587 + px[i].b * 114) / 1000.0f;
+        v = v < 30 ? v : 255 * (0.35f + 0.65f * v / 255);
+        px[i].r = px[i].g = px[i].b = (unsigned char)(v + 0.5f);
+    }
+    return true;
+}
+
+typedef struct PartLine {
+    int slot, kind;
+    char name[64], picture[128], behind[128], skirt[128], collar[128];
+    float atX, atY, pivotX, pivotY;
+    bool pivot;
+} PartLine;
+
+// "name picture options..." -> *l. What is wrong with it, or NULL.
+static const char *ReadLine(char *words, PartLine *l) {
+    int n = 0;
+    for (char *save, *w = strtok_r(words, " \t\r", &save); w; w = strtok_r(NULL, " \t\r", &save), n++) {
+        if (strlen(w) >= sizeof l->behind) return "a word is too long";
+        char *value = strchr(w, '=');
+        if (n == 0) {
+            if (strlen(w) >= sizeof l->name) return "the name is too long";
+            strcpy(l->name, w);
+        } else if (n == 1) strcpy(l->picture, w);
+        else if (strcmp(w, "shield") == 0 && l->slot == R36_SLOT_HAND) l->kind = KIND_SHIELD;
+        else if (strcmp(w, "bow") == 0 && l->slot == R36_SLOT_HAND) l->kind = KIND_BOW;
+        else if (strcmp(w, "magic") == 0 && l->slot == R36_SLOT_HAND) l->kind = KIND_MAGIC;
+        else if (strcmp(w, "open") == 0 && l->slot == R36_SLOT_HELMET) l->kind = KIND_OPEN;
+        else if (strncmp(w, "at=", 3) == 0 && sscanf(value + 1, "%f,%f", &l->atX, &l->atY) == 2) continue;
+        else if (strncmp(w, "pivot=", 6) == 0 && sscanf(value + 1, "%f,%f", &l->pivotX, &l->pivotY) == 2) l->pivot = true;
+        else if (strncmp(w, "behind=", 7) == 0 && (l->slot == R36_SLOT_HAIR || l->slot == R36_SLOT_HELMET)) strcpy(l->behind, value + 1);
+        else if (strncmp(w, "skirt=", 6) == 0 && l->slot == R36_SLOT_PANTS) strcpy(l->skirt, value + 1);
+        else if (strncmp(w, "collar=", 7) == 0 && l->slot == R36_SLOT_BACK) strcpy(l->collar, value + 1);
+        else return TextFormat("'%s' is not an option of [%s]", w, SLOT_NAMES[l->slot]);
+    }
+    return n < 2 ? "it needs a name and a picture" : FindPart(l->name) >= 0 ? "there is a part with that name already" : NULL;
+}
+
+static bool AddOwnPart(const char *folder, const PartLine *l) {
+    bool grey = l->slot == R36_SLOT_HAIR || l->slot == R36_SLOT_BEARD;
+    Sheet s;
+    if (!ReadPicture(folder, l->picture, grey, &s)) return false;
+    int first = ownPieceCount, w = s.image.width, h = s.image.height;
+    float px = l->pivot ? l->pivotX : w / 2.0f, py = l->pivot ? l->pivotY : h / 2.0f;
+    switch (l->slot) {
+        case R36_SLOT_EYES: AddEyes(&s); break;
+        case R36_SLOT_SHIRT:
+        case R36_SLOT_ARMOR:
+        case R36_SLOT_PANTS:
+            s.x = 8 + (int)l->atX, s.y = (int)l->atY;
+            if (l->slot != R36_SLOT_PANTS) AddClothes(&s, l->slot == R36_SLOT_ARMOR);
+            else AddPiece(&s, 0, 0, 24, 32, 20, 16.5f, SPOT_FAR_LEG), AddPiece(&s, 24, 0, 24, 32, 28, 16.5f, SPOT_NEAR_LEG);
+            break;
+        case R36_SLOT_HAND: AddPiece(&s, 0, 0, w, h, px, py, l->kind == KIND_SHIELD ? SPOT_HAND_SHIELD : SPOT_HAND); break;
+        default:
+            AddPiece(&s, 0, 0, w, h, px, py, l->slot == R36_SLOT_HAIR ? SPOT_HAIR : l->slot == R36_SLOT_BEARD ? SPOT_BEARD : l->slot == R36_SLOT_HELMET ? SPOT_HELMET : SPOT_BACK);
+    }
+    UnloadImage(s.image);
+    bool ok = ownPieceCount > first;
+    if (!ok) R36Log("parts: %s: its picture is empty", l->name);
+    const char *second = l->behind[0] ? l->behind : l->skirt[0] ? l->skirt : l->collar;   // in another place of the drawing order
+    if (ok && second[0] && (ok = ReadPicture(folder, second, grey, &s))) {
+        int spot = l->skirt[0] ? SPOT_SKIRT : l->collar[0] ? SPOT_COLLAR : grey ? SPOT_HAIR_BEHIND : SPOT_HELMET_BEHIND;
+        AddPiece(&s, 0, 0, s.image.width, s.image.height, l->behind[0] ? px : 16, l->behind[0] ? py : 16, spot);
+        UnloadImage(s.image);
+    }
+    if (!ok) {
+        ownPieceCount = first;
+        return false;
+    }
+    char *name = malloc(strlen(l->name) + 1);   // (kept: R36PartName gives it out)
+    own = realloc(own, sizeof *own * (size_t)(ownCount + 1));
+    own[ownCount++] = (Part){strcpy(name, l->name), (unsigned char)l->slot, (unsigned char)l->kind, (short)(CHAR_PIECES + first), (short)(ownPieceCount - first)};
+    return true;
+}
+
+bool R36LoadParts(const char *path) {
+    static char **loaded;
+    static int loadedCount;
+    for (int i = 0; path && i < loadedCount; i++)
+        if (strcmp(loaded[i], path) == 0) return true;   // once is enough
+    char *text = R36InternalLoadText(path);
+    if (!text) {
+        R36Log("parts: %s is not there", path ? path : "(null)");
+        return false;
+    }
+    loaded = realloc(loaded, sizeof *loaded * (size_t)(loadedCount + 1));
+    loaded[loadedCount++] = strcpy(malloc(strlen(path) + 1), path);
+    char folder[512];
+    snprintf(folder, sizeof folder, "%s", GetDirectoryPath(path));
+    bool ok = true;
+    int slot = -1, number = 0;
+    for (char *line = text, *next; line; line = next) {
+        number++;
+        next = strchr(line, '\n');
+        if (next) *next++ = 0;
+        line[strcspn(line, "#")] = 0;
+        line += strspn(line, " \t\r");
+        if (!*line) continue;
+        const char *wrong = NULL;
+        if (*line == '[') {
+            line[strcspn(line, "]")] = 0;
+            for (slot = R36_SLOT_COUNT - 1; slot >= 0 && strcmp(SLOT_NAMES[slot], line + 1) != 0; slot--) {}
+            if (slot < 0 || slot == R36_SLOT_OTHER_HAND || slot == R36_SLOT_MOUNT || slot == R36_SLOT_BODY) {
+                slot = -1;
+                wrong = "only [eyes] [hair] [beard] [shirt] [pants] [armor] [helmet] [back] [hand] (both hands)";
+            }
+        } else if (slot < 0) {
+            wrong = "it is under no [slot]";
+        } else {
+            PartLine l = {.slot = slot};
+            wrong = ReadLine(line, &l);
+            if (!wrong && !AddOwnPart(folder, &l)) ok = false;
+        }
+        if (wrong) {
+            R36Log("parts: %s, line %d: %s", path, number, wrong);
+            ok = false;
+        }
+    }
+    free(text);
+    atlasVersion++;
+    return ok;
 }
 
 // ------------------------------------------------------------------------------------------------------------ JSON
@@ -187,7 +433,7 @@ bool R36SaveCharacter(const R36Character *c, const char *path) {
 typedef struct Joint { float a, b, c, d, x, y; } Joint;
 
 int R36InternalClipFor(const R36Character *c, int clip) {
-    int weapon = c->parts[R36_SLOT_HAND] - 1, kind = weapon >= 0 && weapon < CHAR_PARTS ? PARTS[weapon].kind : KIND_PLAIN;
+    int weapon = c->parts[R36_SLOT_HAND] - 1, kind = IsPart(weapon) ? PartAt(weapon)->kind : KIND_PLAIN;
     if (kind != KIND_BOW && kind != KIND_MAGIC) return clip;
     if (strcmp(R36InternalClipData(clip)->name, "attack") == 0) return R36InternalClip(kind == KIND_BOW ? "attack_bow" : "attack_magic");
     if (strcmp(R36InternalClipData(clip)->name, "skill") == 0) return R36InternalClip(kind == KIND_BOW ? "skill_bow" : "skill_magic");
@@ -244,21 +490,21 @@ int R36InternalCharacterItems(const R36Character *c, bool turned, CharItem *item
     int n = 0;
     // The animations aim a bow with the arm in front: with a bow, the two hands change places.
     int weapon = c->parts[R36_SLOT_HAND] - 1;
-    bool bow = weapon >= 0 && weapon < CHAR_PARTS && PARTS[weapon].kind == KIND_BOW;
+    bool bow = IsPart(weapon) && PartAt(weapon)->kind == KIND_BOW;
     if (bow) turned = false;   // archers always hold it in front
     int on = c->parts[R36_SLOT_HELMET] - 1;   // (a crown or a hairband leaves the hair as it is)
-    bool helmet = on >= 0 && on < CHAR_PARTS && PARTS[on].kind != KIND_OPEN;
+    bool helmet = IsPart(on) && PartAt(on)->kind != KIND_OPEN;
     for (int s = -1; s < R36_SLOT_COUNT; s++) {
         if (s == R36_SLOT_BODY) continue;   // drawn first, as s = -1
         int part = s < 0 ? (c->parts[R36_SLOT_BODY] > 0 ? c->parts[R36_SLOT_BODY] - 1 : CHAR_PARTS) : c->parts[s] - 1;   // -1: the body (a person's, if none)
-        if (part < 0 || part > CHAR_PARTS) continue;
-        for (int p = PARTS[part].first; p < PARTS[part].first + PARTS[part].count && n < CHAR_MAX_ITEMS; p++) {
-            int spot = PIECES[p].spot;
+        if (part != CHAR_PARTS && !IsPart(part)) continue;
+        for (int p = PartAt(part)->first; p < PartAt(part)->first + PartAt(part)->count && n < CHAR_MAX_ITEMS; p++) {
+            int spot = PieceAt(p)->spot;
             if (s == (bow ? R36_SLOT_HAND : R36_SLOT_OTHER_HAND)) spot = spot == SPOT_HAND_SHIELD ? SPOT_OTHER_HAND_SHIELD : SPOT_OTHER_HAND;
             int cut = 0, order = Order(spot, turned);
             if (s == R36_SLOT_HAIR && helmet) {   // only what is long enough to come out under it
-                cut = (int)fmaxf(0, ceilf(PIECES[p].py + HAIR_CUT));
-                if (cut >= PIECES[p].h) continue;
+                cut = (int)fmaxf(0, ceilf(PieceAt(p)->py + HAIR_CUT));
+                if (cut >= PieceAt(p)->h) continue;
                 if (order >= SPOTS[SPOT_HEAD].order) order = SPOTS[SPOT_HEAD].order - 1;   // behind the face: no fringe over it
             }
             int i = n++;
@@ -286,8 +532,8 @@ void R36InternalCharacterQuads(const R36Character *c, const CharItem *items, int
     for (int i = 0; i < n; i++) {
         int p = items[i].piece, cut = items[i].cut;
         Joint m = pose[SPOTS[items[i].spot].node];
-        float x0 = -PIECES[p].px, y0 = cut - PIECES[p].py, x1 = x0 + PIECES[p].w, y1 = y0 + PIECES[p].h - cut;
-        float u0 = PIECES[p].x, v0 = (float)(PIECES[p].y + cut), u1 = u0 + PIECES[p].w, v1 = (float)(PIECES[p].y + PIECES[p].h);
+        float x0 = -PieceAt(p)->px, y0 = cut - PieceAt(p)->py, x1 = x0 + PieceAt(p)->w, y1 = y0 + PieceAt(p)->h - cut;
+        float u0 = PieceAt(p)->x, v0 = (float)(PieceAt(p)->y + cut), u1 = u0 + PieceAt(p)->w, v1 = (float)(PieceAt(p)->y + PieceAt(p)->h);
         const Vector2 at[4] = {{x0, y0}, {x0, y1}, {x1, y1}, {x1, y0}}, uv[4] = {{u0, v0}, {u0, v1}, {u1, v1}, {u1, v0}};
         for (int k = 0; k < 4; k++) {
             int from = turned ? 3 - k : k;   // mirrored, the corners go the other way round
@@ -304,10 +550,17 @@ void R36InternalCharacterQuads(const R36Character *c, const CharItem *items, int
 Image R36InternalCharacterAtlas(void) {
     Image img = LoadImageFromMemory(".png", R36_CHARACTER_PNG, (int)sizeof R36_CHARACTER_PNG);
     ImageFormat(&img, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+    if (ownArt.data) {
+        ImageResizeCanvas(&img, CHAR_ATLAS_W, CHAR_ATLAS_H + ownArt.height, 0, 0, BLANK);
+        memcpy((Color *)img.data + CHAR_ATLAS_W * CHAR_ATLAS_H, ownArt.data, sizeof(Color) * (size_t)(CHAR_ATLAS_W * ownArt.height));
+    }
     return img;
 }
 
+int R36InternalCharacterAtlasVersion(void) { return atlasVersion; }
+
 static Texture2D atlasTexture;
+static int textureVersion;
 
 void R36InternalCharacterClose(void) {   // the window is about to close
     if (atlasTexture.id) UnloadTexture(atlasTexture);
@@ -315,8 +568,13 @@ void R36InternalCharacterClose(void) {   // the window is about to close
 }
 
 static bool AtlasTexture(void) {
-    if (atlasTexture.id) return true;
+    if (atlasTexture.id && textureVersion == atlasVersion) return true;
     if (!IsWindowReady()) return false;
+    if (atlasTexture.id) {   // the game loaded more parts
+        rlDrawRenderBatchActive();
+        UnloadTexture(atlasTexture);
+    }
+    textureVersion = atlasVersion;
     Image img = R36InternalCharacterAtlas();
     atlasTexture = LoadTextureFromImage(img);
     UnloadImage(img);
@@ -349,35 +607,35 @@ void R36DrawCharacter(const R36Character *c, const char *animation, float time, 
 // A part as it is worn, turned as in its picture: the pieces around the joints of a standing person.
 static Rectangle PartBounds(int part, const Joint *pose, Vector2 *at) {
     float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
-    for (int k = 0; k < PARTS[part].count; k++) {
-        int p = PARTS[part].first + k;
-        const Joint *m = &pose[SPOTS[PIECES[p].spot].node];
-        at[k] = (Vector2){m->x - PIECES[p].px, m->y - PIECES[p].py};
+    for (int k = 0; k < PartAt(part)->count; k++) {
+        int p = PartAt(part)->first + k;
+        const Joint *m = &pose[SPOTS[PieceAt(p)->spot].node];
+        at[k] = (Vector2){m->x - PieceAt(p)->px, m->y - PieceAt(p)->py};
         x0 = fminf(x0, at[k].x), y0 = fminf(y0, at[k].y);
-        x1 = fmaxf(x1, at[k].x + PIECES[p].w), y1 = fmaxf(y1, at[k].y + PIECES[p].h);
+        x1 = fmaxf(x1, at[k].x + PieceAt(p)->w), y1 = fmaxf(y1, at[k].y + PieceAt(p)->h);
     }
     return (Rectangle){x0, y0, x1 - x0, y1 - y0};
 }
 
 void R36InternalDrawPart(int part, float x, float y, float scale, float maxSize, const R36Character *c, Color tint) {
-    if (part < 0 || part >= CHAR_PARTS || !AtlasTexture()) return;
+    if (!IsPart(part) || !AtlasTexture()) return;
     Joint pose[CHAR_NODES];
     Vector2 at[24];
     Pose(0, 0, false, pose);
     Rectangle r = PartBounds(part, pose, at);
     if (maxSize > 0) scale = fminf(scale, maxSize / fmaxf(r.width, r.height));
-    for (int order = 0, last = -100000; order < PARTS[part].count; order++) {   // back to front (a horse has 14 pieces)
+    for (int order = 0, last = -100000; order < PartAt(part)->count; order++) {   // back to front (a horse has 14 pieces)
         int next = -1;
-        for (int k = 0; k < PARTS[part].count; k++) {
-            int o = SPOTS[PIECES[PARTS[part].first + k].spot].order * 32 + k;
-            if (o > last && (next < 0 || o < SPOTS[PIECES[PARTS[part].first + next].spot].order * 32 + next)) next = k;
+        for (int k = 0; k < PartAt(part)->count; k++) {
+            int o = SPOTS[PieceAt(PartAt(part)->first + k)->spot].order * 32 + k;
+            if (o > last && (next < 0 || o < SPOTS[PieceAt(PartAt(part)->first + next)->spot].order * 32 + next)) next = k;
         }
-        int p = PARTS[part].first + next;
-        last = SPOTS[PIECES[p].spot].order * 32 + next;
-        DrawTexturePro(atlasTexture, (Rectangle){PIECES[p].x, PIECES[p].y, PIECES[p].w, PIECES[p].h},
+        int p = PartAt(part)->first + next;
+        last = SPOTS[PieceAt(p)->spot].order * 32 + next;
+        DrawTexturePro(atlasTexture, (Rectangle){PieceAt(p)->x, PieceAt(p)->y, PieceAt(p)->w, PieceAt(p)->h},
                        (Rectangle){x + (at[next].x - r.x - r.width / 2) * scale, y + (at[next].y - r.y - r.height / 2) * scale,
-                                   PIECES[p].w * scale, PIECES[p].h * scale},
-                       (Vector2){0, 0}, 0, c ? ColorTint(tint, Tint(c, PIECES[p].spot)) : tint);
+                                   PieceAt(p)->w * scale, PieceAt(p)->h * scale},
+                       (Vector2){0, 0}, 0, c ? ColorTint(tint, Tint(c, PieceAt(p)->spot)) : tint);
     }
 }
 
@@ -386,4 +644,4 @@ void R36DrawPart(const char *part, float x, float y, float scale, Color tint) {
     if (i >= 0) R36InternalDrawPart(i, x, y, scale, 0, NULL, tint);
 }
 
-int R36InternalPartIndex(R36CharacterSlot slot, int index) { return FirstPart(slot) + index; }
+int R36InternalPartIndex(R36CharacterSlot slot, int index) { return NthPart(slot, index); }
