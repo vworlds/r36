@@ -79,8 +79,12 @@ again, run `prepare.sh` again first (`stage.sh` changes the unpacked system in p
 - starts `r36-login.service`: a login on the screen through kmscon (Spanish keyboard layout);
 - installs SDL3 in the system and the smoke test in `/home/dev`;
 - builds the card: the vendor bootloader stages, a FAT boot partition `R36_BOOT` (kernel, device tree, `SYSTEM`
-  squashfs) and an ext4 partition `R36_DATA` (768 MB), mounted as `/storage`. The labels differ from the original
+  squashfs) and an ext4 partition `R36_DATA` (768 MB in the image), mounted as `/storage`. The labels differ from the original
   card's (`EMUELEC`, `STORAGE`) so a laptop never mixes them up; the boot finds them by UUID.
+
+The first start grows `/storage` to the whole card (`r36-grow-storage`, about a second, while the console already works),
+so the image stays small and fits any card. It does it once (`/storage/.r36-grown`); after a power cut in the middle, the
+next start finishes it. `journalctl -u r36-grow-storage` says what it did.
 
 The system partition is read-only (squashfs). Everything that changes lives in `/storage`: home folders, Wi-Fi,
 SSH host keys, and R36 Studio's launcher (`/storage/r36`) and games (`/storage/games`). `/storage` belongs to
@@ -125,4 +129,6 @@ If a card does not start after a change to its boot files: put it in the laptop 
 
 ## Not done yet
 
+- `r36-grow-storage` is tested on card images in a file, not yet in an image started on the console: check it in the next one
+  (`df -h /storage`). The console currently in use has 20 GB, grown by hand with the same commands.
 - The console currently in use runs an image from before `r36-login.service` gained the Spanish keyboard layout.

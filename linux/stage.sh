@@ -188,6 +188,24 @@ done
 exit 0
 SCRIPT
 chmod 755 "$R/usr/sbin/r36-wifi-driver"
+# The image's data partition is small (quick to write, fits any card): the first start grows it to the whole card, while
+# the console is already being used. Not in the USB disk mode, where a computer writes the card.
+install -m755 "$LINUX/r36-grow-storage" "$R/usr/sbin/r36-grow-storage"
+cat > "$U/r36-grow-storage.service" <<'UNIT'
+[Unit]
+Description=Grow /storage to the whole card (first start)
+RequiresMountsFor=/storage
+ConditionPathExists=!/storage/.r36-grown
+ConditionKernelCommandLine=!r36.usb=disk
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/r36-grow-storage
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+ln -sfn ../r36-grow-storage.service "$U/multi-user.target.wants/r36-grow-storage.service"
 # USB modes, each for one boot, chosen in Configuration (r36-bootmode copies extlinux/r36-usblink.conf or r36-usbdisk.conf
 # over extlinux.conf and restarts). Their device tree lets the OTG port be a USB device (the vendor's is host only),
 # and this service puts extlinux.conf back first (so the next boot is normal), then:

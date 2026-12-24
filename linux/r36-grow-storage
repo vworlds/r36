@@ -1,0 +1,32 @@
+#!/bin/sh
+# Grows the data partition (/storage) to the whole card, once, at the first start: the image has a small one, so that it is
+# quick to write and fits any card. Runs as root from r36-grow-storage.service, with /storage mounted and in use: both
+# steps work online and take about a second. If the power goes in between, the next start does what is missing; whatever
+# fails, the console works with the size it has. To grow it again (a bigger partition made by hand): remove the flag.
+export LC_ALL=C
+FLAG=/storage/.r36-grown
+[ -e "$FLAG" ] && exit 0
+say() { echo "r36-grow-storage: $*"; }
+
+part=$(awk '$2 == "/storage" { print $1; exit }' /proc/mounts)   # /dev/mmcblk1p2
+disk=${part%p2}
+p=/sys/class/block/${part##*/} d=/sys/class/block/${disk##*/}
+[ "$disk" != "$part" ] && [ -b "$disk" ] && [ -r "$p/size" ] || { say "/storage is on '$part', not a second partition: left as it is"; exit 0; }
+# only our own cards (the original one has other labels), and only when nothing comes after the partition
+tune2fs -l "$part" 2>/dev/null | grep -q '^Filesystem volume name: *R36_DATA$' || { say "$part is not R36_DATA: left as it is"; exit 0; }
+for other in "$d/${disk##*/}"p*; do
+    [ "$(cat "$other/start")" -gt "$(cat "$p/start")" ] && { say "there is a partition after $part: left as it is"; exit 0; }
+done
+
+start=$(cat "$p/start") size=$(cat "$p/size") card=$(cat "$d/size")
+want=$(( card / 2048 * 2048 - start ))   # to the card's last whole MB
+if [ "$want" -gt "$size" ]; then
+    say "partition: $((size / 2048)) MB -> $((want / 2048)) MB"
+    # (it asks whether to go on, as the partition is in use)
+    echo Yes | parted ---pretend-input-tty "$disk" resizepart 2 "$((start + want - 1))s" > /dev/null 2>&1
+    [ "$(cat "$p/start")" = "$start" ] && [ "$(cat "$p/size")" = "$want" ] || { say "the partition did not grow; trying again at the next start"; exit 1; }
+fi
+resize2fs "$part" || { say "the file system did not grow; trying again at the next start"; exit 1; }
+touch "$FLAG"
+sync
+say "done: $(df -h /storage | tail -1)"
