@@ -872,9 +872,25 @@ cmd_usb_setup() {   # ModemManager sends AT commands to new USB serial ports, wh
     say "done"
 }
 
+# What `r36 help` says about one command (all of it, if it says nothing)
+help_on() {
+    usage | awk -v c="$1" '
+        /^  r36 / { on = $2 == c }
+        !/^  / { on = 0 }
+        on { print; found = 1 }
+        END { exit !found }' || usage
+}
+
 main() {
     local cmd=${1:-help}
     shift || true
+    if [[ $cmd != ssh && $cmd != help ]]; then   # --help never reaches the game: `r36 shot --help` once took a picture
+        local h
+        for h in "$@"; do
+            [[ "$h" == -- ]] && break
+            [[ "$h" == --help || "$h" == -h ]] && { help_on "$cmd"; return 0; }
+        done
+    fi
     if [[ $cmd != ssh ]]; then   # --sim=<name> works wherever --sim does; run and characters only need the name
         local a args=() rest=0
         for a in "$@"; do
