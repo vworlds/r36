@@ -115,7 +115,8 @@ The `r36` command builds and runs everything (in Docker; the first build takes a
    walls), and when fixing a bug, first a test that shows it.
 2. Play on the laptop, in the background, and look at it:
    ```
-   r36 run --bg                    # builds, opens a window shaped like the console, waits until it runs
+   r36 run --bg                    # builds, opens a window shaped like the console, waits until it runs. Silent: add
+                                   # --sound when the kid should hear it
    r36 shot --sim shot.png         # screenshot of the game screen: look at it
    r36 press --sim a               # press buttons: r36 press --sim right 1.5 a 0.2
    r36 input --sim "hold right 1" "wait 0.5" "press start+select 1.2"

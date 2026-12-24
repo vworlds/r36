@@ -56,6 +56,9 @@ static bool shotPending, windowShotPending NATIVE_ONLY;
 #define BATCH_BUFFERS 16
 #define BATCH_QUADS 512
 static rlRenderBatch batch;
+float R36InternalBatchDepth(void) { return batch.currentDepth; }
+
+static bool muted;   // R36_MUTE
 extern int rlR36FlushCount, rlR36DrawCallCount;   // counted in rlgl.h (R36 patch)
 static int flushesPerFrameAll, drawCallsPerFrameAll;   // averaged over the last second, for `r36 status`
 static char volumeText[32];          // shown for a moment when the volume keys are used (r36-volumed)
@@ -936,6 +939,7 @@ static void Frame(void) {
         R36World2DUpdate(dt);
     }
     R36InternalLightsUpdate();
+    if (muted) SetMasterVolume(0);   // (every frame: the game may set its own)
     R36InternalMusicUpdate();
     double tDraw = GetTime();
 
@@ -1127,6 +1131,9 @@ int R36Run(R36Game game) {
 
     InitAudioDevice();
     if (!IsAudioDeviceReady()) R36Log("no audio device: the game runs without sound");
+    const char *mute = getenv("R36_MUTE");   // (r36 run --bg: simulators started by agents)
+    muted = mute && *mute && strcmp(mute, "0") != 0;
+    if (muted) R36Log("the sound is off (R36_MUTE; r36 run --sound turns it on)");
     R36SfxInit();
     R36SoundsInit();
 

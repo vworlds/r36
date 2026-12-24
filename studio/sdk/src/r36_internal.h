@@ -74,6 +74,8 @@ void R36InternalSetOverlay(R36OverlayUpdate update, void (*draw)(void));
 void R36InternalOnClose(void (*close)(void));   // called once, before the window closes (up to 4 of them)
 // Small text files a game writes (native: atomically, making the folder; web: localStorage). Load: malloc'd or NULL; on
 // the web a file that was never saved is read from the game's assets.
+float R36InternalInView(const Vector2 *corners, float viewW, float viewH);   // how much of a quad's box shows, 0..1
+float R36InternalBatchDepth(void);   // the depth of raylib's next 2D shape
 bool R36InternalSaveText(const char *path, const char *text);
 char *R36InternalLoadText(const char *path);
 

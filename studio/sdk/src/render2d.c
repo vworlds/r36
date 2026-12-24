@@ -20,6 +20,29 @@
 // ------------------------------------------------------------------------------------------------ drawing
 
 
+static void SetBlend(R36BlendMode m) {
+    if (m == W.currentBlend) return;
+    W.currentBlend = m;
+    rlDrawRenderBatchActive();
+    if (m == R36_BLEND_ADD) {
+        rlSetBlendFactors(RL_ONE, RL_ONE, RL_FUNC_ADD);
+        rlSetBlendMode(RL_BLEND_CUSTOM);
+    } else {
+        rlSetBlendMode(RL_BLEND_ALPHA_PREMULTIPLY);
+    }
+}
+
+// How much of a quad's bounding box is in the view, 0 (nothing: no need to draw it) to 1.
+float R36InternalInView(const Vector2 *p, float viewW, float viewH) {
+    float x0 = p[0].x, x1 = x0, y0 = p[0].y, y1 = y0;
+    for (int i = 1; i < 4; i++) {
+        x0 = fminf(x0, p[i].x), x1 = fmaxf(x1, p[i].x);
+        y0 = fminf(y0, p[i].y), y1 = fmaxf(y1, p[i].y);
+    }
+    float w = fminf(x1, viewW) - fmaxf(x0, 0), h = fminf(y1, viewH) - fmaxf(y0, 0);
+    return w > 0 && h > 0 ? (w / (x1 - x0)) * (h / (y1 - y0)) : 0;
+}
+
 // A quad with a texture coordinate per corner (uv[i] for p[i]): corners in screen pixels (top-left, bottom-left,
 // bottom-right, top-right). Turned tiles need this: a diagonal flip is not a rectangle of the texture.
 void W2QuadUV(unsigned tex, const Vector2 *p, const Vector2 *uv, float z, Color c) {
@@ -32,8 +55,8 @@ void W2QuadUV(unsigned tex, const Vector2 *p, const Vector2 *uv, float z, Color 
         rlVertex3f(p[i].x, p[i].y, z);
     }
     rlEnd();
-    // area for the stats (parallelogram)
-    W.drawnArea += fabsf((p[3].x - p[0].x) * (p[1].y - p[0].y) - (p[3].y - p[0].y) * (p[1].x - p[0].x));
+    // area for the stats (parallelogram; about what is in the view, when it is partly outside)
+    W.drawnArea += fabsf((p[3].x - p[0].x) * (p[1].y - p[0].y) - (p[3].y - p[0].y) * (p[1].x - p[0].x)) * R36InternalInView(p, ViewW(), ViewH());
 }
 
 // The same with one rectangle of the texture (u0, v0 at the top-left, u1, v1 at the bottom-right).
@@ -47,7 +70,8 @@ void W2RectQuad(unsigned tex, float x, float y, float w, float h, float u0, floa
     W2Quad(tex, p, u0, v0, u1, v1, z, c);
 }
 
-// A transformed quad of size w x h whose point (ox, oy) inside it is at world (x, y).
+// A transformed quad of size w x h whose point (ox, oy) inside it is at world (x, y). Outside the view it costs
+// nothing, not even a change of blend mode.
 static void ObjectQuad(const R36Object *o, unsigned tex, float w, float h, float u0, float v0, float u1, float v1, float z,
                        Color c, float x, float y, float angle) {
     Vector2 off = W2ViewOffset(o->scrollFactorX, o->scrollFactorY);
@@ -61,6 +85,8 @@ static void ObjectQuad(const R36Object *o, unsigned tex, float w, float h, float
         float rx = angle != 0 ? cx * co - cy * s : cx, ry = angle != 0 ? cx * s + cy * co : cy;
         p[i] = (Vector2){(x + rx) * zm + off.x, (y + ry) * zm + off.y};
     }
+    if (R36InternalInView(p, ViewW(), ViewH()) <= 0) return;
+    SetBlend(o->blend);
     W2Quad(tex, p, u0, v0, u1, v1, z, c);
 }
 
@@ -192,18 +218,7 @@ static int ByDepth(const void *a, const void *b) {
     return sx < sy ? -1 : sx > sy;
 }
 
-
-static void SetBlend(R36BlendMode m) {
-    if (m == W.currentBlend) return;
-    W.currentBlend = m;
-    rlDrawRenderBatchActive();
-    if (m == R36_BLEND_ADD) {
-        rlSetBlendFactors(RL_ONE, RL_ONE, RL_FUNC_ADD);
-        rlSetBlendMode(RL_BLEND_CUSTOM);
-    } else {
-        rlSetBlendMode(RL_BLEND_ALPHA_PREMULTIPLY);
-    }
-}
+#define BLEND_DRAWING ((R36BlendMode)-2)   // W.currentBlend after a drawing: whatever comes next flushes it
 
 void R36World2DDraw(void) {
     W.drawnArea = 0;
@@ -243,17 +258,22 @@ void R36World2DDraw(void) {
         R36Object *o = W.sorted[i];
         float z = ZOF(i);
         bool opaqueSolid = o->blend == R36_BLEND_NORMAL && o->alpha >= 1 && o->tint.a == 255;
-        SetBlend(o->blend);
+        // (sprites, texts and particles set the blend mode when one is in the view: ObjectQuad)
         switch (o->kind_) {
             case K_SPRITE: {
                 const SpriteImpl *s = (const SpriteImpl *)o;
-                if (s->actor) s->actor->draw(s, z, 0.98f / (float)(n + 1));
-                else DrawSprite(s, z);
+                if (s->actor) {
+                    SetBlend(o->blend);
+                    s->actor->draw(s, z, 0.98f / (float)(n + 1));
+                } else {
+                    DrawSprite(s, z);
+                }
                 break;
             }
             case K_TEXT: DrawText2D((TextImpl *)o, z); break;
             case K_LAYER:
             case K_TILELAYER:
+                SetBlend(o->blend);
                 DrawCached(o, W2CacheOf(o), z, false, i == 0);
                 if (!opaqueSolid) DrawCached(o, W2CacheOf(o), z, true, i == 0);
                 if (o->kind_ == K_TILELAYER) DrawAnimatedTiles((const TileLayerImpl *)o, z);
@@ -262,19 +282,17 @@ void R36World2DDraw(void) {
             case K_DRAWING: {
                 R36Drawing *d = (R36Drawing *)o;
                 if (!d->draw) break;
-                rlDrawRenderBatchActive();   // also restarts raylib's own 2D depth at -1
+                if (W.currentBlend != BLEND_DRAWING) rlDrawRenderBatchActive();   // (drawings in a row share one flush)
+                W.currentBlend = BLEND_DRAWING;
                 rlSetBlendMode(RL_BLEND_ALPHA);
                 Vector2 off = W2ViewOffset(o->scrollFactorX, o->scrollFactorY);
                 float zm = W.cam.zoom > 0 ? W.cam.zoom : 1;
                 rlPushMatrix();
-                rlTranslatef(off.x, off.y, z + 1.0f);   // raylib draws 2D at depth -1 and up
+                rlTranslatef(off.x, off.y, z - R36InternalBatchDepth());   // raylib draws 2D at a depth of its own, -1 and up
                 rlScalef(zm, zm, 1);
                 rlTranslatef(o->x, o->y, 0);
                 d->draw(d);
-                rlDrawRenderBatchActive();
                 rlPopMatrix();
-                W.currentBlend = (R36BlendMode)-1;
-                SetBlend(o->blend);
                 break;
             }
             default: break;

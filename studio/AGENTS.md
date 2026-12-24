@@ -59,7 +59,7 @@ the playable result is in `build/<target>/dist`.
   the Dockerfiles' hash. `r36` never uses `docker -t`, so it works without a terminal.
 - When several sessions work on this laptop, they share the console: hold a lease while using it, and give your simulator a
   name, `--sim=<name>` (`lease take console --as "<session name>"`, renew, release; see ../AGENTS.md).
-- Laptop: `tools/r36 run --bg --sim=<name> games/stars`, then `shot --sim=<name>`, `press`, `logs`, `stop`. The window opens
+- Laptop: `tools/r36 run --bg --sim=<name> games/stars` (silent; `--sound` to hear it), then `shot --sim=<name>`, `press`, `logs`, `stop`. The window opens
   without taking the keyboard, where that name was last moved to, or beside the ones running (`sdk/src/simwindow.c`).
 - Launcher on the laptop: `tools/r36 launcher` (builds everything in `games/` and runs `r36-session` locally).
 - Browser: serve `build/web/dist`, start `google-chrome --headless=new --remote-debugging-port=9333

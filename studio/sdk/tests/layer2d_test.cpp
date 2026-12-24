@@ -174,6 +174,26 @@ TEST_F(Layer2D, SavedTextsComeBackUntilRemoved) {
     rmdir(dir);
 }
 
+// What is outside the view is not drawn, nor counted in `screens=`.
+TEST(Render2D, HowMuchOfAQuadIsInTheView) {
+    auto in = [](float x, float y, float w, float h) {
+        const Vector2 p[4] = {{x, y}, {x, y + h}, {x + w, y + h}, {x + w, y}};
+        return R36InternalInView(p, 640, 480);
+    };
+    EXPECT_FLOAT_EQ(in(10, 10, 100, 100), 1);
+    EXPECT_FLOAT_EQ(in(0, 0, 640, 480), 1);
+    EXPECT_FLOAT_EQ(in(-50, 0, 100, 100), 0.5f);
+    EXPECT_FLOAT_EQ(in(590, 430, 100, 100), 0.25f);
+    EXPECT_FLOAT_EQ(in(-640, -480, 1920, 1440), 1.0f / 9);   // around the view: it is drawn
+    EXPECT_FLOAT_EQ(in(-100, 0, 100, 100), 0);
+    EXPECT_FLOAT_EQ(in(640, 0, 100, 100), 0);
+    EXPECT_FLOAT_EQ(in(0, 480, 100, 100), 0);
+    EXPECT_FLOAT_EQ(in(0, -500, 100, 100), 0);
+    EXPECT_FLOAT_EQ(in(5, 5, 0, 10), 0);   // no size: nothing to see
+    const Vector2 turned[4] = {{-20, 50}, {30, 100}, {80, 50}, {30, 0}};   // a corner is outside
+    EXPECT_FLOAT_EQ(R36InternalInView(turned, 640, 480), 0.8f);
+}
+
 // A tileset without tilewidth/tileheight used to divide by zero.
 TEST_F(Layer2D, ATilesetWithoutATileSize) {
     Image img = GenImageColor(32, 32, WHITE);

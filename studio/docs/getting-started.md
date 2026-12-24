@@ -138,7 +138,7 @@ Several can run at once on the laptop when each has a name: `r36 run --bg --sim=
 lists them. Each opens where you last moved it, or beside the others, and never takes the keyboard from what you are typing.
 
 ```
-r36 run --bg                       # start the game on the laptop in the background, wait until it runs
+r36 run --bg                       # start the game on the laptop in the background (silent; --sound to hear it), wait until it runs
 r36 status [--sim]                 # what runs, frames per second
 r36 shot [--sim] shot.png          # screenshot
 r36 press [--sim] a 0.2 right 1    # press buttons

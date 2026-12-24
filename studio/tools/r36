@@ -45,8 +45,9 @@ usage() {
 r36 - make games for the R36 console
 
 Playing
-  r36 run [--bg] [--sim=<name>] [game]   build for the laptop and play it in a window that looks like the console
-                              (--bg: in the background; returns once it runs, or shows why it did not start)
+  r36 run [--bg] [--mute|--sound] [--sim=<name>] [game]   build for the laptop and play it in a window that looks like the console
+                              (--bg: in the background; returns once it runs, or shows why it did not start. Those are
+                              silent, so several do not play over each other; --sound: hear it, --mute: silent without --bg)
                               Simulators with different names run side by side; the same name replaces its old one
   r36 sims                    the simulators running now
   r36 web [game]              build for browsers and serve it on the network (phones too)
@@ -546,8 +547,12 @@ cmd_new() {
 }
 
 cmd_run() {
-    local bg=0 args=()
-    for a in "$@"; do if [[ "$a" == "--bg" ]]; then bg=1; else args+=("$a"); fi; done
+    local bg=0 mute="" args=()
+    for a in "$@"; do
+        case "$a" in --bg) bg=1 ;; --mute) mute=1 ;; --sound) mute=0 ;; *) args+=("$a") ;; esac
+    done
+    [[ -z "$mute" ]] && mute=${R36_MUTE:-$bg}   # in the background: silent, unless --sound or R36_MUTE=0
+    export R36_MUTE=$mute
     local dir; dir=$(game_dir "${args[0]:-.}")
     mkdir -p "$SIM_RUN"
     # stop a game still running from before, so status and screenshots come from this one
@@ -752,7 +757,7 @@ cmd_sound() {
                 ssh_console "$CONSOLE_HOME/bin/r36-run soundboard" || die "not started: run 'r36 console-start' first"
                 say "the sound board is on the console; after editing $file, r36 sound reload sends it there"
             else
-                ( export R36_SOUNDS="$abs"; cmd_run --bg "$board" )
+                ( export R36_SOUNDS="$abs"; cmd_run --bg --sound "$board" )
                 say "the sound board follows $file: save it and the board reloads it"
             fi ;;
         picks)
