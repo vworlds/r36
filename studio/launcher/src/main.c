@@ -2,6 +2,7 @@
 //
 // The launcher does not run games itself. It writes the chosen folder to $R36_RUN/launch and quits;
 // r36-session (console/r36-session) then runs the game and starts the launcher again when the game ends.
+#include "battery.h"
 #include "games.h"
 
 #include <stdio.h>
@@ -120,6 +121,7 @@ static void Launch(void) {
 }
 
 static void Update(float dt) {
+    BatteryUpdate(dt);
     for (int b = 0; b < R36_BUTTON_COUNT; b++) {
         if (R36ButtonPressed((R36Button)b) && bannerTime > 1) bannerTime = 1;   // fade out
     }
@@ -197,9 +199,10 @@ static void DrawBackground(void) {
 static void Draw(void) {
     DrawBackground();
     DrawText("My Games", 40, 32, 48, RAYWHITE);
+    BatteryDraw(R36_SCREEN_WIDTH - 24, 28);
     if (address[0]) {
         const char *a = TextFormat("%s", address);
-        DrawText(a, R36_SCREEN_WIDTH - MeasureText(a, 16) - 24, 48, 16, Fade(RAYWHITE, 0.45f));
+        DrawText(a, R36_SCREEN_WIDTH - MeasureText(a, 16) - 24, 68, 16, Fade(RAYWHITE, 0.45f));
     }
 
     if (gameCount == 0) {
