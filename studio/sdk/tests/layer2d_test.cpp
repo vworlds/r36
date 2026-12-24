@@ -240,6 +240,39 @@ TEST_F(Layer2D, AMapKeptAcrossSceneStartsIsRefused) {
     EXPECT_EQ(R36MapObjects(fresh, "things", objs, 4), 1);
 }
 
+// The sheets made for a map's tile objects go with the map. Each restart (a death) used to leave one more per tileset,
+// until the console had no memory left.
+TEST_F(Layer2D, RestartingASceneDoesNotPileUpTilesetSheets) {
+    Image img = GenImageColor(64, 32, WHITE);
+    ASSERT_TRUE(ExportImage(img, "/tmp/r36-layer2d-restart.png"));
+    UnloadImage(img);
+    FILE *f = fopen("/tmp/r36-layer2d-restart.tmj", "w");
+    ASSERT_NE(f, nullptr);
+    fputs(R"({"type": "map", "orientation": "orthogonal", "width": 2, "height": 2, "tilewidth": 32, "tileheight": 32,
+              "tilesets": [{"firstgid": 1, "name": "t", "image": "r36-layer2d-restart.png", "tilewidth": 32, "tileheight": 32,
+                            "tilecount": 2, "columns": 2, "imagewidth": 64, "imageheight": 32}],
+              "layers": [{"type": "objectgroup", "name": "things", "objects": [
+                {"id": 1, "name": "crate", "gid": 2, "x": 0, "y": 32, "width": 32, "height": 32}]}]})", f);
+    fclose(f);
+    for (int life = 0; life < 4; life++) {
+        R36StartScene(&kEmptyScene, nullptr);
+        R36World2DBeginFrame();
+        R36Tilemap *map = R36LoadTilemap("/tmp/r36-layer2d-restart.tmj");
+        ASSERT_NE(map, nullptr);
+        R36MapObject crate;
+        ASSERT_TRUE(R36FindMapObject(map, "crate", &crate));
+        for (int copy = 0; copy < 2; copy++) {
+            R36Sprite *s = R36AddMapSprite(map, &crate);
+            ASSERT_NE(s, nullptr);
+            EXPECT_EQ(s->frame, 1);
+        }
+        float w = 0, h = 0;
+        EXPECT_TRUE(R36SheetFrameSize("tileset#1", &w, &h));
+        EXPECT_FLOAT_EQ(w, 32);
+        EXPECT_FALSE(R36SheetFrameSize("tileset#2", &w, &h)) << "life " << life;
+    }
+}
+
 // Overlaps and contacts with a tile layer: any non-empty tile of the layer counts.
 namespace {
 R36Tilemap *HazardMap() {

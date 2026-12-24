@@ -75,6 +75,14 @@ static void AddSheetTexture(const char *key, Image img, int fw, int fh) {
     UnloadImage(img);
 }
 
+void W2ReleaseSheet(const char *key) {
+    int i = W2FindSheet(key);
+    if (i < 0) return;
+    if (W.sheets[i].texture.id && IsWindowReady()) UnloadTexture(W.sheets[i].texture);
+    W.sheets[i].texture = (Texture2D){0};
+    W.sheets[i].scale = 1;
+}
+
 void R36LoadSheet(const char *key, const char *path, int frameWidth, int frameHeight) {
     Image img = LoadImage(path);
     if (!img.data) {

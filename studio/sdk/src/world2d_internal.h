@@ -110,6 +110,7 @@ void World2DTileChanged(TileLayerImpl *layer, int col, int row);
 
 const Tileset *TilesetFor(const TilemapImpl *map, int gid, int *local);
 bool TileCollides(const TileLayerImpl *layer, int gid);
+void W2ReleaseSheet(const char *key);   // frees its texture; the entry stays, for the next sheet with this key
 void TilemapFree(TilemapImpl *map);
 void TilemapsClear(void);
 void TilemapsReset(void);   // also the list itself

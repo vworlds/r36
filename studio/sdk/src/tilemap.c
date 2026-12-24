@@ -544,7 +544,11 @@ bool R36FindMapObject(const R36Tilemap *mp, const char *name, R36MapObject *out)
     return false;
 }
 
-// The tileset as a sprite sheet (made once): its tiles copied into a grid without margin or spacing.
+// The tileset as a sprite sheet (made once): its tiles copied into a grid without margin or spacing. The sheets go with
+// the scene's maps (TilemapsClear) and the next scene's take the same keys: each death in a game loads its map again, so
+// sheets that stayed would fill the console's memory.
+static int sheetsMade;
+
 static const char *TilesetSheet(Tileset *ts) {
     if (ts->sheetKey[0]) return ts->sheetKey;
     Image img = LoadImage(ts->image);
@@ -564,8 +568,7 @@ static const char *TilesetSheet(Tileset *ts) {
         }
     }
     UnloadImage(img);
-    static int made;
-    snprintf(ts->sheetKey, sizeof ts->sheetKey, "tileset#%d", ++made);
+    snprintf(ts->sheetKey, sizeof ts->sheetKey, "tileset#%d", ++sheetsMade);
     R36AddSheet(ts->sheetKey, grid, ts->tileW, ts->tileH);
     UnloadImage(grid);
     return ts->sheetKey;
@@ -643,6 +646,7 @@ void TilemapsClear(void) {
         free(maps[i].extra);
     }
     mapCount = 0;
+    for (; sheetsMade > 0; sheetsMade--) W2ReleaseSheet(TextFormat("tileset#%d", sheetsMade));
 }
 
 void TilemapsReset(void) {
