@@ -92,8 +92,10 @@ r36 run             # build and play on the laptop (keyboard: arrows, Z = A, X =
                     # The window opens where it was when the game last quit normally (kept in
                     # ~/.config/r36/window), unless that place is on no connected monitor.
 r36 push            # build for the console, copy it there and start it; it stays in the console's menu
-r36 web             # build for browsers and serve it on the network (open the address on a phone;
-                    # add ?noskin for the game alone, ?fps for a frame counter)
+r36 web             # build for browsers and serve it on the network (open the address on a phone; add ?noskin
+                    # for the game alone, ?fps for a frame counter). A phone held upright gets the picture on top
+                    # and, below it, a joystick (also the d-pad), A B X Y, SELECT and START; held sideways, the
+                    # drawn console. ?phone shows the phone's page on a laptop, ?console the console on a phone
 ```
 
 ### The shape of a game

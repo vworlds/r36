@@ -20,6 +20,11 @@ void R36SkinLayout(int windowWidth, int windowHeight);
 Rectangle R36SkinScreenRect(void);               // where the 1024x768 screen goes in the window
 void R36SkinDraw(void);                          // draws everything but the screen contents
 void R36SkinTouch(Vector2 point, bool *buttons, Vector2 *sticks);  // touch/mouse point -> buttons and sticks
+// All the fingers (or the mouse, id -1) on it this frame. A thumb that lands on the phone page's joystick keeps it until lifted.
+typedef struct R36Finger { int id; Vector2 at; } R36Finger;
+void R36SkinFingers(const R36Finger *fingers, int count, bool *buttons, Vector2 *sticks);
+// The page for a phone held upright, instead of the console: the picture on top, big controls for two thumbs below.
+void R36SkinSetPhone(bool phone);
 void R36SkinDrawHelp(void);                      // keyboard help line
 
 // r36.c

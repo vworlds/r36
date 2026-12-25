@@ -13,12 +13,18 @@
            width: 100vw; height: auto; aspect-ratio: auto; image-rendering: auto; }
   #status { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
             color: #c8cad6; font: 20px system-ui, sans-serif; pointer-events: none; }
+  #box { position: fixed; visibility: hidden; pointer-events: none; inset: env(safe-area-inset-top) env(safe-area-inset-right)
+         env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  body.phone { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; overscroll-behavior: none; }
+  body.phone canvas { position: fixed; max-width: none; max-height: none; }
+  body.phone #full { top: auto; bottom: calc(8px + env(safe-area-inset-bottom)); }
   #full { position: fixed; right: 10px; top: 10px; background: #2a2c38; color: #c8cad6; border: 0;
           border-radius: 8px; padding: 6px 10px; font: 18px system-ui, sans-serif; opacity: 0.7; }
 </style>
 </head>
 <body>
 <canvas id="canvas" oncontextmenu="event.preventDefault()" tabindex="-1"></canvas>
+<div id="box"></div>
 <div id="status">Loading...</div>
 <button id="full" title="Full screen">&#x26F6;</button>
 <script>
@@ -32,15 +38,43 @@ if (location.search.indexOf('shot') >= 0) {
 const canvas = document.getElementById('canvas');
 const statusEl = document.getElementById('status');
 
+// A phone held upright gets a page of its own (../src/skin.c): the picture on top, a joystick and buttons below. The game
+// makes its canvas as big as Module.r36PhoneSize says. ?phone shows it anywhere, ?console the drawn console on a phone too.
+const has = (word) => location.search.indexOf(word) >= 0;
+const box = document.getElementById('box');   // the screen without the notch and the rounded corners
+function phoneFit() {
+  const b = box.getBoundingClientRect();
+  let w = b.width, h = b.height, touch = matchMedia('(pointer: coarse)').matches;
+  if (has('phone') && w > h * 0.62) w = Math.floor(h * 0.5);   // on a laptop: a phone's shape in the middle
+  const on = !has('noskin') && !has('console') && h > w * 1.2 && (touch || has('phone'));
+  document.body.classList.toggle('phone', on);
+  const d = Math.min(window.devicePixelRatio || 1, 2);   // sharp, without filling three times the pixels
+  Module.r36PhoneSize = on ? [Math.round(w * d), Math.round(h * d)] : null;
+  if (on) {
+    canvas.style.width = w + 'px';
+    canvas.style.height = h + 'px';
+    canvas.style.left = b.left + (b.width - w) / 2 + 'px';
+    canvas.style.top = b.top + 'px';
+  }
+  return on;
+}
+
+// The fingers on the canvas now, from 0 to 1 across it.
+function fingers(e) {
+  const r = canvas.getBoundingClientRect();
+  Module.r36Fingers = Array.from(e.targetTouches, (t) => ({ id: t.identifier, x: (t.clientX - r.left) / r.width, y: (t.clientY - r.top) / r.height }));
+}
+['touchstart', 'touchmove', 'touchend', 'touchcancel'].forEach(e => canvas.addEventListener(e, fingers));
+window.addEventListener('blur', () => { Module.r36Fingers = []; });
+
 // Fit the canvas into the window, keeping its shape.
 function fit() {
+  if (phoneFit()) return;
   if (!canvas.width || !canvas.height) return;
   const s = Math.min(window.innerWidth / canvas.width, window.innerHeight / canvas.height);
   canvas.style.width = Math.floor(canvas.width * s) + 'px';
   canvas.style.height = Math.floor(canvas.height * s) + 'px';
 }
-window.addEventListener('resize', fit);
-new ResizeObserver(fit).observe(canvas);
 
 // Browsers start audio only after a tap or key press.
 function resumeAudio() {
@@ -66,7 +100,12 @@ var Module = {
   setStatus: (text) => { statusEl.textContent = text; statusEl.style.display = text ? 'flex' : 'none'; },
   onRuntimeInitialized: () => { statusEl.style.display = 'none'; canvas.focus(); fit(); },
 };
-window.addEventListener('error', () => { statusEl.textContent = 'Oops, the game crashed. Look at the browser console.'; statusEl.style.display = 'flex'; });
+window.addEventListener('resize', fit);
+new ResizeObserver(() => requestAnimationFrame(fit)).observe(canvas);
+fit();
+window.addEventListener('error', (e) => {
+  if (/ResizeObserver/.test(e.message)) return;   // a browser's note about sizes, not a crash
+  statusEl.textContent = 'Oops, the game crashed. Look at the browser console.'; statusEl.style.display = 'flex'; });
 </script>
 {{{ SCRIPT }}}
 </body>

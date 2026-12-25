@@ -273,6 +273,54 @@ R36Mouse R36GetMouse(void) { return keyboardHasInput || !G.mouse ? (R36Mouse){0}
 bool R36MouseOver(Rectangle r) { return !keyboardHasInput && G.mouse && R36InternalMouseOver(r); }
 bool R36MouseClicked(Rectangle r) { return R36MouseOver(r) && R36InternalMouse()->pressed; }
 
+#if defined(R36_TARGET_WEB)
+// The page (sdk/web/shell.html) says how big the picture of a phone held upright must be, 0 for the drawn console, and
+// where the fingers are: raylib's own list keeps a finger when two leave at once or the phone cancels a touch.
+EM_JS(int, R36WebPhone, (int *w, int *h), {
+    var s = Module.r36PhoneSize;
+    if (!s) return 0;
+    HEAP32[w >> 2] = s[0];
+    HEAP32[h >> 2] = s[1];
+    return 1;
+});
+EM_JS(int, R36WebFingers, (int *id, float *x, float *y, int max), {
+    var list = Module.r36Fingers || [], n = Math.min(list.length, max);
+    for (var i = 0; i < n; i++) {
+        HEAP32[(id >> 2) + i] = list[i].id;
+        HEAPF32[(x >> 2) + i] = list[i].x * Module.canvas.width;
+        HEAPF32[(y >> 2) + i] = list[i].y * Module.canvas.height;
+    }
+    return n;
+});
+
+static void FitPhone(void) {   // each frame: phones turn, and browsers show and hide their bars
+    static int nowW, nowH;
+    int w = 0, h = 0;
+    if (!skin) return;
+    bool phone = R36WebPhone(&w, &h);
+    if (!phone) w = nowW ? R36_SKIN_WINDOW_W : 0, h = nowW ? R36_SKIN_WINDOW_H : 0;
+    if (w == nowW && h == nowH) return;
+    nowW = phone ? w : 0, nowH = phone ? h : 0;
+    SetWindowSize(w, h);
+    R36SkinSetPhone(phone);
+    R36SkinLayout(w, h);
+}
+#endif
+
+static int Fingers(R36Finger *out, int max) {
+    int n = 0;
+#if defined(R36_TARGET_WEB)
+    int id[10];
+    float x[10], y[10];
+    n = R36WebFingers(id, x, y, max < 10 ? max : 10);
+    for (int i = 0; i < n; i++) out[i] = (R36Finger){id[i], {x[i], y[i]}};
+#else
+    for (; n < GetTouchPointCount() && n < max; n++) out[n] = (R36Finger){GetTouchPointId(n), GetTouchPosition(n)};
+#endif
+    if (n < max && IsMouseButtonDown(MOUSE_BUTTON_LEFT)) out[n++] = (R36Finger){-1, GetMousePosition()};
+    return n;
+}
+
 static void UpdateInput(void) {
     memcpy(prevDown, down, sizeof down);
     memset(down, 0, sizeof down);
@@ -308,8 +356,8 @@ static void UpdateInput(void) {
     }
 
     if (skin) {
-        for (int i = 0; i < GetTouchPointCount(); i++) R36SkinTouch(GetTouchPosition(i), down, st);
-        if (IsMouseButtonDown(MOUSE_BUTTON_LEFT)) R36SkinTouch(GetMousePosition(), down, st);
+        R36Finger fingers[10];
+        R36SkinFingers(fingers, Fingers(fingers, 10), down, st);
     }
 
     UpdateInjected();
@@ -911,6 +959,9 @@ static void Frame(void) {
     float dt = GetFrameTime();
     if (dt > 0.1f) dt = 0.1f;
 
+#if defined(R36_TARGET_WEB)
+    FitPhone();
+#endif
     UpdateInput();
 #if !defined(R36_TARGET_WEB)
     if (IsKeyPressed(KEY_F10)) {   // the laptop's power button

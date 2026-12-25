@@ -4,6 +4,9 @@
 //
 // Positions are in "body units": the console's front is 430 units wide and 630 tall (measured from a photo of the
 // R36), with (0,0) at its top left. U() and P() turn them into window pixels.
+//
+// On a phone held upright the browser shows another page (R36SkinSetPhone): no console around, the picture as wide as
+// the phone and below it only a joystick, A B X Y, SELECT and START, as big as fits.
 #include "r36_internal.h"
 
 #define BODY_W 430.0f
@@ -14,6 +17,15 @@ static Rectangle body;   // in window pixels (moved by `shake` while the game vi
 static Rectangle rest;   // where the body is when it is still
 static Vector2 shake;
 static float k;          // window pixels per body unit
+
+// The phone page, in window pixels
+static bool phone;
+static struct {
+    Rectangle screen;
+    Vector2 stick, face;
+    float ring, cap, faceD, faceR;   // the joystick's radius and its cap's; from the centre to a button, and a button's radius
+    Rectangle pill[2];
+} ph;
 
 static float U(float units) { return units * k; }
 static Vector2 P(float x, float y) { return (Vector2){body.x + x * k, body.y + y * k}; }
@@ -43,17 +55,43 @@ static const Color LABEL = {150, 153, 163, 255};
 static const Color LIT = {255, 205, 70, 255};
 static const Color HELP = {130, 134, 152, 255};
 
-static Vector2 Stick(int s) { return P(CENTER_X + (s == 0 ? -STICK_DX : STICK_DX), STICK_Y); }
+static Vector2 StickAt(int s) { return P(CENTER_X + (s == 0 ? -STICK_DX : STICK_DX), STICK_Y); }
 static Vector2 FaceButton(int i) {   // A right, B bottom, X top, Y left
     static const float off[4][2] = {{1, 0}, {0, 1}, {0, -1}, {-1, 0}};
+    if (phone) return (Vector2){ph.face.x + off[i][0] * ph.faceD, ph.face.y + off[i][1] * ph.faceD};
     return P(ABXY_X + off[i][0] * ABXY_D, ABXY_Y + off[i][1] * ABXY_D);
 }
 static const R36Button FACE_BUTTON[4] = {R36_A, R36_B, R36_X, R36_Y};
 static const char *FACE_LABEL[4] = {"A", "B", "X", "Y"};
 static const Color FACE_COLOR[4] = {{226, 38, 52, 255}, {240, 186, 20, 255}, {34, 80, 222, 255}, {40, 176, 72, 255}};
-static Rectangle Pill(int i) { return R(CENTER_X + (i == 0 ? -PILL_DX : PILL_DX) - PILL_W / 2, PILL_Y - PILL_H / 2, PILL_W, PILL_H); }
+static float FaceRadius(void) { return phone ? ph.faceR : U(ABXY_R); }
+static Rectangle Pill(int i) {
+    if (phone) return ph.pill[i];
+    return R(CENTER_X + (i == 0 ? -PILL_DX : PILL_DX) - PILL_W / 2, PILL_Y - PILL_H / 2, PILL_W, PILL_H);
+}
+
+void R36SkinSetPhone(bool on) { phone = on; }
+
+static void PhoneLayout(float w, float h) {
+    k = w / BODY_W;
+    body = rest = (Rectangle){0, 0, w, h};
+    // the picture is as wide as the phone, unless that leaves too little for the thumbs (a short, wide screen)
+    float sw = fminf(w, (h - w * 0.62f) * R36_SCREEN_WIDTH / R36_SCREEN_HEIGHT), sh = sw * R36_SCREEN_HEIGHT / R36_SCREEN_WIDTH;
+    ph.screen = (Rectangle){(w - sw) / 2, 0, sw, sh};
+    float room = h - sh, size = fminf(w, room * 1.3f);   // what the controls' sizes are made from
+    float y = sh + fminf(room * 0.42f, w * 0.55f);        // not too far down on a long phone: thumbs hold it there
+    ph.stick = (Vector2){w * 0.25f, y};
+    ph.face = (Vector2){w * 0.75f, y};
+    ph.ring = size * 0.19f;
+    ph.cap = size * 0.1f;
+    ph.faceD = size * 0.125f;
+    ph.faceR = size * 0.08f;
+    float pw = size * 0.17f, pillH = size * 0.07f, py = y + size * 0.3f;
+    for (int i = 0; i < 2; i++) ph.pill[i] = (Rectangle){w / 2 + (i == 0 ? -1 : 1) * size * 0.13f - pw / 2, py, pw, pillH};
+}
 
 void R36SkinLayout(int w, int h) {
+    if (phone) { PhoneLayout((float)w, (float)h); return; }
     float helpH = 44, top = 34, pad = 12;
     float bw = fminf(w - 2 * pad, (h - helpH - top - pad) * BODY_W / BODY_H);
     k = bw / BODY_W;
@@ -63,7 +101,7 @@ void R36SkinLayout(int w, int h) {
 
 void R36SkinFrame(void) {
     shake = (Vector2){0, 0};
-    if (R36InternalVibrating()) {   // a fast, small jiggle, like a buzzing console
+    if (R36InternalVibrating() && !phone) {   // a fast, small jiggle, like a buzzing console
         double t = GetTime();
         shake = (Vector2){(float)sin(t * 95.0) * U(2.2f), (float)cos(t * 71.0) * U(1.4f)};
     }
@@ -71,6 +109,7 @@ void R36SkinFrame(void) {
 }
 
 Rectangle R36SkinScreenRect(void) {
+    if (phone) return ph.screen;
     return R(SCREEN.x, SCREEN.y, SCREEN.width, SCREEN.height);
 }
 
@@ -180,14 +219,15 @@ static void SmallKey(Rectangle r, const char *label, float labelY, bool lit) {
 }
 
 static void FaceButtons(void) {
-    DrawCircleV(P(ABXY_X, ABXY_Y), U(ABXY_D * 0.55f), (Color){236, 237, 241, 255});
+    float r = FaceRadius();
+    if (!phone) DrawCircleV(P(ABXY_X, ABXY_Y), U(ABXY_D * 0.55f), (Color){236, 237, 241, 255});
     for (int i = 0; i < 4; i++) {
         Vector2 c = FaceButton(i);
         bool lit = R36ButtonDown(FACE_BUTTON[i]);
-        DrawCircleV((Vector2){c.x, c.y + U(2.5f)}, U(ABXY_R), KEY_EDGE);
-        DrawCircleV(c, U(ABXY_R), lit ? LIT : KEY);
-        DrawCircleLinesV(c, U(ABXY_R), KEY_EDGE);
-        Letter(FACE_LABEL[i][0], c, U(ABXY_R * 1.05f), lit ? BLACK : FACE_COLOR[i]);
+        DrawCircleV((Vector2){c.x, c.y + U(2.5f)}, r, KEY_EDGE);
+        DrawCircleV(c, r, lit ? LIT : KEY);
+        DrawCircleLinesV(c, r, KEY_EDGE);
+        Letter(FACE_LABEL[i][0], c, r * 1.05f, lit ? BLACK : FACE_COLOR[i]);
     }
 }
 
@@ -213,9 +253,9 @@ static void Grille(void) {
 static const Color RING_OFF = {206, 208, 216, 255};   // the unlit plastic ring
 
 static void Sticks(void) {
-    for (int s = 0; s < 2; s++) {
-        Vector2 c = Stick(s);
-        float ring = U(STICK_RING);
+    for (int s = 0; s < (phone ? 1 : 2); s++) {
+        Vector2 c = phone ? ph.stick : StickAt(s);
+        float ring = phone ? ph.ring : U(STICK_RING);
         // the light ring: the game's 8 stick lights (lights.c), blended around the ring as the real diffuser does.
         // Light 0 is at about 8 o'clock (150 degrees here: 0 is 3 o'clock, angles go clockwise), 45 degrees apart.
         Vector2 v = R36Stick(s);
@@ -235,8 +275,9 @@ static void Sticks(void) {
         DrawCircleV(c, ring * 0.82f, (Color){226, 227, 233, 255});
         DrawCircleLinesV(c, ring, KEY_EDGE);
         // the cap moves with the stick
-        Vector2 capC = {c.x + v.x * ring * 0.28f, c.y + v.y * ring * 0.28f};
-        float cap = U(STICK_CAP);
+        float travel = phone ? 0.5f : 0.28f;   // (seen under a thumb)
+        Vector2 capC = {c.x + v.x * ring * travel, c.y + v.y * ring * travel};
+        float cap = phone ? ph.cap : U(STICK_CAP);
         bool pressed = R36ButtonDown(s == 0 ? R36_L3 : R36_R3);
         DrawCircleV((Vector2){capC.x, capC.y + U(3)}, cap, Fade(BLACK, 0.18f));
         DrawCircleV(capC, cap, pressed ? LIT : KEY);
@@ -247,6 +288,14 @@ static void Sticks(void) {
 
 void R36SkinDraw(void) {
     ClearBackground(BG);
+    if (phone) {
+        DrawRectangleRec(ph.screen, BLACK);
+        Sticks();
+        FaceButtons();
+        for (int i = 0; i < 2; i++)
+            SmallKey(Pill(i), i == 0 ? "SELECT" : "START", Pill(i).y + Pill(i).height + U(12), R36ButtonDown(i == 0 ? R36_SELECT : R36_START));
+        return;
+    }
     Shoulders();
     Shell();
     DPad();
@@ -280,6 +329,50 @@ void R36SkinDrawHelp(void) {
     }
 }
 
+// The joystick's thumb: the stick, and the d-pad too (8-way), as many games only read the d-pad.
+static void PhoneStick(Vector2 p, bool *buttons, Vector2 *stick) {
+    Vector2 v = Vector2Scale(Vector2Subtract(p, ph.stick), 1.0f / (ph.ring * 0.8f));
+    float len = Vector2Length(v);
+    if (len < 0.2f) return;
+    if (len > 1) v = Vector2Normalize(v);
+    *stick = v;
+    if (len < 0.45f) return;
+    Vector2 n = Vector2Normalize(v);
+    if (n.x > 0.38f) buttons[R36_RIGHT] = true;
+    if (n.x < -0.38f) buttons[R36_LEFT] = true;
+    if (n.y > 0.38f) buttons[R36_DOWN] = true;
+    if (n.y < -0.38f) buttons[R36_UP] = true;
+}
+
+static bool OnPill(Vector2 p, int i, float margin) {
+    Rectangle r = Pill(i);
+    return CheckCollisionPointRec(p, (Rectangle){r.x - margin, r.y - margin, r.width + 2 * margin, r.height + 2 * margin});
+}
+
+void R36SkinFingers(const R36Finger *f, int count, bool *buttons, Vector2 *sticks) {
+    if (!phone) {
+        for (int i = 0; i < count; i++) R36SkinTouch(f[i].at, buttons, sticks);
+        return;
+    }
+    enum { NOBODY = -2 };
+    static int owner = NOBODY, known[16], knownCount;
+    bool here = false;
+    for (int i = 0; i < count; i++) here = here || f[i].id == owner;
+    if (!here) owner = NOBODY;
+    for (int i = 0; i < count; i++) {
+        bool landed = true;
+        for (int j = 0; j < knownCount; j++) landed = landed && known[j] != f[i].id;
+        // anywhere near the joystick will do: nobody looks at their thumb
+        if (landed && owner == NOBODY && !OnPill(f[i].at, 0, U(6)) && Vector2Distance(f[i].at, ph.stick) < ph.ring * 1.6f) owner = f[i].id;
+        if (f[i].id == owner) { PhoneStick(f[i].at, buttons, &sticks[0]); continue; }
+        // a thumb between two buttons holds both
+        for (int b = 0; b < 4; b++) if (Vector2Distance(f[i].at, FaceButton(b)) < ph.faceR * 1.3f) buttons[FACE_BUTTON[b]] = true;
+        for (int b = 0; b < 2; b++) if (OnPill(f[i].at, b, U(6))) buttons[b == 0 ? R36_SELECT : R36_START] = true;
+    }
+    knownCount = 0;
+    for (int i = 0; i < count && knownCount < 16; i++) known[knownCount++] = f[i].id;
+}
+
 void R36SkinTouch(Vector2 p, bool *buttons, Vector2 *sticks) {
     // D-pad: 8-way, by direction from its centre.
     Vector2 dv = Vector2Subtract(p, P(DPAD_X, DPAD_Y));
@@ -297,7 +390,7 @@ void R36SkinTouch(Vector2 p, bool *buttons, Vector2 *sticks) {
         if (Vector2Distance(p, FaceButton(i)) < U(ABXY_R * 1.25f)) { buttons[FACE_BUTTON[i]] = true; return; }
     }
     for (int s = 0; s < 2; s++) {
-        Vector2 v = Vector2Subtract(p, Stick(s));
+        Vector2 v = Vector2Subtract(p, StickAt(s));
         if (Vector2Length(v) < U(STICK_RING * 1.15f)) {
             v = Vector2Scale(v, 1.0f / U(STICK_RING * 0.8f));
             if (Vector2Length(v) > 1) v = Vector2Normalize(v);

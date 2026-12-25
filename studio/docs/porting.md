@@ -226,7 +226,8 @@ textures or render textures every frame, cache static parts in a `RenderTexture`
 guide (`r36 docs game`) has the measured costs.
 
 For browsers and phones: `r36 web` builds it and serves it on the local network (it prints the address; Ctrl+C
-stops it). The files in `build/web/dist` can be put on any static web host.
+stops it). A phone held upright shows the picture on top and touch controls below: a joystick that is also the d-pad,
+A B X Y, SELECT and START (no L or R buttons, right stick; `?console` shows the whole console). The files in `build/web/dist` can be put on any static web host.
 
 ## 7. Done when
 

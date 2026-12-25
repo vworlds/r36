@@ -9,6 +9,10 @@ Actions run in order:
   shot FILE          screenshot of the page
   key NAME SECONDS   hold a keyboard key (z, x, a, s, ArrowLeft, Enter, ...)
   tap X Y [SECONDS]  touch the canvas at canvas pixel X,Y (the skin is 680x1000; the A button is near 596,638)
+  phone W H [SCALE]  become a phone with a touch screen of W x H (CSS pixels); `phone 844 390` turns it
+                     (it ends with this command: start each webdrive call with it)
+  fingers TYPE [X,Y ...]  touchStart, touchMove, touchEnd or touchCancel, with all the fingers that are down after it
+                     (page positions in CSS pixels; none for touchEnd), for several thumbs at once
   wait SECONDS
   eval JS            run JavaScript in the page and print the result
   log                print the page's console messages collected so far
@@ -119,6 +123,19 @@ while i < len(args):
         pump(secs)
         send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
         i += 4 if secs != 0.15 or (i + 3 < len(args) and args[i + 3].replace(".", "").isdigit()) else 3
+    elif a == "phone":
+        scale = float(args[i + 3]) if i + 3 < len(args) and args[i + 3].replace(".", "").isdigit() else 0
+        send("Emulation.setDeviceMetricsOverride", {"width": int(args[i + 1]), "height": int(args[i + 2]), "deviceScaleFactor": scale or 3, "mobile": True})
+        send("Emulation.setTouchEmulationEnabled", {"enabled": True, "maxTouchPoints": 5})
+        i += 4 if scale else 3
+    elif a == "fingers":
+        kind, points = args[i + 1], []
+        i += 2
+        while i < len(args) and "," in args[i] and args[i].replace(",", "").replace(".", "").isdigit():
+            x, y = args[i].split(",")
+            points.append({"x": float(x), "y": float(y), "id": len(points)})
+            i += 1
+        send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": points})
     elif a == "wait":
         pump(float(args[i + 1]))
         i += 2
