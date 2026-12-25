@@ -12,6 +12,8 @@ SIM_RUN=${R36_SIM_RUN:-/tmp/r36-sim}      # debug-hook folder of games running o
 SIM_FLAG=--sim
 CONSOLE_RUN=/tmp/r36                       # same on the console
 CONSOLE_HOME=/storage/r36
+# Where the session scripts are, worked out on the console: the copies from console-install, or else (a new card) the image's
+CONSOLE_BIN='$([ -x /storage/r36/bin/r36-session ] && echo /storage/r36/bin || echo /usr/lib/r36/bin)'
 CONSOLE_GAMES=/storage/games
 
 die() { echo "r36: $*" >&2; exit 1; }
@@ -347,7 +349,7 @@ cmd_push() {
     dir=$(game_dir "${1:-.}")
     id=$(game_id "$dir")
     copy_to_console "$dir" "$id"
-    ssh_console "$CONSOLE_HOME/bin/r36-run $id" || say "not started: run 'r36 console-start' first"
+    ssh_console "$CONSOLE_BIN/r36-run $id" || say "not started: run 'r36 console-start' first"
 }
 
 cmd_bench() {
@@ -371,7 +373,7 @@ cmd_bench() {
     say "running $id for ${secs}s without vsync..."
     printf '%s\n' "${lines[@]}" | ssh_console "B=/tmp/r36-bench; rm -rf \$B; mkdir -p \$B; cat > \$B/input.pending
         cd $CONSOLE_GAMES/$id || exit 1
-        P=$CONSOLE_HOME/bin/r36-power; [ -x \$P ] && \$P normal   # as r36-session does for games
+        P=$CONSOLE_BIN/r36-power; [ -x \$P ] && \$P normal   # as r36-session does for games
         R36_NOVSYNC=1 R36_RUN=\$B ./game > \$B/log 2>&1 &
         pid=\$!; sleep 1; mv \$B/input.pending \$B/input
         i=0; while [ \$i -lt $secs ] && kill -0 \$pid 2>/dev/null; do sleep 1; i=\$((i+1))
@@ -432,7 +434,7 @@ cmd_console_start() {
     ssh_console "rm -f $CONSOLE_RUN/paused; pid=\$(cat $CONSOLE_RUN/session.pid 2>/dev/null)
         if [ -n \"\$pid\" ] && kill -0 \$pid 2>/dev/null; then echo 'the launcher is running'; exit 0; fi
         if systemctl -q is-enabled r36-session.service 2>/dev/null; then sleep 2; echo 'the launcher is starting'; exit 0; fi
-        mkdir -p $CONSOLE_RUN; nohup $CONSOLE_HOME/bin/r36-session > $CONSOLE_RUN/session.log 2>&1 < /dev/null & echo started"
+        mkdir -p $CONSOLE_RUN; nohup $CONSOLE_BIN/r36-session > $CONSOLE_RUN/session.log 2>&1 < /dev/null & echo started"
 }
 
 cmd_console_stop() {
@@ -610,7 +612,7 @@ cmd_remove() {
     local id=${1:-}
     [[ "$id" =~ ^[a-z0-9_-]+$ ]] || die "usage: r36 remove <game-id> (the folder name in $CONSOLE_GAMES; see r36 list)"
     ssh_console "test -d $CONSOLE_GAMES/$id" || die "there is no game '$id' on the console"
-    if [[ "$(ssh_console "cat $CONSOLE_RUN/current 2>/dev/null")" == "$id" ]]; then ssh_console "$CONSOLE_HOME/bin/r36-stop" >/dev/null; sleep 1; fi
+    if [[ "$(ssh_console "cat $CONSOLE_RUN/current 2>/dev/null")" == "$id" ]]; then ssh_console "$CONSOLE_BIN/r36-stop" >/dev/null; sleep 1; fi
     ssh_console "rm -rf $CONSOLE_GAMES/$id" && say "removed $id from the console"
 }
 
@@ -754,7 +756,7 @@ cmd_sound() {
             if [[ $console == 1 ]]; then
                 copy_to_console "$board" soundboard
                 ssh_console "mkdir -p $CONSOLE_GAMES/soundboard/assets && cat > $CONSOLE_GAMES/soundboard/assets/sounds.ini && rm -f $CONSOLE_GAMES/soundboard/picks.txt" < "$abs"
-                ssh_console "$CONSOLE_HOME/bin/r36-run soundboard" || die "not started: run 'r36 console-start' first"
+                ssh_console "$CONSOLE_BIN/r36-run soundboard" || die "not started: run 'r36 console-start' first"
                 say "the sound board is on the console; after editing $file, r36 sound reload sends it there"
             else
                 ( export R36_SOUNDS="$abs"; cmd_run --bg --sound "$board" )
@@ -922,7 +924,7 @@ main() {
             if [[ "${1:-}" == "--sim" ]]; then
                 local pid; pid=$(sim_pid "$SIM_RUN" || true)
                 [[ -n "$pid" ]] && kill "$pid" 2>/dev/null && say "stopped" || say "no game running on the laptop"
-            else ssh_console "$CONSOLE_HOME/bin/r36-stop"; fi ;;
+            else ssh_console "$CONSOLE_BIN/r36-stop"; fi ;;
         docs) cmd_docs "$@" ;;
         sound) cmd_sound "$@" ;;
         music) cmd_music "$@" ;;

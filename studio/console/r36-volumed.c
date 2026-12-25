@@ -5,8 +5,8 @@
 // and the r36 library opens its power menu (Restart, Turn off). Holding the button turns the console off in
 // hardware, as always.
 //
-// The level is kept across restarts in $R36_HOME/volume-level (default /storage/r36; written only when a key
-// changes it). "Master" is not a hardware control: the image's ALSA setup (softvol) creates it, at 100%, the first
+// The level is kept across restarts in /storage/r36/volume-level (never in $R36_HOME: on a new card that is
+// the read-only system; written only when a key changes it). "Master" is not a hardware control: the image's ALSA setup (softvol) creates it, at 100%, the first
 // time a program plays sound. So at startup this plays a moment of silence to create it and sets the saved level
 // before anything else plays; r36-session waits for $R36_RUN/volume before it starts the launcher.
 #include <dirent.h>
@@ -158,8 +158,7 @@ int main(void) {
         fprintf(stderr, "r36-volumed: no input device with volume or power keys\n");
         return 1;
     }
-    const char *home = getenv("R36_HOME");
-    snprintf(levelPath, sizeof levelPath, "%s/volume-level", home && *home ? home : "/storage/r36");
+    snprintf(levelPath, sizeof levelPath, "/storage/r36/volume-level");
     CreateMaster();
     int saved = LoadLevel();
     volume = saved >= 0 ? saved : 60;
