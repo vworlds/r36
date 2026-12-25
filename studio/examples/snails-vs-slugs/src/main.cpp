@@ -2,8 +2,8 @@
 // A grumpy snail works a cannon; slugs hide in buildings and laugh at its misses. Knock the buildings down on them:
 // squash every slug to finish the level. Left and right look around the level, up and down aim (the snail turns
 // the crank), hold A to charge, let go to fire, X looks back at the cannon (the camera also goes back by itself
-// after each shot), B starts the level again.
-// Testing cheat: hold L1 and press R1 to skip to the next level (laptop: hold Q, press W).
+// after each shot), B starts the level again, START goes to the title's menu (go on, new game, choose a level, reset).
+// Testing cheat, only on the laptop: hold L1 (Q) and press R1 (W) to skip to the next level.
 //   src/rules/  what happens (module `rules`, physics by Box2D): runs in the tests too (tests/, `r36 test`)
 //   this file   how it looks and sounds (module `looks`), the camera, and the screen it plays on
 //   art/        make_assets.sh draws the pieces and writes the levels (assets/levels/NN.tmj, Tiled maps)
@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "r36.h"
+#include "rules/menu.hpp"
 #include "rules/rules.hpp"
 
 using namespace snails;
@@ -26,7 +27,7 @@ const R36TextStyle BIG = {.size = 48, .color = GOLD, .outline = INK, .outlineWid
 const R36TextStyle TITLE = {.size = 40, .color = WHITE, .outline = INK, .outlineWidth = 5};
 constexpr int kTextRoom = R36_SCREEN_WIDTH - 64;   // the widest a line of text may be
 constexpr int kHintSize = 16;
-constexpr const char *kHint = "{LEFT}{RIGHT} look around  {UP}{DOWN} aim  hold {A} to shoot  {X} cannon";
+constexpr const char *kHint = "{LEFT}{RIGHT} look  {UP}{DOWN} aim  hold {A} to shoot  {X} cannon  {START} menu";
 
 constexpr float kPanSpeed = 900;      // pixels per second, looking around
 constexpr float kIntroHold = 1.2f;    // seconds looking at the buildings when a level starts
@@ -35,7 +36,8 @@ constexpr float kAfterShot = 1.0f;    // seconds looking at the damage after a s
 constexpr float kQuickGlide = 0.6f;   // seconds gliding back when A is pressed with the cannon out of sight
 
 std::unique_ptr<flecs::world> world;
-int levelNumber = 1;                  // the level being played (saved as "level" when one is won)
+int levelNumber = 1;                  // the level being played, or to go on from (saved as "level")
+int levelCount = 0;                   // how many there are (assets/levels/NN.tmj)
 R36Text *countText, *bigText, *subText, *titleText;
 float hintAlpha = 1;            // the controls hint fades out after a while
 const char *prompt = nullptr;   // a button prompt under the win/lose text ("{A} next"), or none
@@ -490,6 +492,9 @@ R36Text *ScreenText(float x, float y, const char *text, R36TextStyle style, floa
     return t;
 }
 
+// The furthest level reached (saves from before levels could be chosen only have "level").
+int UnlockedLevels() { return std::max((int)R36LoadNumber("unlocked", 1), levelNumber); }
+
 void PlayCreate() {
     R36MainCamera()->background = {150, 205, 240, 255};
     world = std::make_unique<flecs::world>();
@@ -522,6 +527,8 @@ void PlayCreate() {
     prompts->scrollFactorX = prompts->scrollFactorY = 0;
 }
 
+extern const R36Scene TitleScene;
+
 void PlayUpdate(float dt) {
     if (R36ButtonPressed(R36_A) && !CannonInSight()) {   // this press only brings the cannon into view
         GoHome(kQuickGlide);
@@ -532,7 +539,8 @@ void PlayUpdate(float dt) {
     const Level &level = world->get<Level>();
     R36SetText(countText, "balls: %d    slugs: %d", level.BallsLeft(), level.slugs - level.squashed);
     if (level.won && !bigText) {
-        R36SaveNumber("level", LevelExists(level.number + 1) ? level.number + 1 : 1);
+        R36SaveNumber("level", menu::NextLevel(level.number, levelCount));
+        R36SaveNumber("unlocked", menu::Reached(UnlockedLevels(), level.number, levelCount));
         const char *big = LevelExists(level.number + 1) ? "Level complete!" : "You beat every level!";
         bigText = ScreenText(R36_SCREEN_WIDTH / 2.0f, 250, big, FitStyle(BIG, big), 0.5f);
         subText = ScreenText(R36_SCREEN_WIDTH / 2.0f, 330,
@@ -542,12 +550,19 @@ void PlayUpdate(float dt) {
         bigText = ScreenText(R36_SCREEN_WIDTH / 2.0f, 250, "Out of balls!", BIG, 0.5f);
         prompt = "{A} try again";
     }
+#if defined(R36_TARGET_DESKTOP)
     if (R36ButtonDown(R36_L1) && R36ButtonPressed(R36_R1)) {   // the testing cheat: skip this level
-        levelNumber = LevelExists(level.number + 1) ? level.number + 1 : 1;
+        levelNumber = menu::NextLevel(level.number, levelCount);
         R36Log("cheat: skipping to level %d", levelNumber);
         R36RestartScene();
+        return;
+    }
+#endif
+    if (R36ButtonPressed(R36_START)) {   // the title's menu (its Continue comes back to this level)
+        if (level.won) levelNumber = menu::NextLevel(level.number, levelCount);
+        R36StartScene(&TitleScene, nullptr);
     } else if (level.won && R36ButtonPressed(R36_A)) {
-        levelNumber = LevelExists(level.number + 1) ? level.number + 1 : 1;
+        levelNumber = menu::NextLevel(level.number, levelCount);
         R36RestartScene();
     } else if (R36ButtonPressed(R36_B) || (level.lost && R36ButtonPressed(R36_A))) {
         R36RestartScene();
@@ -555,6 +570,159 @@ void PlayUpdate(float dt) {
 }
 
 const R36Scene PlayScene = {"play", PlayCreate, PlayUpdate};
+
+// --- The title screen: level 1's buildings, with the menu over the middle.
+constexpr float kMenuTop = 264, kMenuGap = 64, kMenuWidth = 536;     // the menu's first line, line spacing, panel
+constexpr float kGridTop = 330, kGridStepX = 128, kGridStepY = 112;  // the grid of levels: its first row's middle
+
+struct Title {
+    std::vector<menu::Item> items;
+    std::vector<R36Text *> lines;     // one per item
+    std::vector<R36Text *> numbers;   // the grid's levels
+    R36Text *gridInfo = nullptr;
+    int selected = 0;
+    int level = 1;                    // the level picked in the grid
+    bool confirming = false;          // Reset progress was chosen: A resets, B keeps
+    bool choosing = false;            // the grid of levels is showing
+} title;
+
+const char *ItemLabel(menu::Item item) {
+    switch (item) {
+        case menu::Item::Continue: return TextFormat("Continue: level %d", levelNumber);
+        case menu::Item::NewGame: return UnlockedLevels() > 1 ? "New game" : "Start";
+        case menu::Item::ChooseLevel: return "Choose a level";
+        case menu::Item::ResetProgress: return title.confirming ? "Lock levels again?" : "Reset progress";
+        case menu::Item::Exit: return "Exit";
+    }
+    return "";
+}
+
+void PlayLevel(int number) {
+    R36SaveNumber("unlocked", UnlockedLevels());   // (before going back to an earlier level)
+    levelNumber = number;
+    R36SaveNumber("level", number);
+    R36StartScene(&PlayScene, nullptr);
+}
+
+Vector2 GridCell(int level) {
+    const int i = level - 1;
+    return {R36_SCREEN_WIDTH / 2.0f + ((float)(i % menu::kGridColumns) - (menu::kGridColumns - 1) / 2.0f) * kGridStepX,
+            kGridTop + (float)(i / menu::kGridColumns) * kGridStepY};
+}
+int GridRows() { return (levelCount + menu::kGridColumns - 1) / menu::kGridColumns; }
+
+void ShowTitlePage() {
+    const int unlocked = UnlockedLevels();
+    for (int i = 0; i < (int)title.lines.size(); i++) {
+        title.lines[i]->visible = !title.choosing;
+        title.lines[i]->tint = i != title.selected ? WHITE : title.confirming ? Color{255, 120, 90, 255} : GOLD;
+        R36SetText(title.lines[i], "%s", ItemLabel(title.items[i]));
+    }
+    for (int l = 1; l <= (int)title.numbers.size(); l++) {
+        R36Text *t = title.numbers[l - 1];
+        t->visible = title.choosing;
+        t->tint = l == title.level ? GOLD : WHITE;
+        t->alpha = menu::Unlocked(l, unlocked) ? 1 : 0.35f;
+    }
+    title.gridInfo->visible = title.choosing;
+    R36SetText(title.gridInfo, menu::Unlocked(title.level, unlocked) ? "Level %d" : "Level %d: not reached yet", title.level);
+}
+
+void DrawTitleMenu(R36Drawing *) {
+    const Color panel = Fade(INK, 0.7f);
+    const char *keys;
+    float keysY;
+    if (title.choosing) {
+        const float w = menu::kGridColumns * kGridStepX + 48, h = (float)GridRows() * kGridStepY + 128;
+        DrawRectangleRounded({(R36_SCREEN_WIDTH - w) / 2, kGridTop - 72, w, h}, 0.08f, 8, panel);
+        const int unlocked = UnlockedLevels();
+        for (int l = 1; l <= levelCount; l++) {
+            const Vector2 c = GridCell(l);
+            const Rectangle cell = {c.x - 48, c.y - 40, 96, 80};
+            const bool open = menu::Unlocked(l, unlocked);
+            DrawRectangleRounded(cell, 0.25f, 6, l == title.level ? Fade(GOLD, 0.35f) : Fade(WHITE, open ? 0.18f : 0.06f));
+        }
+        keys = menu::Unlocked(title.level, unlocked) ? "{DPAD} choose   {A} play   {B} back" : "{DPAD} choose   {B} back";
+        keysY = kGridTop + (float)GridRows() * kGridStepY + 16;
+    } else {
+        const float h = (float)title.items.size() * kMenuGap + 72;
+        DrawRectangleRounded({(R36_SCREEN_WIDTH - kMenuWidth) / 2, kMenuTop - 32, kMenuWidth, h}, 0.12f, 8, panel);
+        DrawRectangleRounded({(R36_SCREEN_WIDTH - kMenuWidth) / 2 + 16, kMenuTop + (float)title.selected * kMenuGap - 16,
+                              kMenuWidth - 32, 56}, 0.4f, 8, Fade(GOLD, 0.25f));
+        const bool canQuit = R36GetPlatform() != R36_PLATFORM_WEB;
+        keys = title.confirming ? "{A} yes, lock them   {B} no" : canQuit ? "{DPAD} choose  {A} select  {B} exit" : "{DPAD} choose   {A} select";
+        keysY = kMenuTop - 32 + h - 36;
+    }
+    R36DrawHint(keys, (float)(R36_SCREEN_WIDTH - R36MeasureHint(keys, kHintSize)) / 2, keysY, kHintSize, WHITE);
+}
+
+void TitleCreate() {
+    R36MainCamera()->background = {150, 205, 240, 255};
+    world = std::make_unique<flecs::world>();
+    world->import<looks>();
+    StartLevel(*world, 1);   // (it stands still: nothing simulates it, so the buttons only move the menu)
+    r36::Step(*world);
+    cam = Camera{};
+    R36MainCamera()->x = IntroX();
+    R36MainCamera()->y = 0;
+    title = Title{};
+    title.items = menu::Items(levelNumber, UnlockedLevels(), R36GetPlatform() != R36_PLATFORM_WEB);
+    title.level = levelNumber;
+    const R36TextStyle logo = {.size = 64, .color = GOLD, .outline = INK, .outlineWidth = 6};
+    const char *name = "Snails Vs Slugs";
+    ScreenText(R36_SCREEN_WIDTH / 2.0f, 104, name, FitStyle(logo, name), 0.5f);
+    for (int i = 0; i < (int)title.items.size(); i++)
+        title.lines.push_back(ScreenText(R36_SCREEN_WIDTH / 2.0f, kMenuTop + (float)i * kMenuGap, ItemLabel(title.items[i]), HUD, 0.5f));
+    for (int l = 1; l <= levelCount; l++) {
+        const Vector2 c = GridCell(l);
+        title.numbers.push_back(ScreenText(c.x, c.y - 12, TextFormat("%d", l), HUD, 0.5f));
+    }
+    title.gridInfo = ScreenText(R36_SCREEN_WIDTH / 2.0f, kGridTop + (float)GridRows() * kGridStepY - 40, "", HUD, 0.5f);
+    ShowTitlePage();
+    R36Drawing *panel = R36AddDrawing(99, DrawTitleMenu);   // under the texts
+    panel->scrollFactorX = panel->scrollFactorY = 0;
+}
+
+void TitleUpdate(float) {
+    const bool a = R36ButtonPressed(R36_A) || R36ButtonPressed(R36_START), b = R36ButtonPressed(R36_B);
+    const int dx = R36ButtonPressed(R36_RIGHT) - R36ButtonPressed(R36_LEFT);
+    const int dy = R36ButtonPressed(R36_DOWN) - R36ButtonPressed(R36_UP);
+    if (dx || dy) R36PlaySfx(R36_SFX_BLIP);
+    if (title.confirming) {
+        if (R36ButtonPressed(R36_A)) {   // back to a fresh game: only level 1 open
+            levelNumber = 1;
+            R36SaveNumber("level", 1);
+            R36SaveNumber("unlocked", 1);
+            R36RestartScene();
+            return;
+        }
+        if (b || dy) title.confirming = false;
+    } else if (title.choosing) {
+        title.level = menu::GridMove(title.level, dx, dy, levelCount);
+        if (b) title.choosing = false;
+        else if (a && menu::Unlocked(title.level, UnlockedLevels())) {
+            PlayLevel(title.level);
+            return;
+        }
+    } else {
+        title.selected = menu::Step(title.selected, (int)title.items.size(), dy);
+        if (a) {
+            switch (title.items[title.selected]) {
+                case menu::Item::Continue: PlayLevel(levelNumber); return;
+                case menu::Item::NewGame: PlayLevel(1); return;
+                case menu::Item::ChooseLevel: title.choosing = true; break;
+                case menu::Item::ResetProgress: title.confirming = true; break;
+                case menu::Item::Exit: R36Quit(); return;
+            }
+        } else if (b && R36GetPlatform() != R36_PLATFORM_WEB) {   // out of the game (on the console: the launcher)
+            R36Quit();
+            return;
+        }
+    }
+    ShowTitlePage();
+}
+
+const R36Scene TitleScene = {"title", TitleCreate, TitleUpdate};
 
 void Init() {
     R36LoadSheet("crate", "assets/crate.png", 0, 0);
@@ -568,7 +736,8 @@ void Init() {
     MakePictures();
     levelNumber = R36LoadNumber("level", 1);
     if (!LevelExists(levelNumber)) levelNumber = 1;
-    R36StartScene(&PlayScene, nullptr);
+    while (LevelExists(levelCount + 1)) levelCount++;
+    R36StartScene(&TitleScene, nullptr);
 }
 
 }  // namespace
