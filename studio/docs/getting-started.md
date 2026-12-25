@@ -56,6 +56,9 @@ software is part of that image, install it over SSH:
    `r36 push` or a reboot bring it back. The launcher's **Terminal** entry opens the text console, logged in as
    `dev`; typing `exit` returns to the launcher.
 
+The launcher lists the games by title. For an order of your own, write their folder names, one per line, in
+`/storage/r36/order.txt` on the console; games it does not name come after those.
+
 What runs where on the console: games in `/storage/games/<id>`, the launcher and scripts in `/storage/r36`,
 logs, screenshots and status files in `/tmp/r36`. `/storage` is the only place that is writable and survives a
 reboot.

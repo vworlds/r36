@@ -56,6 +56,24 @@ static int ByTitle(const void *a, const void *b) {   // `last` entries after the
     return strcasecmp(x->title, y->title);
 }
 
+void OrderGames(GameInfo *games, int count, const char *path) {
+    FILE *f = fopen(path, "r");
+    if (!f) return;
+    char line[256], id[64];
+    int placed = 0;
+    while (placed < count && fgets(line, sizeof line, f)) {
+        if (sscanf(line, " %63[^# \t\r\n]", id) != 1) continue;
+        for (int i = placed; i < count; i++) {
+            if (strcmp(games[i].id, id) != 0) continue;
+            GameInfo g = games[i];
+            memmove(&games[placed + 1], &games[placed], (size_t)(i - placed) * sizeof *games);
+            games[placed++] = g;
+            break;
+        }
+    }
+    fclose(f);
+}
+
 void MoveLastToEnd(GameInfo *games, int count) {   // stable: the others keep their order
     GameInfo tmp;
     for (int pass = 0, i = 0; pass < count && i < count; pass++) {

@@ -20,6 +20,9 @@ typedef struct GameInfo {
 
 // Reads every game folder in `gamesDir` into `games`, sorted by title. Returns how many were found.
 int LoadGames(const char *gamesDir, GameInfo *games, int max);
+// Puts the games in the order of a text file: one game id (its folder name) per line, # starts a comment. Games it does
+// not name come after those, keeping their order. No file: nothing changes.
+void OrderGames(GameInfo *games, int count, const char *path);
 void MoveLastToEnd(GameInfo *games, int count);   // `last = true` entries go to the end, keeping their order
 void UnloadGames(GameInfo *games, int count);
 

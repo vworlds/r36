@@ -82,6 +82,11 @@ static void Init(void) {
     const char *gamesDir = getenv("R36_GAMES");
     if (!gamesDir || !*gamesDir) gamesDir = "/storage/games";
     gameCount = LoadGames(gamesDir, games, MAX_GAMES);
+#if defined(R36_TARGET_CONSOLE)
+    OrderGames(games, gameCount, "/storage/r36/order.txt");
+#else
+    OrderGames(games, gameCount, TextFormat("%s/order.txt", runDir));
+#endif
     // after the games: the console's own entries (Terminal), from $R36_SYSTEM (set by r36-session)
     const char *systemDir = getenv("R36_SYSTEM");
     if (systemDir && *systemDir && DirectoryExists(systemDir))
