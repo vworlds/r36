@@ -143,10 +143,11 @@ game_dir() {
     echo "$d"
 }
 
-# the game's folder on the console: `id = "..."` in game.toml, else the name of its folder here
+# the game's folder on the console: `id = "..."` in game.toml, else the name of its folder here, without the r36- that
+# game repositories start with (a fresh clone of r36-vgolf is still "vgolf" on the console, with its saves)
 game_id() {
     local id; id=$(sed -n 's/^id *= *"\(.*\)".*/\1/p' "$1/game.toml" 2>/dev/null | head -1)
-    basename "${id:-$1}" | tr 'A-Z' 'a-z' | tr -c 'a-z0-9_\n-' '-'
+    id=$(basename "${id:-$1}"); echo "${id#r36-}" | tr 'A-Z' 'a-z' | tr -c 'a-z0-9_\n-' '-'
 }
 
 ensure_image() {
@@ -458,7 +459,7 @@ cmd_examples() {
     for g in ${*:-$EXAMPLES}; do
         [[ " $EXAMPLES " == *" $g "* ]] || die "no example '$g' (there are: $EXAMPLES)"
         if [[ ! -f "$STUDIO/examples/$g/game.toml" ]]; then
-            GIT_TERMINAL_PROMPT=0 git clone -q "https://github.com/vworlds/$g.git" "$STUDIO/examples/$g" || die "could not download $g"
+            GIT_TERMINAL_PROMPT=0 git clone -q "https://github.com/vworlds/r36-$g.git" "$STUDIO/examples/$g" || die "could not download $g"
         fi
         echo "$STUDIO/examples/$g"
     done
@@ -853,7 +854,7 @@ cmd_docs() {
             echo "  r36 docs box2d     Box2D physics for Flecs games: bodies that tumble, stack, roll and bounce; Tiled shapes"
             echo "  r36 docs vphysics  the Box2D-for-Flecs library under it: joints, ray casts, queries, events (metres)"
             echo
-            echo "Examples (r36 examples downloads them; each is also at github.com/vworlds/<name>):"
+            echo "Examples (r36 examples downloads them; each is also at github.com/vworlds/r36-<name>):"
             echo "          $STUDIO/examples/hill-hopper (2D layer + Flecs, with tests),"
             echo "          $STUDIO/examples/snails-vs-slugs (Box2D physics + Flecs + a Tiled map, with tests),"
             echo "          $STUDIO/examples/star-catcher (2D, plain raylib),"
