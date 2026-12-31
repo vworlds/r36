@@ -27,6 +27,8 @@
 
 #include <stdbool.h>
 
+#include "cJSON.h"   // comes with the studio: JSON for saves (below) and a game's own data files
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -286,27 +288,42 @@ void R36FlashStickLights(Color color, float seconds, int times);
 void R36SetStickLightBrightness(float brightness);   // all of them, 0..1 (default 1)
 
 // ---------------------------------------------------------------------------------------------------------------
-// Saving numbers (high scores, unlocked levels...). Kept in save.txt next to the game (on the laptop that is
-// build/desktop/dist, so `r36 clean` forgets it), or in the browser's storage. Whole numbers only (store a
-// float as value * 1000), up to 64 names; a name is letters, digits and '_'. Each save writes the file, so save
-// when something changes (game over, level done), not every frame.
-
-void R36SaveNumber(const char *name, int value);
-int R36LoadNumber(const char *name, int fallback);   // fallback when nothing was saved yet
-
-// Saving a text, for progress that does not fit in numbers ("continue": the level, the gear, what the story
-// remembers), as JSON (cJSON.h) or lines of your own. Any text, up to some hundred KB; names as above, but a text and a
-// number may share one. Kept in saves/<name>.save next to the game, or in the browser's storage. A failed save (false)
-// leaves the last one as it was.
+// Saving (high scores, progress, what the player made...). A game has a folder of its own for it, saves/: on the
+// console and the laptop it is next to the game (`r36 push` never touches it; on the laptop it is in
+// build/desktop/dist, so `r36 clean` forgets it), in browsers it is kept in the browser. These functions are the way
+// to write there. A name is letters, digits, _ - . and / for folders ("ghosts/track1.bin"), without "saves/".
+// Writing takes time on the console's card: save when something changes (level done, checkpoint), never every frame.
 //
-//     R36SaveText("progress", json);
-//     char *json = R36LoadText("progress");   // NULL: nothing saved, so no "Continue" in the menu
-//     if (json) { ...; MemFree(json); }
-//     R36SaveText("progress", NULL);          // forget it ("New game")
+// Most games keep everything in one JSON file. Keep the values in your own variables; to save, build the whole
+// object again from them:
 //
-// Texts saved by an older version of the game come back too: expect missing or unknown things in them.
-bool R36SaveText(const char *name, const char *text);   // NULL or "" removes it
-char *R36LoadText(const char *name);                    // free it with MemFree
+//     cJSON *save = R36LoadJson("save");                 // at the start. NULL: nothing saved yet
+//     best = R36JsonInt(save, "best", 0);                // 0: what it is when there is no save, or no "best" in it
+//     cJSON_Delete(save);                                // (fine with NULL)
+//
+//     cJSON *save = cJSON_CreateObject();                // when something changed
+//     cJSON_AddNumberToObject(save, "best", best);
+//     R36SaveJson("save", save);                         // writes saves/save.json and frees the object
+//
+// The rest of JSON (texts, arrays, objects inside objects) is cJSON's own API: cJSON.h. A save made by an older
+// version of the game comes back too: expect missing things in it (R36JsonInt's fallback) and skip unknown ones.
+
+bool R36SaveJson(const char *name, cJSON *object);   // saves/<name>.json. Frees the object, also when it fails (false)
+cJSON *R36LoadJson(const char *name);                // NULL: not there, or not JSON. cJSON_Delete it
+int R36JsonInt(const cJSON *object, const char *name, int fallback);   // the number (true: 1, false: 0), else fallback
+
+// Files of any kind (a recorded run, a level the player built). A failed save (false) leaves the last one as it was.
+bool R36SaveFile(const char *name, const void *data, int size);
+void *R36LoadFile(const char *name, int *size);      // NULL: not there. A 0 follows the data, so a text is a string;
+                                                     // size may be NULL. free() it
+bool R36DeleteFile(const char *name);                // true: it is gone (also when it was not there)
+
+// Going away: the old ways to save. Use the functions above; these stay only until every game has changed.
+#define R36_OLD_SAVE(instead) __attribute__((deprecated("going away: save with " instead " (r36.h, Saving)")))
+R36_OLD_SAVE("R36SaveJson") void R36SaveNumber(const char *name, int value);
+R36_OLD_SAVE("R36LoadJson and R36JsonInt") int R36LoadNumber(const char *name, int fallback);
+R36_OLD_SAVE("R36SaveJson or R36SaveFile") bool R36SaveText(const char *name, const char *text);
+R36_OLD_SAVE("R36LoadJson or R36LoadFile") char *R36LoadText(const char *name);
 
 // ---------------------------------------------------------------------------------------------------------------
 // Debugging

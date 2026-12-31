@@ -12,6 +12,7 @@
 #include <unistd.h>
 
 #include "../src/character.h"
+#include "../src/r36_internal.h"
 #include "r36.h"
 
 namespace {
@@ -284,7 +285,9 @@ TEST(Character, SavesInANewFolder) {
     remove(path.c_str());
     R36Character c = Hero(), back = {};
     R36Equip(&c, "axe");
-    ASSERT_TRUE(R36SaveCharacter(&c, path.c_str()));
+    char *json = R36CharacterToJson(&c);
+    ASSERT_TRUE(R36InternalSaveText(path.c_str(), json));   // (the character maker's way)
+    free(json);
     ASSERT_TRUE(R36LoadCharacter(&back, path.c_str()));
     EXPECT_STREQ(R36Equipped(&back, R36_SLOT_HAND), "axe");
     EXPECT_FALSE(FileExists((path + ".tmp").c_str()));

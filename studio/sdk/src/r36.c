@@ -611,7 +611,7 @@ void R36Screenshot(const char *path) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Saved numbers: "name=value" lines in save.txt (native) or localStorage (web)
+// Saved numbers, going away (see R36SaveJson below): "name=value" lines in save.txt (native) or localStorage (web)
 
 static bool ValidName(const char *name) {
     bool ok = name && *name && strlen(name) <= 64;
@@ -717,40 +717,24 @@ int R36LoadNumber(const char *name, int fallback) {
 }
 #endif
 
-// Small text files (saved characters, R36SaveText).
-#if defined(R36_TARGET_WEB)
-bool R36InternalSaveText(const char *path, const char *text) {
-    if (!path || !text) return false;
-    R36WebSaveInit();
-    return EM_ASM_INT({
-        try { localStorage.setItem(Module.r36Key("file:" + UTF8ToString($0)), UTF8ToString($1)); return 1; } catch (e) { return 0; }
-    }, path, text);
-}
+// Saving: files in saves/. Native: a folder next to the game. Web: the same folder, kept in the browser's database (it
+// is an IDBFS folder that web/saves.js loads before main and stores after every change). All of it is written by
+// WriteWhole: to a .tmp file that then takes the old one's place, so a crash keeps the last save.
 
-char *R36InternalLoadText(const char *path) {
-    if (!path) return NULL;
-    R36WebSaveInit();
-    char *saved = (char *)EM_ASM_PTR({
-        try { const v = localStorage.getItem(Module.r36Key("file:" + UTF8ToString($0)));
-              return v === null ? 0 : stringToNewUTF8(v); } catch (e) { return 0; }
-    }, path);
-    if (saved || !FileExists(path)) return saved;
-    char *text = LoadFileText(path);
-    return text;
-}
-#else
-bool R36InternalSaveText(const char *path, const char *text) {
-    if (!path || !text) return false;
+static bool WriteWhole(const char *path, const void *data, size_t size) {
     char tmp[512];
-    snprintf(tmp, sizeof tmp, "%s", path);
-    char *slash = strrchr(tmp, '/');
+    bool ok = snprintf(tmp, sizeof tmp, "%s", path) < (int)sizeof tmp - 4;
+    char *slash = ok ? strrchr(tmp, '/') : NULL;
     if (slash && slash != tmp) {
         *slash = 0;
         MakeDirectory(tmp);
     }
-    bool ok = snprintf(tmp, sizeof tmp, "%s.tmp", path) < (int)sizeof tmp;
-    FILE *f = ok ? fopen(tmp, "w") : NULL;
-    ok = f && fputs(text, f) >= 0;
+    FILE *f = NULL;
+    if (ok) {
+        snprintf(tmp, sizeof tmp, "%s.tmp", path);
+        f = fopen(tmp, "wb");
+    }
+    ok = f && (size == 0 || (data && fwrite(data, 1, size, f) == size));
     if (f && fclose(f) != 0) ok = false;
     ok = ok && rename(tmp, path) == 0;
     if (!ok) {
@@ -760,26 +744,110 @@ bool R36InternalSaveText(const char *path, const char *text) {
     return ok;
 }
 
-char *R36InternalLoadText(const char *path) { return path && FileExists(path) ? LoadFileText(path) : NULL; }
-#endif
+// The whole file and a 0 after it (so a text is a string), or NULL. free() it.
+static char *ReadWhole(const char *path, int *size) {
+    if (size) *size = 0;
+    FILE *f = path ? fopen(path, "rb") : NULL;
+    if (!f) return NULL;
+    char *data = NULL;
+    long n = fseek(f, 0, SEEK_END) == 0 ? ftell(f) : -1;
+    if (n >= 0 && n < 0x7fffffff && fseek(f, 0, SEEK_SET) == 0) data = (char *)malloc((size_t)n + 1);
+    if (data && fread(data, 1, (size_t)n, f) != (size_t)n) {
+        free(data);
+        data = NULL;
+    }
+    fclose(f);
+    if (!data) {
+        R36Log("save: cannot read %s", path);
+        return NULL;
+    }
+    data[n] = 0;
+    if (size) *size = (int)n;
+    return data;
+}
 
-#define TEXT_FILE "saves/%s.save"   // (saves/ has the player's characters and colours too: .json, .txt)
+// Files anywhere (the character maker's, the kept colours): the studio's own use.
+bool R36InternalSaveText(const char *path, const char *text) { return path && text && WriteWhole(path, text, strlen(text)); }
+char *R36InternalLoadText(const char *path) { return path && FileExists(path) ? ReadWhole(path, NULL) : NULL; }
+
+// "saves/<name><ext>" for a name a game gave: letters, digits, _ - . and / for folders; never out of saves/.
+static bool SavePath(const char *name, const char *ext, char *out, size_t size) {
+    size_t n = name ? strlen(name) : 0, e = ext ? strlen(ext) : 0;
+    bool ok = n > 0 && n <= 96 && name[0] != '/' && name[n - 1] != '/' && !strstr(name, "..") && !strstr(name, "//") &&
+              !(n >= 4 && strcmp(name + n - 4, ".tmp") == 0);
+    for (const char *p = name; ok && *p; p++) ok = isalnum((unsigned char)*p) || strchr("_-./", *p);
+    if (!ok) {
+        R36Log("save: '%s' is not a file name (letters, digits, _ - . and / for folders)", name ? name : "(null)");
+        return false;
+    }
+    bool has = e > 0 && n > e && strcmp(name + n - e, ext) == 0;
+    snprintf(out, size, "saves/%s%s", name, e > 0 && !has ? ext : "");
+    return true;
+}
+
+bool R36SaveFile(const char *name, const void *data, int size) {
+    char path[128];
+    if (!SavePath(name, NULL, path, sizeof path)) return false;
+    if (size < 0 || (size > 0 && !data)) {
+        R36Log("save: nothing to write in %s", path);
+        return false;
+    }
+    return WriteWhole(path, data, (size_t)size);
+}
+
+void *R36LoadFile(const char *name, int *size) {
+    char path[128];
+    if (size) *size = 0;
+    if (!SavePath(name, NULL, path, sizeof path) || !FileExists(path)) return NULL;
+    return ReadWhole(path, size);
+}
+
+bool R36DeleteFile(const char *name) {
+    char path[128];
+    if (!SavePath(name, NULL, path, sizeof path)) return false;
+    if (!FileExists(path) || remove(path) == 0) return true;
+    R36Log("save: cannot remove %s (read-only folder?)", path);
+    return false;
+}
+
+bool R36SaveJson(const char *name, cJSON *object) {
+    char path[128];
+    char *text = object ? cJSON_Print(object) : NULL;
+    cJSON_Delete(object);
+    bool ok = text && SavePath(name, ".json", path, sizeof path) && WriteWhole(path, text, strlen(text));
+    if (!text) R36Log("save: there is no JSON to write in '%s'", name ? name : "(null)");
+    free(text);
+    return ok;
+}
+
+cJSON *R36LoadJson(const char *name) {
+    char path[128];
+    if (!SavePath(name, ".json", path, sizeof path) || !FileExists(path)) return NULL;
+    char *text = ReadWhole(path, NULL);
+    cJSON *object = text ? cJSON_Parse(text) : NULL;
+    if (text && !object) R36Log("save: %s is not JSON (a broken save?)", path);
+    free(text);
+    return object;
+}
+
+int R36JsonInt(const cJSON *object, const char *name, int fallback) {
+    const cJSON *item = cJSON_GetObjectItemCaseSensitive(object, name);
+    if (cJSON_IsNumber(item)) return item->valueint;
+    if (cJSON_IsBool(item)) return cJSON_IsTrue(item) ? 1 : 0;
+    return fallback;
+}
+
+// Going away (R36SaveText, R36SaveNumber above): kept until every game saves with the functions above.
+#define TEXT_FILE "saves/%s.save"
 
 bool R36SaveText(const char *name, const char *text) {
     if (!ValidName(name)) return false;
     char path[96];
     snprintf(path, sizeof path, TEXT_FILE, name);
     if (text && *text) return R36InternalSaveText(path, text);
-#if defined(R36_TARGET_WEB)
-    R36WebSaveInit();
-    return EM_ASM_INT({
-        try { localStorage.removeItem(Module.r36Key("file:" + UTF8ToString($0))); return 1; } catch (e) { return 0; }
-    }, path);
-#else
     if (!FileExists(path) || remove(path) == 0) return true;
     R36Log("save: cannot remove %s (read-only folder?)", path);
     return false;
-#endif
 }
 
 char *R36LoadText(const char *name) {

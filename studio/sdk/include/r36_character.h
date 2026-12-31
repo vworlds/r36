@@ -65,14 +65,24 @@ void R36DrawPart(const char *part, float x, float y, float scale, Color tint);
 bool R36LoadParts(const char *path);
 
 // ---------------------------------------------------------------------------------------------------------------
-// Files: JSON. Characters that come with the game go in assets/; those the player makes go in "saves/..." (say
-// "saves/hero.json"), a folder `r36 push` leaves alone. In browsers saves are kept in the browser. A missing or broken
-// file returns false and leaves *c as it was.
+// Files: JSON. Characters that come with the game are in assets/: R36LoadCharacter(&c, "assets/characters/hero.json").
+// One the player makes is saved like everything else, with r36.h's saving functions:
+//
+//     char *json = R36CharacterToJson(&hero);                       // save
+//     R36SaveFile("hero.json", json, (int)strlen(json));
+//     free(json);
+//
+//     char *json = (char *)R36LoadFile("hero.json", NULL);          // load: NULL when the player made none yet
+//     if (json) R36CharacterFromJson(&hero, json);
+//     free(json);
+//
+// A missing or broken file returns false and leaves *c as it was.
 
 bool R36LoadCharacter(R36Character *c, const char *path);
-bool R36SaveCharacter(const R36Character *c, const char *path);
-char *R36CharacterToJson(const R36Character *c);                  // to put in a file of your own; free() it
+char *R36CharacterToJson(const R36Character *c);                  // free() it
 bool R36CharacterFromJson(R36Character *c, const char *json);
+__attribute__((deprecated("going away: R36CharacterToJson and R36SaveFile (r36_character.h, Files)")))
+bool R36SaveCharacter(const R36Character *c, const char *path);
 
 // ---------------------------------------------------------------------------------------------------------------
 // Actors: characters in the 2D layer. An actor is an R36Sprite whose x, y are its feet: move it, give it a body, put it in
@@ -120,7 +130,7 @@ float R36CharacterAnimSeconds(const char *animation);   // how long an animation
 // L1 turns the character round, START is done.
 //   if (R36ButtonPressed(R36_Y)) R36CharacterEditorOpen(&hero, 0);
 //   if (R36CharacterEditorResult() == R36_EDITOR_DONE) {           // reported once
-//       R36SaveCharacter(&hero, "saves/hero.json");
+//       ... save it: see "Files" above
 //       *actor->character = hero;                                 // (or open it on actor->character itself)
 //   }
 

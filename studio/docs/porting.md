@@ -94,7 +94,7 @@ Read the whole original and write down (in the port's commit message or a short 
 | `Math.random()` | `GetRandomValue(min, max)` (integers), `GetRandomValue(0, 10000) / 10000.0f` for floats |
 | `Math.*` | `<cmath>`; raylib's `raymath.h` has `Vector2` maths with operators (`a + b`, `v * 2.0f`), `Clamp`, `Lerp` |
 | JSON level files | Convert to C++ data in a header (`levels.h`) with a small script, or load text with `LoadFileText("assets/level1.txt")` |
-| `localStorage` | `R36SaveNumber("best", score)` / `R36LoadNumber("best", 0)`: whole numbers, up to 64 names. Tables: `best1`..`best10`; floats: `value * 1000`; short names: letter codes in several numbers. Texts and JSON: `R36SaveText("progress", json)` / `R36LoadText("progress")` |
+| `localStorage` | One JSON file in the game's `saves/` folder: `R36LoadJson("save")` and `R36JsonInt(save, "best", 0)` at the start, `R36SaveJson("save", object)` with the whole object built again when something changes (cJSON for texts, arrays and objects). Other files: `R36SaveFile` / `R36LoadFile` |
 | `console.log` | `R36Log("hp %d", hp)`: shows in `r36 logs` |
 | `navigator.vibrate(ms)`, gamepad haptics | `R36Vibrate(seconds)`: the console's motor (on/off), phones in browsers, a shake on the laptop |
 | gamepad light bars (DualShock/DualSense lightbar, Switch HOME LED) | `R36SetStickLight(s)`, `R36FlashStickLights`, `R36StickLightEffect`: the R36's 8 light positions around the sticks |
@@ -136,8 +136,9 @@ Copy them into the port's `assets/` folder and load them in `init` with paths li
 
 `close` is also where to save progress. On the console and laptop it runs once, when the game ends. In a browser it
 runs when the tab is hidden or closed (`pagehide`/`visibilitychange`), possibly more than once, and the game goes on
-if the tab comes back, so there it must not free what the game still uses. Saving with `R36SaveNumber` when
-something changes is always safe. Browser saves are keyed by the page's path.
+if the tab comes back, so there it must not free what the game still uses. Saving with `R36SaveJson` when
+something changes is always safe. In browsers the `saves/` folder is kept in the browser, under the game's id (its
+folder's name, or `id` in `game.toml`); it is stored a moment after each save.
 
 - **Images**: PNG, JPG, BMP, GIF (first frame) and QOI. SVG is not supported: export PNGs at the size used. Keep
   textures at 1024x1024 or smaller (bigger sheets: split them). Sprite sheets: `DrawTexturePro` with source
@@ -235,6 +236,6 @@ A B X Y, SELECT and START (no L or R buttons, right stick; `?console` shows the 
 - Every screen of the original works with the gamepad only, and START + SELECT returns to the menu.
 - It runs at about 60 fps on the console (`r36 status`).
 - `game.toml` is filled in and there is an `icon.png`.
-- High scores or progress survive a restart (`R36SaveNumber`, `R36SaveText`).
+- High scores or progress survive a restart (`R36SaveJson`, `R36SaveFile`).
 - The port's `AGENTS.md` is still there (for whoever continues the game), and everything is committed.
 - Tell the user what differs from the original and why.

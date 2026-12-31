@@ -18,6 +18,8 @@ typedef struct Entry {
     char path[512];
 } Entry;
 
+bool R36InternalSaveText(const char *path, const char *text);   // the SDK's own writer (sdk/src/r36_internal.h)
+
 static const Color BG = {24, 26, 40, 255}, CARD = {44, 48, 72, 255}, CARD_SEL = {70, 78, 114, 255},
                    INK = {236, 238, 245, 255}, DIM = {150, 156, 180, 255};
 
@@ -128,7 +130,9 @@ static void Update(float dt) {
         char path[512];
         if (editing < count) snprintf(path, sizeof path, "%s", entries[editing].path);
         else NewPath(edited.name, path, sizeof path);
-        bool ok = R36SaveCharacter(&edited, path);
+        char *json = R36CharacterToJson(&edited);   // (a file of the studio's own, in any folder: not a game's save)
+        bool ok = json && R36InternalSaveText(path, json);
+        free(json);
         Say(ok ? TextFormat("%s is saved", edited.name) : "It could not be saved: is the card full?");
         Load(path);
     }

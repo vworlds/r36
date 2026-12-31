@@ -182,12 +182,22 @@ One call opens it over the game, like the on-screen keyboard. It takes the butto
 
 ```c
 if (R36ButtonPressed(R36_Y)) R36CharacterEditorOpen(hero->character, R36_EDITOR_NO_WEAPONS);   // weapons must be found
-if (R36CharacterEditorResult() == R36_EDITOR_DONE) R36SaveCharacter(hero->character, "saves/hero.json");
+if (R36CharacterEditorResult() == R36_EDITOR_DONE) {
+    char *json = R36CharacterToJson(hero->character);
+    R36SaveFile("hero.json", json, (int)strlen(json));   // in the game's saves/ folder, like every save
+    free(json);
+}
 ```
 
-Characters the player makes go in `saves/` (in browsers they are kept in the browser): `r36 push` never deletes that folder. At the
-start of the game, add the actor from `assets/` and then `R36LoadCharacter(hero->character, "saves/hero.json")`: without that
-file it changes nothing.
+Characters the player makes are saved like everything else (`R36SaveFile`: the game's `saves/` folder, which `r36 push`
+never deletes; in browsers it is kept in the browser). At the start of the game, add the actor from `assets/` and then load
+the saved one, if there is one:
+
+```c
+char *json = (char *)R36LoadFile("hero.json", NULL);   // NULL: the player made none yet
+if (json) R36CharacterFromJson(hero->character, json);
+free(json);
+```
 
 ## Parts of your game's own
 

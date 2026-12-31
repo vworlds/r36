@@ -77,8 +77,8 @@ void R36TextInit(void);
 typedef bool (*R36OverlayUpdate)(const bool *down, const bool *prev, Vector2 stick, float dt);
 void R36InternalSetOverlay(R36OverlayUpdate update, void (*draw)(void));
 void R36InternalOnClose(void (*close)(void));   // called once, before the window closes (up to 4 of them)
-// Small text files a game writes (native: atomically, making the folder; web: localStorage). Load: malloc'd or NULL; on
-// the web a file that was never saved is read from the game's assets.
+// Text files anywhere (the character maker's, the kept colours), written whole or not at all, making the folder. Load:
+// malloc'd or NULL. Games save with r36.h's functions, which use the same writer inside saves/.
 float R36InternalInView(const Vector2 *corners, float viewW, float viewH);   // how much of a quad's box shows, 0..1
 float R36InternalBatchDepth(void);   // the depth of raylib's next 2D shape
 bool R36InternalSaveText(const char *path, const char *text);

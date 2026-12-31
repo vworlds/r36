@@ -135,43 +135,136 @@ TEST_F(Layer2D, TextsWithoutAWindow) {
     R36World2DUpdate(kFrame);
 }
 
-TEST_F(Layer2D, LoadNumberWithABadName) {
-    EXPECT_EQ(R36LoadNumber(nullptr, 7), 7);
-    EXPECT_EQ(R36LoadNumber("not a name!", 7), 7);
+// Saving: every test in a folder of its own, as a game's is.
+struct InItsOwnFolder {
+    std::string before = GetWorkingDirectory();
+    char dir[32] = "/tmp/r36-save-test-XXXXXX";
+    InItsOwnFolder() {
+        EXPECT_NE(mkdtemp(dir), nullptr);
+        EXPECT_EQ(chdir(dir), 0);
+    }
+    ~InItsOwnFolder() {
+        EXPECT_EQ(chdir(before.c_str()), 0);
+        EXPECT_EQ(system((std::string("rm -rf ") + dir).c_str()), 0);
+    }
+};
+
+static std::string LoadString(const char *name) {
+    int size = -1;
+    char *data = (char *)R36LoadFile(name, &size);
+    std::string s = data ? std::string(data, (size_t)size) : "(nothing)";
+    if (data) EXPECT_EQ(data[size], 0);   // a text is a string
+    else EXPECT_EQ(size, 0);
+    free(data);
+    return s;
 }
 
-TEST_F(Layer2D, SavedTextsComeBackUntilRemoved) {
-    char dir[] = "/tmp/r36-save-test-XXXXXX";
-    ASSERT_NE(mkdtemp(dir), nullptr);
-    std::string before = GetWorkingDirectory();
-    ASSERT_EQ(chdir(dir), 0);
-    auto load = [](const char *name) {
-        char *text = R36LoadText(name);
-        std::string s = text ? text : "(nothing)";
-        MemFree(text);
-        return s;
-    };
-    EXPECT_EQ(load("progress"), "(nothing)");
-    EXPECT_TRUE(R36SaveText("progress", NULL));   // nothing to remove: fine
-    std::string big(100000, 'x');
-    std::string text = "{\"level\": 3,\n \"said\": \"¡Continúa! 100%\"}\n" + big;
-    EXPECT_TRUE(R36SaveText("progress", text.c_str()));
-    EXPECT_TRUE(R36SaveText("other", "2"));
-    EXPECT_EQ(load("progress"), text);
-    EXPECT_TRUE(R36SaveText("progress", "shorter"));
-    EXPECT_EQ(load("progress"), "shorter");
-    EXPECT_TRUE(R36SaveText("progress", ""));
-    EXPECT_EQ(load("progress"), "(nothing)");
-    EXPECT_EQ(load("other"), "2");
-    EXPECT_TRUE(R36SaveText("other", NULL));
-    EXPECT_EQ(load("other"), "(nothing)");
-    for (const char *bad : {(const char *)nullptr, "", "../up", "a b"}) {
-        EXPECT_FALSE(R36SaveText(bad, "x"));
-        EXPECT_EQ(load(bad), "(nothing)");
+TEST_F(Layer2D, SavedFilesComeBackUntilDeleted) {
+    InItsOwnFolder folder;
+    EXPECT_EQ(LoadString("run.bin"), "(nothing)");
+    EXPECT_TRUE(R36DeleteFile("run.bin"));   // nothing to delete: fine
+    std::string big(300000, 'x');
+    big[1000] = 0;   // any bytes, not only text
+    big[1001] = (char)0xff;
+    EXPECT_TRUE(R36SaveFile("run.bin", big.data(), (int)big.size()));
+    EXPECT_TRUE(R36SaveFile("ghosts/cup-1/track_2.bin", "abc", 3));   // folders are made
+    EXPECT_EQ(LoadString("run.bin"), big);
+    EXPECT_TRUE(FileExists("saves/ghosts/cup-1/track_2.bin"));
+    EXPECT_TRUE(R36SaveFile("run.bin", "shorter", 7));
+    EXPECT_EQ(LoadString("run.bin"), "shorter");
+    EXPECT_TRUE(R36SaveFile("run.bin", nullptr, 0));   // an empty file is a file
+    EXPECT_EQ(LoadString("run.bin"), "");
+    void *noSize = R36LoadFile("ghosts/cup-1/track_2.bin", nullptr);   // size may be NULL
+    EXPECT_NE(noSize, nullptr);
+    free(noSize);
+    EXPECT_TRUE(R36DeleteFile("run.bin"));
+    EXPECT_EQ(LoadString("run.bin"), "(nothing)");
+    EXPECT_EQ(LoadString("ghosts/cup-1/track_2.bin"), "abc");
+    EXPECT_TRUE(R36DeleteFile("ghosts/cup-1/track_2.bin"));
+    EXPECT_EQ(system("find saves -type f | grep -q ."), 256) << "no file left behind, no .tmp either";
+}
+
+TEST_F(Layer2D, SaveNamesStayInsideSaves) {
+    InItsOwnFolder folder;
+    std::string longName(97, 'a');
+    for (const char *bad : {(const char *)nullptr, "", "../up", "a/../../up", "/tmp/x", "a b", "a//b", "folder/", "x.tmp", "a\\b", "ñ", longName.c_str()}) {
+        EXPECT_FALSE(R36SaveFile(bad, "x", 1)) << (bad ? bad : "(null)");
+        EXPECT_EQ(R36LoadFile(bad, nullptr), nullptr);
+        EXPECT_FALSE(R36DeleteFile(bad));
+        EXPECT_FALSE(R36SaveJson(bad, cJSON_CreateObject()));
+        EXPECT_EQ(R36LoadJson(bad), nullptr);
     }
-    EXPECT_EQ(rmdir("saves"), 0);   // nothing left behind, no .tmp either
-    ASSERT_EQ(chdir(before.c_str()), 0);
-    rmdir(dir);
+    EXPECT_FALSE(R36SaveFile("run.bin", nullptr, 5));
+    EXPECT_FALSE(R36SaveFile("run.bin", "x", -1));
+    EXPECT_FALSE(DirectoryExists("saves") && system("find saves -type f | grep -q .") == 0);
+    EXPECT_FALSE(FileExists("up"));
+}
+
+TEST_F(Layer2D, AFailedSaveKeepsTheLastOne) {
+    InItsOwnFolder folder;
+    ASSERT_TRUE(R36SaveFile("run.bin", "first", 5));
+    ASSERT_EQ(mkdir("saves/run.bin.tmp", 0755), 0);   // the new one cannot be written
+    EXPECT_FALSE(R36SaveFile("run.bin", "second", 6));
+    EXPECT_EQ(LoadString("run.bin"), "first");
+    ASSERT_EQ(rmdir("saves/run.bin.tmp"), 0);
+    EXPECT_TRUE(R36SaveFile("run.bin", "second", 6));
+    EXPECT_EQ(LoadString("run.bin"), "second");
+}
+
+TEST_F(Layer2D, JsonSavesComeBack) {
+    InItsOwnFolder folder;
+    EXPECT_EQ(R36LoadJson("save"), nullptr);
+    EXPECT_EQ(R36JsonInt(nullptr, "best", 7), 7);   // no save yet: the fallbacks
+    cJSON *save = cJSON_CreateObject();
+    cJSON_AddNumberToObject(save, "best", 1200);
+    cJSON_AddNumberToObject(save, "low", -3);
+    cJSON_AddBoolToObject(save, "sound", true);
+    cJSON_AddBoolToObject(save, "hints", false);
+    cJSON_AddStringToObject(save, "said", "¡Continúa! 100%");
+    int stars[200];
+    for (int i = 0; i < 200; i++) {   // far more values than the old 64 names
+        stars[i] = i % 4;
+        cJSON_AddNumberToObject(save, TextFormat("stars_%d", i), i);
+    }
+    cJSON_AddItemToObject(save, "stars", cJSON_CreateIntArray(stars, 200));
+    EXPECT_TRUE(R36SaveJson("save", save));   // (and frees it: the leak checker of r36 test --asan sees that)
+    EXPECT_TRUE(FileExists("saves/save.json"));
+    cJSON *back = R36LoadJson("save");
+    ASSERT_NE(back, nullptr);
+    EXPECT_EQ(R36JsonInt(back, "best", 0), 1200);
+    EXPECT_EQ(R36JsonInt(back, "low", 0), -3);
+    EXPECT_EQ(R36JsonInt(back, "sound", 0), 1);
+    EXPECT_EQ(R36JsonInt(back, "hints", 1), 0);
+    EXPECT_EQ(R36JsonInt(back, "stars_199", 0), 199);
+    EXPECT_EQ(R36JsonInt(back, "missing", 42), 42);
+    EXPECT_EQ(R36JsonInt(back, "said", 42), 42);   // not a number
+    EXPECT_EQ(R36JsonInt(back, nullptr, 42), 42);
+    EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(back, "said")), "¡Continúa! 100%");
+    EXPECT_EQ(cJSON_GetArraySize(cJSON_GetObjectItem(back, "stars")), 200);
+    cJSON_Delete(back);
+    back = R36LoadJson("save.json");   // the same file
+    EXPECT_EQ(R36JsonInt(back, "best", 0), 1200);
+    cJSON_Delete(back);
+    EXPECT_FALSE(R36SaveJson("save", nullptr));   // nothing to write: the last save stays
+    ASSERT_TRUE(R36SaveFile("broken.json", "{\"best\": 12", 11));
+    EXPECT_EQ(R36LoadJson("broken"), nullptr);
+    EXPECT_TRUE(R36DeleteFile("save.json"));
+    EXPECT_EQ(R36LoadJson("save"), nullptr);
+}
+
+TEST_F(Layer2D, ACharacterIsSavedLikeAnyFile) {
+    InItsOwnFolder folder;
+    R36Character hero = R36NewCharacter(), back = R36NewCharacter();
+    R36Equip(&hero, "axe");
+    char *json = R36CharacterToJson(&hero);
+    ASSERT_NE(json, nullptr);
+    EXPECT_TRUE(R36SaveFile("hero.json", json, (int)strlen(json)));
+    free(json);
+    json = (char *)R36LoadFile("hero.json", nullptr);
+    ASSERT_NE(json, nullptr);
+    EXPECT_TRUE(R36CharacterFromJson(&back, json));
+    free(json);
+    EXPECT_STREQ(R36Equipped(&back, R36_SLOT_HAND), "axe");
 }
 
 // What is outside the view is not drawn, nor counted in `screens=`.
