@@ -334,7 +334,8 @@ EOF
 # /usr/lib/r36; `r36 console-install` puts newer copies in /storage/r36, which are used instead.
 STUDIO=$LINUX/../studio
 "$STUDIO/tools/r36" console-files
-"$STUDIO/tools/r36" build r36 "$STUDIO/games/stars"
+"$STUDIO/tools/r36" examples star-catcher   # its own repository; downloaded if it is not there
+"$STUDIO/tools/r36" build r36 "$STUDIO/examples/star-catcher"
 mkdir -p "$R/usr/lib/r36"
 cp -r "$STUDIO/console/build/r36/." "$R/usr/lib/r36/"
 for f in r36-session.service r36-terminal.path r36-login.service; do
@@ -346,7 +347,7 @@ ln -sfn ../r36-terminal.path "$U/multi-user.target.wants/r36-terminal.path"
 install -m644 "$STUDIO/console/r36-connman.conf" "$R/etc/dbus-1/system.d/r36-connman.conf"
 # /storage: writable by dev (upload without root); the demo game is there from the start
 mkdir -p "$P/games/stars" "$P/r36" "$P/roms"
-cp -r "$STUDIO/games/stars/build/r36/dist/." "$P/games/stars/"
+cp -r "$STUDIO/examples/star-catcher/build/r36/dist/." "$P/games/stars/"
 chmod -R u=rwX,go=rX "$R/usr/lib/r36" "$P/games" "$P/r36" "$P/roms"
 
 cat > "$R/etc/ssh/sshd_config" <<'EOF'

@@ -1,5 +1,0 @@
-title = "Hill Hopper"
-author = "R36 Studio"
-version = "1.0"
-description = "Run, jump and stomp through the green hills. Made with Flecs: the rules are entities and systems, with tests."
-exec = "game"

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Draws the launcher icons (icon.png, 256x256) of the studio's demos and system entries. Needs Pillow: run
 tools/make_icons.sh (in Docker). Each icon is drawn at 4x and shrunk, with rounded corners like the launcher's
-cards. Hill Hopper's and Snails Vs Slugs' icons use Kenney's art (examples/platformer/art/kenney, CC0).
+cards. The examples' ones need `r36 examples` first. Hill Hopper's and Snails Vs Slugs' icons use Kenney's art (examples/hill-hopper/art/kenney, CC0).
 Draw only some: make_icons.py snails-vs-slugs platformer ..."""
 import math
 import os
@@ -91,12 +91,12 @@ def stars_icon():
     d.ellipse([cx - r * 0.55, cy - r * 0.6, cx - r * 0.1, cy - r * 0.2], fill=(110, 110, 130))
     d.line([(cx + 30, cy - 60), (cx + 60, cy - 110)], fill=(200, 170, 120), width=12)
     d.polygon(star_points(cx + 64, cy - 122, 30, 0.4), fill=(255, 140, 40))
-    save(im, 'games/stars')
+    save(im, 'examples/star-catcher')
 
 
 # ----------------------------------------------------------------------------------------------- Hill Hopper
 def platformer_icon():
-    kenney = os.path.join(STUDIO, 'examples/platformer/art/kenney')
+    kenney = os.path.join(STUDIO, 'examples/hill-hopper/art/kenney')
 
     def k(name, scale):
         sp = Image.open(os.path.join(kenney, name + '.png')).convert('RGBA')
@@ -117,7 +117,7 @@ def platformer_icon():
     hero = k('p1_jump', 4.4)
     im.alpha_composite(hero, (150, 250))
     im.alpha_composite(k('slimeWalk1', 3.2), (40 + 560, S - tile + 40 - 90))
-    save(im, 'examples/platformer')
+    save(im, 'examples/hill-hopper')
 
 
 # ------------------------------------------------------------------------------------------------ Snails Vs Slugs
@@ -214,7 +214,7 @@ def football_icon():
     shaded.alpha_composite(shade)
     save_im = Image.composite(shaded, save_im, mask)
     del base
-    save(save_im, 'examples/football')
+    save(save_im, 'examples/football-3d')
 
 
 # ------------------------------------------------------------------------------------------------ Button Test
@@ -237,7 +237,7 @@ def buttons_icon():
         d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(255, 236, 110) if lit else (252, 252, 254),
                   outline=(150, 152, 162), width=8)
         d.text((cx, cy + 4), label, font=f, fill=(20, 20, 20) if lit else col, anchor='mm')
-    save(im, 'examples/buttons')
+    save(im, 'examples/button-test')
 
 
 # --------------------------------------------------------------------------------------------------- Sound board

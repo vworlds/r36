@@ -26,4 +26,5 @@ Rules for the whole repository:
 - Agent instructions live in AGENTS.md files only (no tool-specific files), so Claude Code and OpenCode both work.
 - The repository is public: never commit passwords, password hashes, private keys, the vendor's EmuELEC files
   or personal details. The console's sudo password and the image's `DEV_HASH` stay outside the repository.
-- Games made with the studio live in their own repositories, not here (only the demo and examples are here).
+- Games made with the studio live in their own repositories, not here. That includes the examples: `r36 examples` downloads them to
+  `studio/examples/`, which git ignores.

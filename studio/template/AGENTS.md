@@ -32,11 +32,11 @@ keep it well organised (small parts, one job each, tuning values in one place).
     draws much faster on the console than drawing everything yourself in `draw()`. With it, `draw()` is not
     needed (if you keep one, it draws on top of the world: no `ClearBackground` there). Load Tiled maps in the
     scene's `create`: a map is freed when the next scene starts, so one kept from `init` or in a global is refused. Example:
-    `examples/platformer` in the studio (it also uses Flecs, below).
+    `examples/hill-hopper` in the studio (it also uses Flecs, below).
   - **Games that will grow: Flecs** (`r36 docs ecs`, C++20): things are entities, data are components, rules are
     systems, and the rules have tests (`r36 test`) that run in seconds without a window. Follow the Flecs guide:
     read `r36 docs flecs rules.md` and `r36 docs flecs mental-model.md` first, then the guide's file for the task.
-    Example: `examples/platformer`. `r36 new --ecs` starts such a game.
+    Example: `examples/hill-hopper`. `r36 new --ecs` starts such a game.
   - **Real physics: Box2D** (`r36 docs box2d`), for Flecs games about physics: things that tumble, stack, roll,
     swing or bounce (crates, balls, catapults, ropes, cars). `r36_game(ECS BOX2D ...)`, then entities get
     `r36::RigidBody` + `r36::Collider`. Platformers and shooters are usually better with the basic physics
@@ -86,7 +86,7 @@ keep it well organised (small parts, one job each, tuning values in one place).
     (sharp pixels).
   - Input only through r36 (buttons and sticks): the console has no keyboard, mouse or touch screen.
 - More help: `r36 docs start` (setup, how a game is laid out), `r36 docs porting` (moving a game from another
-  language, with a table of Canvas/TypeScript equivalents), and the studio's examples (`r36 docs` shows where).
+  language, with a table of Canvas/TypeScript equivalents), and the studio's example games (`r36 examples` downloads them and prints where).
 - `game.toml` has the title, author and description shown in the console's menu. Keep it up to date.
 - Images, sounds, music and 3D models go in `assets/` and load in `init` with paths like `"assets/ship.png"`
   (PNG, WAV, OGG, MP3; models: GLB, OBJ). Music: `r36 music add <name> <song>`, then `R36PlayMusic`

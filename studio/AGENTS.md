@@ -38,30 +38,29 @@ and OpenCode both work.
 | `configuration/` | The Configuration app (airplane mode, Wi-Fi with the on-screen keyboard, the launcher's music, Keep logs, Restart, Turn off), a system entry built by `r36 console-files` into `system/configuration`; `last = true` in its `game.toml` keeps it at the end of the launcher. On the laptop (no `r36-net`) it shows sample networks (password `password123`) |
 | `template/` | What `r36 new` copies, including the game AGENTS.md; `template-ecs/` replaces its source for `r36 new --ecs` |
 | `docs/` | `getting-started.md` (setup, new games), `2d.md` (the 2D layer), `porting.md` (porting existing games), `ecs.md` (Flecs games), `box2d.md` (Box2D physics), `sound.md` (sound recipes, palettes, the sound board), `music.md` (intro and loop tunes, `r36 music add`), `characters.md` (characters made of parts, and skeleton actors), `flecs/` (the Flecs guide: rules and patterns for every Flecs game). Shown by `r36 docs` |
-| `games/stars/` | 2D demo in plain raylib |
-| `examples/` | `platformer` (Hill Hopper: the 2D layer and Flecs, with rule tests; `art/make_assets.sh` makes its sheets and Tiled map from Kenney's CC0 art in `art/kenney/`), `snails-vs-slugs` (Snails Vs Slugs: Box2D physics, Flecs and Tiled levels wider than the screen, with a per-tile collision shape and rule tests; `art/make_assets.sh` draws its pieces and writes its levels), `football` (3D batch benchmark), `buttons` (input test) |
+| `examples/` | Not in git: `tools/r36 examples` downloads the example games here, each its own repository (github.com/vworlds/<name>; commit and push changes there). `star-catcher` (2D demo in plain raylib, preinstalled on the console), `hill-hopper` (Hill Hopper: the 2D layer and Flecs, with rule tests; `art/make_assets.sh` makes its sheets and Tiled map from Kenney's CC0 art in `art/kenney/`), `snails-vs-slugs` (Snails Vs Slugs: Box2D physics, Flecs and Tiled levels wider than the screen, with a per-tile collision shape and rule tests; `art/make_assets.sh` draws its pieces and writes its levels), `football-3d` (3D batch benchmark), `button-test` (input test) |
 
 ## Building and testing
 
 Everything builds in Docker through the CLI (`tools/r36 help`). The build folder is `<game>/build/<target>`, and
 the playable result is in `build/<target>/dist`.
 
-- After changing the SDK, run `tools/r36 test sdk/tests`, and build `games/stars` for all three targets and check
+- After changing the SDK, run `tools/r36 test sdk/tests`, and build `examples/star-catcher` for all three targets and check
   for warnings:
-  `for t in desktop r36 web; do tools/r36 build $t games/stars; done`.
+  `for t in desktop r36 web; do tools/r36 build $t examples/star-catcher; done`.
 - `tools/r36 test --asan sdk/tests` (also for a game's tests) builds the r36 libraries and the tests with
   AddressSanitizer and UBSan (`R36_SANITIZE`; not raylib, Flecs, Box2D or GoogleTest; leak checking is off). Run it
   after touching `sdk/src`: memory bugs that plain runs miss fail it.
 - CI (`.github/workflows/ci.yml`, on push and pull requests to main) runs, from a clean checkout: `r36 test` and
-  `r36 test --asan` of `sdk/tests` and the examples' rule tests, and builds `games/stars` (desktop, r36, web),
-  `examples/platformer` (ECS) and `examples/snails-vs-slugs` (BOX2D) for r36 and web. `R36_WERROR=1` (set in CI; works
+  `r36 test --asan` of `sdk/tests` and the examples' rule tests, and builds `examples/star-catcher` (desktop, r36, web),
+  `examples/hill-hopper` (ECS) and `examples/snails-vs-slugs` (BOX2D) for r36 and web. `R36_WERROR=1` (set in CI; works
   with any `r36` command) makes warnings in the r36 libraries (`sdk/src`) errors. The Docker images are cached by
   the Dockerfiles' hash. `r36` never uses `docker -t`, so it works without a terminal.
 - When several sessions work on this laptop, they share the console: hold a lease while using it, and give your simulator a
   name, `--sim=<name>` (`lease take console --as "<session name>"`, renew, release; see ../AGENTS.md).
-- Laptop: `tools/r36 run --bg --sim=<name> games/stars` (silent; `--sound` to hear it), then `shot --sim=<name>`, `press`, `logs`, `stop`. The window opens
+- Laptop: `tools/r36 run --bg --sim=<name> examples/star-catcher` (silent; `--sound` to hear it), then `shot --sim=<name>`, `press`, `logs`, `stop`. The window opens
   without taking the keyboard, where that name was last moved to, or beside the ones running (`sdk/src/simwindow.c`).
-- Launcher on the laptop: `tools/r36 launcher` (builds everything in `games/` and runs `r36-session` locally).
+- Launcher on the laptop: `tools/r36 launcher` (builds everything in `examples/` and runs `r36-session` locally).
 - Browser: serve `build/web/dist`, start `google-chrome --headless=new --remote-debugging-port=9333
   --window-size=680,1000 'http://127.0.0.1:PORT/?shot'`, then `tools/webdrive.py shot x.png tap 596 638 log`.
 - Console (`dev@r36-dev.local`, override with `R36_HOST`): `tools/r36 console-install`, `console-start`,
@@ -70,9 +69,9 @@ the playable result is in `build/<target>/dist`.
   `r36-session.service` as `dev` (units in `console/systemd/`, installed by `../linux/stage.sh` or
   `r36 console-setup`); the launcher's Terminal entry (`console/system/terminal`) opens the text console. `/storage` is the only writable persistent partition (the
   root filesystem is a read-only squashfs built by `../linux/stage.sh`).
-- After changing the 2D layer, also run `examples/platformer` on the laptop and the console.
+- After changing the 2D layer, also run `examples/hill-hopper` on the laptop and the console.
 - After changing `r36_box2d` or vphysics: `r36 test` in `examples/snails-vs-slugs`, then play it on the laptop and the console.
-- After changing `r36_ecs`: `r36 test` in `examples/platformer` and in a fresh `r36 new --ecs` game, then play
+- After changing `r36_ecs`: `r36 test` in `examples/hill-hopper` and in a fresh `r36 new --ecs` game, then play
   Hill Hopper through a death and a restart (world teardown must not crash).
 - Benchmarks on the console: `tools/r36 bench <game> ["press a 0.2" ...]` pauses the session, runs the game
   without vsync (`R36_NOVSYNC=1`), prints fps, ms and `r36 status` numbers every second, and resumes. Results so

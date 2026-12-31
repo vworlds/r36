@@ -57,7 +57,9 @@ Playing
                               Only changed files are sent; files you deleted are deleted there; saves stay
   r36 list                    the games on the console
   r36 remove <game-id>        delete a game from the console
-  r36 launcher                play the launcher on the laptop with the games in studio/games
+  r36 launcher                play the launcher on the laptop with the example games in studio/examples
+  r36 examples [name...]      download the example games to studio/examples (each is a repository of its own) and
+                              print where they are
 
 Building
   r36 build <desktop|r36|web> [game]   build only (the result goes to <game>/build/<target>/dist)
@@ -141,7 +143,11 @@ game_dir() {
     echo "$d"
 }
 
-game_id() { basename "$1" | tr 'A-Z' 'a-z' | tr -c 'a-z0-9_\n-' '-'; }
+# the game's folder on the console: `id = "..."` in game.toml, else the name of its folder here
+game_id() {
+    local id; id=$(sed -n 's/^id *= *"\(.*\)".*/\1/p' "$1/game.toml" 2>/dev/null | head -1)
+    basename "${id:-$1}" | tr 'A-Z' 'a-z' | tr -c 'a-z0-9_\n-' '-'
+}
 
 ensure_image() {
     local image=$1 dockerfile=$2
@@ -444,6 +450,20 @@ cmd_console_stop() {
         [ -n \"\$pid\" ] && kill \$pid 2>/dev/null; sleep 1; echo 'paused: the screen is free (r36 console-start to resume)'"
 }
 
+# The studio's example games are repositories of their own: this downloads them (or the named ones) to examples/,
+# which git ignores. Those already there are left as they are (update one with git pull in its folder).
+EXAMPLES="star-catcher hill-hopper snails-vs-slugs football-3d button-test"
+cmd_examples() {
+    local g
+    for g in ${*:-$EXAMPLES}; do
+        [[ " $EXAMPLES " == *" $g "* ]] || die "no example '$g' (there are: $EXAMPLES)"
+        if [[ ! -f "$STUDIO/examples/$g/game.toml" ]]; then
+            GIT_TERMINAL_PROMPT=0 git clone -q "https://github.com/vworlds/$g.git" "$STUDIO/examples/$g" || die "could not download $g"
+        fi
+        echo "$STUDIO/examples/$g"
+    done
+}
+
 cmd_launcher() {
     build desktop "$STUDIO/launcher"
     build desktop "$STUDIO/character-editor"
@@ -452,7 +472,8 @@ cmd_launcher() {
     mkdir -p "$stage" "$system"
     cp -r "$STUDIO/console/system/." "$system/"
     cp -r "$STUDIO/character-editor/build/desktop/dist" "$system/character-editor"
-    for g in "$STUDIO"/games/*/; do
+    cmd_examples star-catcher >/dev/null
+    for g in "$STUDIO"/examples/*/; do
         [[ -f "$g/game.toml" ]] || continue
         build desktop "$g"
         cp -r "$g/build/desktop/dist" "$stage/$(game_id "$g")"
@@ -832,10 +853,11 @@ cmd_docs() {
             echo "  r36 docs box2d     Box2D physics for Flecs games: bodies that tumble, stack, roll and bounce; Tiled shapes"
             echo "  r36 docs vphysics  the Box2D-for-Flecs library under it: joints, ray casts, queries, events (metres)"
             echo
-            echo "Examples: $STUDIO/examples/platformer (Hill Hopper: 2D layer + Flecs, with tests),"
-            echo "          $STUDIO/examples/snails-vs-slugs (Snails Vs Slugs: Box2D physics + Flecs + a Tiled map, with tests),"
-            echo "          $STUDIO/games/stars (2D, plain raylib),"
-            echo "          $STUDIO/examples/football (3D), $STUDIO/examples/buttons (input)." ;;
+            echo "Examples (r36 examples downloads them; each is also at github.com/vworlds/<name>):"
+            echo "          $STUDIO/examples/hill-hopper (2D layer + Flecs, with tests),"
+            echo "          $STUDIO/examples/snails-vs-slugs (Box2D physics + Flecs + a Tiled map, with tests),"
+            echo "          $STUDIO/examples/star-catcher (2D, plain raylib),"
+            echo "          $STUDIO/examples/football-3d (3D), $STUDIO/examples/button-test (input)." ;;
         *) die "unknown guide '$1' (use start, api, 2d, characters, game, porting, ecs, flecs, sound, music, box2d or vphysics)" ;;
     esac
 }
@@ -913,6 +935,7 @@ main() {
         test) cmd_test "$@" ;;
         ecs) cmd_ecs "$@" ;;
         launcher) cmd_launcher ;;
+        examples) cmd_examples "$@" ;;
         new) cmd_new "$@" ;;
         clean) rm -rf "$(game_dir "${1:-.}")/build" ;;
         shot) cmd_shot "$@" ;;

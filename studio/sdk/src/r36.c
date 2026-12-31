@@ -102,7 +102,7 @@ static const int KEYS[R36_BUTTON_COUNT][2] = {
 };
 
 // Gamepads. The R36 has A on the right, B at the bottom, X at the top and Y on the left.
-// On the console, its gamepad driver reports the buttons by label (checked with examples/buttons), which raylib
+// On the console, its gamepad driver reports the buttons by label (checked with examples/button-test), which raylib
 // turns into: A = RIGHT_FACE_DOWN, B = RIGHT_FACE_RIGHT, X = RIGHT_FACE_LEFT, Y = RIGHT_FACE_UP.
 // Other gamepads (laptop, browser) are matched by position, so the button where A is on the R36 is R36_A.
 // R36_PADMAP="a,b,..." (16 raylib GamepadButton numbers in R36Button order) overrides this table.

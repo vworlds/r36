@@ -1,1 +1,3 @@
 build/
+# the example games: repositories of their own, downloaded by `r36 examples`
+/examples/

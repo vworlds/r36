@@ -46,7 +46,8 @@ jobs:
       - name: Rule tests of the examples
         working-directory: studio
         run: |
-          for g in platformer snails-vs-slugs; do
+          tools/r36 examples hill-hopper snails-vs-slugs
+          for g in hill-hopper snails-vs-slugs; do
             tools/r36 test examples/$g
             tools/r36 test --asan examples/$g
           done
@@ -59,13 +60,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { target: desktop, game: games/stars }
-          - { target: r36,     game: games/stars }
-          - { target: web,     game: games/stars }
-          - { target: r36,     game: examples/platformer }     # ECS
-          - { target: web,     game: examples/platformer }
-          - { target: r36,     game: examples/snails-vs-slugs }    # ECS + BOX2D
-          - { target: web,     game: examples/snails-vs-slugs }
+          - { target: desktop, game: star-catcher }
+          - { target: r36,     game: star-catcher }
+          - { target: web,     game: star-catcher }
+          - { target: r36,     game: hill-hopper }     # ECS
+          - { target: web,     game: hill-hopper }
+          - { target: r36,     game: snails-vs-slugs }    # ECS + BOX2D
+          - { target: web,     game: snails-vs-slugs }
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
@@ -97,4 +98,4 @@ jobs:
           key: emcache-${{ hashFiles('studio/docker/Dockerfile.web') }}
       - name: Build
         working-directory: studio
-        run: tools/r36 build ${{ matrix.target }} ${{ matrix.game }}
+        run: tools/r36 examples ${{ matrix.game }} && tools/r36 build ${{ matrix.target }} examples/${{ matrix.game }}

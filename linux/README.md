@@ -91,8 +91,8 @@ SSH host keys, and R36 Studio's launcher (`/storage/r36`) and games (`/storage/g
 `root:dev` and is writable by `dev`, so files can be uploaded without root.
 
 The console boots into R36 Studio's game launcher (`r36-session.service`, running as `dev`; the files come from
-`../studio`, which `stage.sh` builds with Docker, so the studio's Docker images are needed too). Star Catcher is
-preinstalled. The launcher's **Terminal** entry opens the text console on the screen, already logged in as
+`../studio`, which `stage.sh` builds with Docker, so the studio's Docker images are needed too). Star Catcher
+(github.com/vworlds/star-catcher, downloaded by `r36 examples`) is preinstalled. The launcher's **Terminal** entry opens the text console on the screen, already logged in as
 `dev`; `exit` goes back to the launcher.
 
 ## USB modes (Configuration > Connect to a computer, Write a new card image)

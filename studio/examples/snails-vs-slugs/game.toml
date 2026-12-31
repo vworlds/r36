@@ -1,5 +1,0 @@
-title = "Snails Vs Slugs"
-author = "R36 Studio"
-version = "1.0"
-description = "A grumpy snail cranks a cannon at the slugs hiding in buildings, some with helmets and shields. Knock the buildings down on them; miss, and they laugh at you. Made with Box2D physics and Flecs, with tests."
-exec = "game"

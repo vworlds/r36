@@ -7,7 +7,7 @@ seconds without a window.
 
 **Follow the Flecs guide.** `r36 docs flecs` is its index. Read `r36 docs flecs rules.md` and
 `r36 docs flecs mental-model.md` before writing Flecs code, then the file for the task at hand. The guide covers
-Flecs itself; this page covers what r36 adds and how an r36 game is laid out. `examples/platformer` (Hill
+Flecs itself; this page covers what r36 adds and how an r36 game is laid out. `examples/hill-hopper` (Hill
 Hopper) is the reference.
 
 ## Layout and build
