@@ -333,6 +333,36 @@ TEST_F(Layer2D, AMapKeptAcrossSceneStartsIsRefused) {
     EXPECT_EQ(R36MapObjects(fresh, "things", objs, 4), 1);
 }
 
+// A tool or test that loads many maps frees each one itself. The map's layers go with it, other maps stay, and the
+// freed one is refused afterwards (and may be unloaded again).
+TEST_F(Layer2D, AMapCanBeUnloaded) {
+    FILE *f = fopen("/tmp/r36-layer2d-unload.tmj", "w");
+    ASSERT_NE(f, nullptr);
+    fputs(R"({"type": "map", "orientation": "orthogonal", "width": 2, "height": 1, "tilewidth": 8, "tileheight": 8,
+              "tilesets": [], "properties": [{"name": "music", "type": "string", "value": "cave"}],
+              "layers": [{"type": "tilelayer", "name": "ground", "data": [0, 0]},
+                         {"type": "objectgroup", "name": "things", "objects": [{"id": 1, "name": "a", "x": 1, "y": 2}]}]})", f);
+    fclose(f);
+    R36Tilemap *first = R36LoadTilemap("/tmp/r36-layer2d-unload.tmj"), *second = R36LoadTilemap("/tmp/r36-layer2d-unload.tmj");
+    ASSERT_NE(first, nullptr);
+    ASSERT_NE(second, nullptr);
+    R36TileLayer *layer = R36AddTileLayer(first, "ground"), *kept = R36AddTileLayer(second, "ground");
+    ASSERT_NE(layer, nullptr);
+    R36UnloadTilemap(first);
+    R36World2DBeginFrame();   // destroyed objects leave here
+    R36MapObject objs[4];
+    EXPECT_EQ(R36AddTileLayer(first, "ground"), nullptr);
+    EXPECT_EQ(R36MapObjects(first, "things", objs, 4), 0);
+    EXPECT_EQ(R36MapProps(first), nullptr);
+    EXPECT_EQ(R36MapObjects(second, "things", objs, 4), 1);   // the other map is whole
+    EXPECT_STREQ(R36PropString(R36MapProps(second), "music", ""), "cave");
+    EXPECT_EQ(R36GetTile(kept, 1, 0), 0);
+    EXPECT_EQ(kept->map, second);
+    R36UnloadTilemap(first);   // again, and nothing: both are fine
+    R36UnloadTilemap(nullptr);
+    R36UnloadTilemap(second);
+}
+
 // The sheets made for a map's tile objects go with the map. Each restart (a death) used to leave one more per tileset,
 // until the console had no memory left.
 TEST_F(Layer2D, RestartingASceneDoesNotPileUpTilesetSheets) {

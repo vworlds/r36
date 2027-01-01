@@ -274,7 +274,10 @@ typedef struct R36MapObject {   // from an object layer: where the player starts
 // A map lasts until the next scene starts (R36StartScene / R36RestartScene): load it in the scene's `create`, not in
 // R36Game.init or a global. A map kept past that is refused (NULL/0 and a log line). R36MapObject copies and their
 // `props` point into the map: they die with it too, so copy the values you need (R36PropInt...) while it lives.
-R36Tilemap *R36LoadTilemap(const char *path);   // (works without a window too: tests can load maps)
+// Tests load maps too (no window needed); there, everything the 2D layer holds is freed after each test by itself.
+R36Tilemap *R36LoadTilemap(const char *path);
+void R36UnloadTilemap(R36Tilemap *map);         // frees it now, with its tile layers (a tool or test that loads many
+                                                // maps; a game seldom needs it: the next scene frees them)
 R36TileLayer *R36AddTileLayer(R36Tilemap *map, const char *layerName);
 void R36SetTileCollision(R36TileLayer *layer, bool allTiles);
 int R36GetTile(const R36TileLayer *layer, int col, int row);           // tile number (0: empty)

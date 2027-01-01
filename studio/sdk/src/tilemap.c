@@ -251,6 +251,9 @@ static void ReadLayers(TilemapImpl *m, const cJSON *layers, float ox, float oy) 
             memset(d, 0, sizeof *d);
             snprintf(d->name, sizeof d->name, "%s", Str(l, "name", ""));
             d->gids = ReadTileData(l, m->pub.width * m->pub.height);
+            // The JSON stays loaded for the properties; the tile numbers in it (most of a big map's memory: a
+            // 440x118 map with 6 layers is 25 MB of them) are read now and not needed again.
+            cJSON_DeleteItemFromObjectCaseSensitive((cJSON *)l, "data");
             d->offsetX = lx;
             d->offsetY = ly;
             d->opacity = (float)Num(l, "opacity", 1);
@@ -395,12 +398,12 @@ bool TileCollides(const TileLayerImpl *l, int gid) {
     return ts && ts->collides[local];
 }
 
-// A map freed by a scene start leaves its empty shell behind (a few bytes), so a game that kept the pointer gets one
+// A map freed by a scene start or R36UnloadTilemap leaves its empty shell behind (a few bytes), so a game that kept the pointer gets one
 // clear line instead of reading freed memory. The shells are NEVER freed (not even by TilemapsReset), on purpose:
 // freeing them would turn that check into a use after free. (LeakSanitizer would list them if leak checks are on.)
 static bool Stale(const R36Tilemap *mp, const char *fn) {
     if (!mp || !((const TilemapImpl *)mp)->dead) return false;
-    R36Log("2d: %s: this map was loaded before the scene started: load it in the scene's create", fn);
+    R36Log("2d: %s: this map is gone: unloaded, or loaded before the scene started (load it in the scene's create)", fn);
     return true;
 }
 
@@ -635,16 +638,33 @@ void TilemapFree(TilemapImpl *m) {
     free(m->objectLayers);
 }
 
-// Maps belong to the scene that loaded them. Only their contents are freed: the shell stays, marked dead.
-void TilemapsClear(void) {
+// Only a map's contents are freed: the shell stays, marked dead.
+static void FreeEntry(MapEntry *e) {
+    TilemapFree(e->map);
+    memset(e->map, 0, sizeof *e->map);
+    e->map->dead = true;
+    cJSON_Delete(e->json);
+    for (int k = 0; k < e->extraCount; k++) cJSON_Delete(e->extra[k]);
+    free(e->extra);
+}
+
+// Its tile layers go with it (they draw and collide with the map's tilesets). Sprites made from its tile objects stay:
+// their sheets are the scene's.
+void R36UnloadTilemap(R36Tilemap *mp) {
+    if (!mp || ((TilemapImpl *)mp)->dead) return;
     for (int i = 0; i < mapCount; i++) {
-        TilemapFree(maps[i].map);
-        memset(maps[i].map, 0, sizeof *maps[i].map);
-        maps[i].map->dead = true;
-        cJSON_Delete(maps[i].json);
-        for (int k = 0; k < maps[i].extraCount; k++) cJSON_Delete(maps[i].extra[k]);
-        free(maps[i].extra);
+        if (&maps[i].map->pub != mp) continue;
+        for (int o = W.objCount - 1; o >= 0; o--)
+            if (W.objs[o]->kind_ == K_TILELAYER && ((R36TileLayer *)W.objs[o])->map == mp) R36Destroy(W.objs[o]);
+        FreeEntry(&maps[i]);
+        maps[i] = maps[--mapCount];
+        return;
     }
+}
+
+// Maps belong to the scene that loaded them.
+void TilemapsClear(void) {
+    for (int i = 0; i < mapCount; i++) FreeEntry(&maps[i]);
     mapCount = 0;
     for (; sheetsMade > 0; sheetsMade--) W2ReleaseSheet(TextFormat("tileset#%d", sheetsMade));
 }
