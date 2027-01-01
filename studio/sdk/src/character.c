@@ -419,13 +419,6 @@ bool R36LoadCharacter(R36Character *c, const char *path) {
     return ok;
 }
 
-bool R36SaveCharacter(const R36Character *c, const char *path) {
-    char *text = R36CharacterToJson(c);
-    bool ok = text && R36InternalSaveText(path, text);
-    free(text);
-    return ok;
-}
-
 // ------------------------------------------------------------------------------------------------------- the pose
 // Where every node of the skeleton is at a moment of an animation: x' = a*x + c*y + x0, y' = b*x + d*y + y0, in art
 // pixels from the feet (y down).

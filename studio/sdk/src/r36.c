@@ -611,112 +611,6 @@ void R36Screenshot(const char *path) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Saved numbers, going away (see R36SaveJson below): "name=value" lines in save.txt (native) or localStorage (web)
-
-static bool ValidName(const char *name) {
-    bool ok = name && *name && strlen(name) <= 64;
-    for (const char *p = name; ok && *p; p++) ok = isalnum((unsigned char)*p) || *p == '_';
-    if (!ok) R36Log("save: '%s' is not a valid name (letters, digits and _ only)", name ? name : "(null)");
-    return ok;
-}
-
-#if defined(R36_TARGET_WEB)
-// Keyed by the page's path (the closest thing to the game's folder on the console), not by the title, which every
-// game made from the template shares. A save under the old title key is read once and moved to the new key.
-EM_JS(void, R36WebSaveInit, (void), {
-    if (Module.r36Key) return;
-    Module.r36Key = function (name) {
-        let path = location.pathname;
-        if (path.endsWith("index.html")) path = path.slice(0, -10);
-        return "r36:" + path + ":" + name;
-    };
-    Module.r36Get = function (name) {
-        const k = Module.r36Key(name);
-        let v = localStorage.getItem(k);
-        if (v === null) {
-            const old = "r36:" + document.title + ":" + name;
-            v = localStorage.getItem(old);
-            if (v !== null) { localStorage.setItem(k, v); localStorage.removeItem(old); }
-        }
-        return v;
-    };
-});
-
-void R36SaveNumber(const char *name, int value) {
-    if (!ValidName(name)) return;
-    R36WebSaveInit();
-    EM_ASM({ try { localStorage.setItem(Module.r36Key(UTF8ToString($0)), String($1)); } catch (e) {} },
-           name, value);
-}
-
-int R36LoadNumber(const char *name, int fallback) {
-    if (!ValidName(name)) return fallback;
-    R36WebSaveInit();
-    return EM_ASM_INT({
-        try { const v = Module.r36Get(UTF8ToString($0));
-              return v === null ? $1 : (parseInt(v, 10) | 0); } catch (e) { return $1; }
-    }, name, fallback);
-}
-#else
-#define SAVE_FILE "save.txt"
-#define MAX_SAVED 64
-
-static int ReadSaved(char names[][65], int *values) {
-    FILE *f = fopen(SAVE_FILE, "r");
-    if (!f) return 0;
-    int n = 0;
-    char line[160];
-    while (n < MAX_SAVED && fgets(line, sizeof line, f)) {
-        char *eq = strchr(line, '=');
-        if (!eq) continue;
-        *eq = 0;
-        snprintf(names[n], 65, "%.64s", line);
-        values[n++] = atoi(eq + 1);
-    }
-    fclose(f);
-    return n;
-}
-
-void R36SaveNumber(const char *name, int value) {
-    if (!ValidName(name)) return;
-    static char names[MAX_SAVED][65];
-    static int values[MAX_SAVED];
-    int n = ReadSaved(names, values), i = 0;
-    while (i < n && strcmp(names[i], name) != 0) i++;
-    if (i == n) {
-        if (n == MAX_SAVED) {
-            R36Log("save: already %d names saved, '%s' is not saved", MAX_SAVED, name);
-            return;
-        }
-        snprintf(names[n++], 65, "%s", name);
-    }
-    values[i] = value;
-    FILE *f = fopen(SAVE_FILE ".tmp", "w");
-    if (!f) {
-        R36Log("save: cannot write %s (read-only folder or disk full?): '%s' is not saved", SAVE_FILE ".tmp", name);
-        return;
-    }
-    for (int k = 0; k < n; k++) fprintf(f, "%s=%d\n", names[k], values[k]);
-    if (fclose(f) != 0) {
-        R36Log("save: cannot write %s (disk full?): '%s' is not saved", SAVE_FILE ".tmp", name);
-        remove(SAVE_FILE ".tmp");
-        return;
-    }
-    rename(SAVE_FILE ".tmp", SAVE_FILE);
-}
-
-int R36LoadNumber(const char *name, int fallback) {
-    if (!ValidName(name)) return fallback;   // as in browsers (and no crash on NULL)
-    static char names[MAX_SAVED][65];
-    static int values[MAX_SAVED];
-    int n = ReadSaved(names, values);
-    for (int i = 0; i < n; i++) {
-        if (strcmp(names[i], name) == 0) return values[i];
-    }
-    return fallback;
-}
-#endif
-
 // Saving: files in saves/. Native: a folder next to the game. Web: the same folder, kept in the browser's database (it
 // is an IDBFS folder that web/saves.js loads before main and stores after every change). All of it is written by
 // WriteWhole: to a .tmp file that then takes the old one's place, so a crash keeps the last save.
@@ -835,26 +729,6 @@ int R36JsonInt(const cJSON *object, const char *name, int fallback) {
     if (cJSON_IsNumber(item)) return item->valueint;
     if (cJSON_IsBool(item)) return cJSON_IsTrue(item) ? 1 : 0;
     return fallback;
-}
-
-// Going away (R36SaveText, R36SaveNumber above): kept until every game saves with the functions above.
-#define TEXT_FILE "saves/%s.save"
-
-bool R36SaveText(const char *name, const char *text) {
-    if (!ValidName(name)) return false;
-    char path[96];
-    snprintf(path, sizeof path, TEXT_FILE, name);
-    if (text && *text) return R36InternalSaveText(path, text);
-    if (!FileExists(path) || remove(path) == 0) return true;
-    R36Log("save: cannot remove %s (read-only folder?)", path);
-    return false;
-}
-
-char *R36LoadText(const char *name) {
-    if (!ValidName(name)) return NULL;
-    char path[96];
-    snprintf(path, sizeof path, TEXT_FILE, name);
-    return R36InternalLoadText(path);
 }
 
 // ---------------------------------------------------------------------------------------------------------------

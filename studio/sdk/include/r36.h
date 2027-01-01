@@ -318,13 +318,6 @@ void *R36LoadFile(const char *name, int *size);      // NULL: not there. A 0 fol
                                                      // size may be NULL. free() it
 bool R36DeleteFile(const char *name);                // true: it is gone (also when it was not there)
 
-// Going away: the old ways to save. Use the functions above; these stay only until every game has changed.
-#define R36_OLD_SAVE(instead) __attribute__((deprecated("going away: save with " instead " (r36.h, Saving)")))
-R36_OLD_SAVE("R36SaveJson") void R36SaveNumber(const char *name, int value);
-R36_OLD_SAVE("R36LoadJson and R36JsonInt") int R36LoadNumber(const char *name, int fallback);
-R36_OLD_SAVE("R36SaveJson or R36SaveFile") bool R36SaveText(const char *name, const char *text);
-R36_OLD_SAVE("R36LoadJson or R36LoadFile") char *R36LoadText(const char *name);
-
 // ---------------------------------------------------------------------------------------------------------------
 // Debugging
 

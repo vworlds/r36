@@ -81,8 +81,6 @@ bool R36LoadParts(const char *path);
 bool R36LoadCharacter(R36Character *c, const char *path);
 char *R36CharacterToJson(const R36Character *c);                  // free() it
 bool R36CharacterFromJson(R36Character *c, const char *json);
-__attribute__((deprecated("going away: R36CharacterToJson and R36SaveFile (r36_character.h, Files)")))
-bool R36SaveCharacter(const R36Character *c, const char *path);
 
 // ---------------------------------------------------------------------------------------------------------------
 // Actors: characters in the 2D layer. An actor is an R36Sprite whose x, y are its feet: move it, give it a body, put it in
