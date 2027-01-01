@@ -1,0 +1,10 @@
+# r36-screen: shows the virtual screen of `r36 screen` in a browser. The screen itself (Xvfb) runs outside, where the
+# simulators run; this joins it through /tmp/.X11-unix with a window manager (windows can be moved), a VNC server and
+# noVNC, the web page that shows it.
+FROM debian:bookworm-slim
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+      x11vnc novnc websockify openbox \
+    && rm -rf /var/lib/apt/lists/* \
+    && printf '<meta http-equiv="refresh" content="0; url=vnc.html?autoconnect=1&resize=scale&reconnect=1">\n' > /usr/share/novnc/index.html
+ENV HOME=/tmp
+CMD ["sh", "-c", "(while :; do openbox; sleep 1; done) & x11vnc -display \"$DISPLAY\" -forever -shared -nopw -localhost -rfbport 5900 -loop -quiet & exec websockify --web /usr/share/novnc 6080 localhost:5900"]

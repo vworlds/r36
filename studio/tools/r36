@@ -27,6 +27,15 @@ if [[ $HOST == usb || $HOST == *@usb ]]; then
 fi
 ssh_console() { ssh -o BatchMode=yes -o ConnectTimeout=5 "${SSH_OPTS[@]}" -x "$HOST" "$@"; }
 
+# A virtual screen (r36 screen), for a computer without one: simulators open on it, and it is watched in a browser
+SCREEN=${R36_SCREEN:-36}                     # its X display number
+SCREEN_PORT=${R36_SCREEN_PORT:-6036}         # its web page, on this computer only (127.0.0.1)
+SCREEN_DIR=$HOME/.local/share/r36/screen
+SCREEN_IMAGE=r36-screen:1
+if [[ -z "${DISPLAY:-}" && -z "${WAYLAND_DISPLAY:-}" && -S /tmp/.X11-unix/X$SCREEN && -f $SCREEN_DIR/xauth ]]; then
+    export DISPLAY=:$SCREEN XAUTHORITY=$SCREEN_DIR/xauth
+fi
+
 # Several simulators run at once when each has a name (--sim=<name>, or R36_SIM): its own folder and window place
 use_sim() {
     [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$ ]] || die "a simulator's name has letters, numbers, . _ and - only (at most 40): '$1'"
@@ -52,6 +61,9 @@ Playing
                               silent, so several do not play over each other; --sound: hear it, --mute: silent without --bg)
                               Simulators with different names run side by side; the same name replaces its old one
   r36 sims                    the simulators running now
+  r36 screen start            on a computer without a screen: make a virtual one, where simulators then open by
+                              themselves. Watch it from your own computer with: r36 screen view <that computer>
+                              (also: r36 screen status, r36 screen stop)
   r36 web [game]              build for browsers and serve it on the network (phones too)
   r36 push [game]             build for the console, copy it there and start it (it stays in the console's menu).
                               Only changed files are sent; files you deleted are deleted there; saves stay
@@ -484,6 +496,71 @@ cmd_launcher() {
 }
 
 # The character maker on a game's characters (assets/characters/*.json, which the game loads with R36LoadCharacter).
+# r36 screen: Xvfb is the screen (a systemd user service where there is one, so it is back after a restart), and a
+# Docker container shows it as a web page on 127.0.0.1 only: it has no password, so it is reached through SSH.
+screen_up() { [[ -S /tmp/.X11-unix/X$SCREEN ]] && DISPLAY=:$SCREEN XAUTHORITY=$SCREEN_DIR/xauth xauth -f "$SCREEN_DIR/xauth" list >/dev/null 2>&1 \
+                  && pgrep -u "$(id -u)" -f "Xvfb :$SCREEN " >/dev/null; }
+cmd_screen() {
+    local unit=r36-screen.service units="$HOME/.config/systemd/user" url="http://localhost:$SCREEN_PORT/"
+    case "${1:-status}" in
+        start)
+            command -v Xvfb >/dev/null && command -v xauth >/dev/null || die "needs Xvfb and xauth (Debian, Ubuntu: sudo apt install xvfb xauth)"
+            mkdir -p "$SCREEN_DIR"; chmod 700 "$SCREEN_DIR"
+            if ! screen_up; then
+                [[ -S /tmp/.X11-unix/X$SCREEN ]] && die "display :$SCREEN is taken by something else (choose another: R36_SCREEN=37)"
+                # One secret for the screen; the copy for programs matches any computer name (a container's too)
+                rm -f "$SCREEN_DIR/server.xauth" "$SCREEN_DIR/xauth"
+                (umask 077; xauth -f "$SCREEN_DIR/server.xauth" add ":$SCREEN" . "$(mcookie)" 2>/dev/null
+                 xauth -f "$SCREEN_DIR/server.xauth" nlist | sed 's/^..../ffff/' | xauth -f "$SCREEN_DIR/xauth" nmerge - 2>/dev/null)
+                local xvfb="$(command -v Xvfb) :$SCREEN -screen 0 ${R36_SCREEN_SIZE:-2560x1440}x24 -auth $SCREEN_DIR/server.xauth -nolisten tcp"
+                if systemctl --user show-environment >/dev/null 2>&1; then
+                    mkdir -p "$units"
+                    printf '[Unit]\nDescription=R36 Studio virtual screen (r36 screen)\n\n[Service]\nExecStart=%s\nRestart=on-failure\n\n[Install]\nWantedBy=default.target\n' "$xvfb" > "$units/$unit"
+                    systemctl --user daemon-reload; systemctl --user enable -q --now "$unit"
+                else
+                    (setsid $xvfb > "$SCREEN_DIR/xvfb.log" 2>&1 < /dev/null &)
+                fi
+                local i; for i in $(seq 50); do screen_up && break; sleep 0.1; done
+                screen_up || die "the virtual screen did not start"
+            fi
+            ensure_image "$SCREEN_IMAGE" Dockerfile.screen
+            docker rm -f r36-screen >/dev/null 2>&1 || true
+            docker run -d --name r36-screen --restart unless-stopped --ipc=host -u "$(id -u):$(id -g)" \
+                -e DISPLAY=":$SCREEN" -e XAUTHORITY=/xauth -v /tmp/.X11-unix:/tmp/.X11-unix -v "$SCREEN_DIR/xauth:/xauth:ro" \
+                -p "127.0.0.1:$SCREEN_PORT:6080" "$SCREEN_IMAGE" >/dev/null || die "the screen's web page did not start"
+            say "the virtual screen is on: simulators started here without a screen open on it"
+            say "watch it from your own computer: r36 screen view $(hostname)   (or: ssh -L $SCREEN_PORT:127.0.0.1:$SCREEN_PORT $(hostname), then $url)" ;;
+        stop)
+            docker rm -f r36-screen >/dev/null 2>&1 || true
+            if [[ -f "$units/$unit" ]]; then
+                systemctl --user disable -q --now "$unit" 2>/dev/null || true
+                rm -f "$units/$unit"; systemctl --user daemon-reload
+            else
+                pkill -u "$(id -u)" -f "Xvfb :$SCREEN " || true
+            fi
+            say "the virtual screen is off" ;;
+        status)
+            if screen_up; then
+                say "the virtual screen is on (display :$SCREEN)"
+                [[ "$(docker inspect -f '{{.State.Running}}' r36-screen 2>/dev/null)" == true ]] \
+                    && say "its web page: port $SCREEN_PORT of this computer (from another: r36 screen view $(hostname))" \
+                    || say "its web page is not running: r36 screen start"
+            else
+                say "no virtual screen (r36 screen start)"
+            fi ;;
+        view)
+            # On the computer you sit at: a tunnel to the other one's page, which is then a page of this computer
+            [[ $# -ge 2 ]] || die "usage: r36 screen view <computer>   (as you would write it for ssh)"
+            if ! (exec 3<>"/dev/tcp/127.0.0.1/$SCREEN_PORT") 2>/dev/null; then
+                ssh -f -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -L "$SCREEN_PORT:127.0.0.1:$SCREEN_PORT" "$2" \
+                    || die "could not reach $2 over ssh"
+            fi
+            say "the screen of $2: $url"
+            command -v xdg-open >/dev/null && xdg-open "$url" >/dev/null 2>&1 || true ;;
+        *) die "usage: r36 screen start | stop | status | view <computer>" ;;
+    esac
+}
+
 cmd_sims() {
     local d base=${R36_SIM_RUN:-/tmp/r36-sim} name any=0
     for d in "$base" "$base"-*; do
@@ -596,6 +673,7 @@ cmd_run() {
     done
     tail -n 30 "$SIM_RUN/current.log" >&2
     [[ -f "$SIM_RUN/crash.log" ]] && cat "$SIM_RUN/crash.log" >&2
+    [[ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]] || say "this computer has no screen: r36 screen start makes a virtual one"
     die "the game did not start (its output is above)"
 }
 
@@ -929,6 +1007,7 @@ main() {
         build) [[ $# -ge 1 ]] || die "usage: r36 build <desktop|r36|web> [game]"; local t=$1; shift; build "$t" "$(game_dir "${1:-.}")" ;;
         run) cmd_run "$@" ;;
         sims) cmd_sims ;;
+        screen) cmd_screen "$@" ;;
         addr2line) cmd_addr2line "$@" ;;
         web) cmd_web "$@" ;;
         push) cmd_push "$@" ;;

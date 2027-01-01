@@ -142,6 +142,10 @@ Add `--sim` to talk to the game running on the laptop; without it, they talk to 
 Several can run at once on the laptop when each has a name: `r36 run --bg --sim=left`, `r36 shot --sim=left`. `r36 sims`
 lists them. Each opens where you last moved it, or beside the others, and never takes the keyboard from what you are typing.
 
+On a computer without a screen (a server you reach over SSH), `r36 screen start` makes a virtual one, once: simulators
+then open on it by themselves and `r36 shot --sim` works as on a laptop. To watch them, run `r36 screen view <that
+computer>` on the computer you sit at: a browser page shows the screen, and its windows can be moved and played.
+
 ```
 r36 run --bg                       # start the game on the laptop in the background (silent; --sound to hear it), wait until it runs
 r36 status [--sim]                 # what runs, frames per second

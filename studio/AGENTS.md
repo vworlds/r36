@@ -30,7 +30,7 @@ and OpenCode both work.
 | `sdk/third_party/flecs/`, `googletest/` | Flecs 4.2.0 (MIT, built with the addons listed in `r36.cmake`), GoogleTest 1.18 (BSD-3) for `r36 test` |
 | `sdk/third_party/box2d/`, `vphysics/` | Box2D v3.2.0 (MIT) and vphysics (MIT, github.com/vworlds/vphysics: Box2D as a Flecs module), for `r36_game(BOX2D)`. vphysics is its own repository: change it there (with its tests), then copy `include/`, `src/` and `docs/physics.md` here and update its `VERSION` |
 | `sdk/web/shell.html` | Page for browser builds |
-| `docker/` | `r36-sdk:1` (desktop + aarch64 cross, Debian 12 = the console's glibc 2.36), `r36-sdk-web:1` (emsdk 7.0.5) |
+| `docker/` | `r36-sdk:1` (desktop + aarch64 cross, Debian 12 = the console's glibc 2.36), `r36-sdk-web:1` (emsdk 7.0.5), `r36-screen:1` (`r36 screen`: shows a screenless computer's virtual screen, Xvfb on display :36, as a noVNC page on 127.0.0.1:6036; it has no password, so it is reached through an SSH tunnel) |
 | `tools/r36` | The CLI (bash). `tools/webdrive.py` drives a page in Chrome for browser tests. `tools/r36-usb-proxy` is the ssh ProxyCommand for `r36 --usb` (the console's USB link: SSH over a USB serial port, see `../linux/README.md`) |
 | `launcher/` | The boot menu, a normal r36 game. `battery.c`: the battery icon, from `/sys/class/power_supply` (`R36_POWER_SUPPLY=<folder>` gives it made-up values) |
 | `tools/soundboard/` | The sound board (`r36 sound board`): an r36 app that plays a game's `assets/sounds.ini` (from `R36_SOUNDS`), groups options `name.N`, follows edits, and writes the kid's picks to `picks.txt` next to it |
