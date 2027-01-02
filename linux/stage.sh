@@ -5,7 +5,8 @@
 #
 # DEV_HASH: password hash for the `dev` user (sudo), e.g. from `mkpasswd -m yescrypt`. SSH_PUBLIC_KEY: the key
 # allowed to log in as `dev` over SSH (passwords are off for SSH). BOOT_LOGO (optional): the boot picture, a
-# 1024x768 24-bit BMP made by ./boot-logo.sh (kept outside the repository). See README.md.
+# 1024x768 24-bit BMP made by ./boot-logo.sh (kept outside the repository). See README.md. R36_TIMEZONE (optional): the time zone
+# of a new card, e.g. Europe/Paris (UTC without it).
 set -euo pipefail
 cd -- "$(dirname -- "$0")"
 umask 077
@@ -309,6 +310,37 @@ wait_for(b'R36GO\n')
 os.execv('/usr/sbin/sshd', ['sshd', '-i', '-e'])
 SCRIPT
 chmod 755 "$R/usr/sbin/r36-usb-link" "$R/usr/sbin/r36-usb-serve"
+# The clock: once a day (and two minutes after it starts) the console asks the time over Wi-Fi and stores it in the
+# hardware clock, which keeps it while the console is off. A second of work; nothing happens when it is offline.
+cat > "$U/r36-time-sync.service" <<'UNIT'
+[Unit]
+Description=Ask the time over the network and keep it in the hardware clock
+
+[Service]
+Type=oneshot
+TimeoutStartSec=40
+Nice=19
+ExecStart=/usr/sbin/ntpd -n -q -p 0.pool.ntp.org -p 1.pool.ntp.org
+ExecStartPost=/usr/sbin/hwclock -w -u
+UNIT
+cat > "$U/r36-time-sync.timer" <<'UNIT'
+[Unit]
+Description=Once a day: the time over the network
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=1d
+AccuracySec=1h
+
+[Install]
+WantedBy=timers.target
+UNIT
+ln -sfn ../r36-time-sync.timer "$U/timers.target.wants/r36-time-sync.timer"
+# The time zone of a new card (tz-data.service reads it), e.g. R36_TIMEZONE=Europe/Paris. Without it: UTC.
+if [ -n "${R36_TIMEZONE:-}" ]; then
+  [ -f "$R/usr/share/zoneinfo/$R36_TIMEZONE" ] || { echo "R36_TIMEZONE: there is no $R36_TIMEZONE in the image's zoneinfo" >&2; exit 1; }
+  printf 'TIMEZONE=%s\n' "$R36_TIMEZONE" > "$P/.cache/timezone"
+fi
 # A new card starts with Wi-Fi on (ConnMan's own default is off, with only wired networking enabled)
 printf '%s\n' '[global]' 'OfflineMode=false' '' '[WiFi]' 'Enable=true' 'Tethering=false' > "$P/.cache/connman/settings"
 cat > "$U/var-lib-connman.mount" <<'EOF'
