@@ -679,6 +679,10 @@ static bool SavePath(const char *name, const char *ext, char *out, size_t size) 
     return true;
 }
 
+static char language[16] = "en";
+void R36SetLanguage(const char *code) { snprintf(language, sizeof language, "%s", code && *code ? code : "en"); }
+const char *R36Language(void) { return language; }
+
 bool R36InternalSavePath(const char *name, char *out, size_t size) { return SavePath(name, NULL, out, size); }
 
 bool R36SaveFile(const char *name, const void *data, int size) {

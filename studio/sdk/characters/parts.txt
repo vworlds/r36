@@ -10,6 +10,8 @@
 #   behind=picture    hair, helmet: what falls behind the shoulders (long hair, a veil), with the same pivot
 #   skirt=picture     pants: a skirt over the legs, on the sheet of shirts
 #   collar=picture    back: what goes over the shoulders (fur, a mantle), on the sheet of shirts
+#   labels=a,b        what kind of thing it is, for games that offer only some (weapon, blade, bow, magic, shield, cape,
+#                     quiver, armor, hat, creature...). Every part also has its slot's name as a label
 # Sheets (32x32): shirts and armor have the far sleeve left of x=10, the body in the middle and the near sleeve from
 # x=22; pants have the far leg left of x=16. Bodies are laid out like spum/Human_1.png, in their own colours.
 
@@ -181,83 +183,83 @@ gold_belt          armor/New_Armor_12
 stone_armor        armor/Normal_Armor1    at=2,9
 
 [helmet]
-leather_cap        helmets/Helmet_1       pivot=10,9
-iron_helmet        helmets/Helmet_2       pivot=10.5,8.5
-purple_hood        helmets/Helmet_3       pivot=11,9
-red_horns          helmets/Helmet_4       pivot=10,12
-demon_helmet       helmets/Helmet_5       pivot=10.5,11
-viking_helmet      helmets/Helmet_6       pivot=10,8
-blue_hood          helmets/Helmet_7       pivot=9.5,8.5
-crest_helmet       helmets/Helmet_8       pivot=10,12
-knight_helmet      helmets/Helmet_9       pivot=11.5,11
-dragon_helmet      helmets/New_Helmet_01  pivot=16,16
-steel_helmet       helmets/New_Helmet_02  pivot=16,16
-night_hood         helmets/New_Helmet_03  pivot=16,16
-bull_helmet        helmets/New_Helmet_04  pivot=16,16
-horned_helmet      helmets/New_Helmet_05  pivot=16,16
-visor_helmet       helmets/New_Helmet_06  pivot=16,16
-gold_knight_helmet helmets/New_Helmet_07  pivot=16,16
-flame_horns        helmets/New_Helmet_08  pivot=16,16
-brown_helmet       helmets/New_Helmet_09  pivot=16,16
-pink_hood          helmets/New_Helmet_10  pivot=16,16
-stone_horns        helmets/Normal_Helmet1 pivot=14,12
-stone_helmet       helmets/Normal_Helmet2 pivot=9.5,9
-stone_visor        helmets/Normal_Helmet3 pivot=9.5,11
-bunny_hood         helmets/F_SR_Helmet    pivot=11.5,17
-hairband_rose      drawn/hairband_rose     pivot=16,16 open
-hairband_bow       drawn/hairband_bow      pivot=16,16 open
-ribbon_bow         drawn/ribbon_bow        pivot=16,16 open
-flower_wreath      drawn/flower_wreath     pivot=16,16 open
-tiara              drawn/tiara             pivot=16,16 open
-princess_crown     drawn/princess_crown    pivot=16,16 open
-queen_crown        drawn/queen_crown       pivot=16,16 open
-veil               drawn/veil              pivot=16,16 open behind=drawn/veil_behind
-headscarf_red      drawn/headscarf_red     pivot=16,16
-headscarf_linen    drawn/headscarf_linen   pivot=16,16
+leather_cap        helmets/Helmet_1       pivot=10,9 labels=hat
+iron_helmet        helmets/Helmet_2       pivot=10.5,8.5 labels=armor
+purple_hood        helmets/Helmet_3       pivot=11,9 labels=hat
+red_horns          helmets/Helmet_4       pivot=10,12 labels=armor
+demon_helmet       helmets/Helmet_5       pivot=10.5,11 labels=armor
+viking_helmet      helmets/Helmet_6       pivot=10,8 labels=armor
+blue_hood          helmets/Helmet_7       pivot=9.5,8.5 labels=hat
+crest_helmet       helmets/Helmet_8       pivot=10,12 labels=armor
+knight_helmet      helmets/Helmet_9       pivot=11.5,11 labels=armor
+dragon_helmet      helmets/New_Helmet_01  pivot=16,16 labels=armor
+steel_helmet       helmets/New_Helmet_02  pivot=16,16 labels=armor
+night_hood         helmets/New_Helmet_03  pivot=16,16 labels=hat
+bull_helmet        helmets/New_Helmet_04  pivot=16,16 labels=armor
+horned_helmet      helmets/New_Helmet_05  pivot=16,16 labels=armor
+visor_helmet       helmets/New_Helmet_06  pivot=16,16 labels=armor
+gold_knight_helmet helmets/New_Helmet_07  pivot=16,16 labels=armor
+flame_horns        helmets/New_Helmet_08  pivot=16,16 labels=armor
+brown_helmet       helmets/New_Helmet_09  pivot=16,16 labels=armor
+pink_hood          helmets/New_Helmet_10  pivot=16,16 labels=hat
+stone_horns        helmets/Normal_Helmet1 pivot=14,12 labels=armor
+stone_helmet       helmets/Normal_Helmet2 pivot=9.5,9 labels=armor
+stone_visor        helmets/Normal_Helmet3 pivot=9.5,11 labels=armor
+bunny_hood         helmets/F_SR_Helmet    pivot=11.5,17 labels=hat
+hairband_rose      drawn/hairband_rose     pivot=16,16 open labels=hat
+hairband_bow       drawn/hairband_bow      pivot=16,16 open labels=hat
+ribbon_bow         drawn/ribbon_bow        pivot=16,16 open labels=hat
+flower_wreath      drawn/flower_wreath     pivot=16,16 open labels=hat
+tiara              drawn/tiara             pivot=16,16 open labels=hat
+princess_crown     drawn/princess_crown    pivot=16,16 open labels=hat
+queen_crown        drawn/queen_crown       pivot=16,16 open labels=hat
+veil               drawn/veil              pivot=16,16 open behind=drawn/veil_behind labels=hat
+headscarf_red      drawn/headscarf_red     pivot=16,16 labels=hat
+headscarf_linen    drawn/headscarf_linen   pivot=16,16 labels=hat
 
 [back]
-red_cape           back/Back_1            pivot=11.5,1
-purple_cape        back/Back_2            pivot=11.5,1
-brown_cape         back/Back_3            pivot=8,1
-hero_cape          back/Back_4            pivot=14,5
-quiver             back/BowBack_1         pivot=3,6
-horn               back/New_Back_01       pivot=11,11
-feather_quiver     back/New_Back_02       pivot=12,13
-long_red_cape      drawn/cape_long_red     pivot=16,12
-long_blue_cape     drawn/cape_long_blue    pivot=16,12
-fur_cape           drawn/cape_fur          pivot=16,12 collar=drawn/collar_fur
-green_mantle       drawn/cape_mantle       pivot=16,12 collar=drawn/collar_mantle
+red_cape           back/Back_1            pivot=11.5,1 labels=cape
+purple_cape        back/Back_2            pivot=11.5,1 labels=cape
+brown_cape         back/Back_3            pivot=8,1 labels=cape
+hero_cape          back/Back_4            pivot=14,5 labels=cape
+quiver             back/BowBack_1         pivot=3,6 labels=weapon,quiver
+horn               back/New_Back_01       pivot=11,11 labels=horn
+feather_quiver     back/New_Back_02       pivot=12,13 labels=weapon,quiver
+long_red_cape      drawn/cape_long_red     pivot=16,12 labels=cape
+long_blue_cape     drawn/cape_long_blue    pivot=16,12 labels=cape
+fur_cape           drawn/cape_fur          pivot=16,12 collar=drawn/collar_fur labels=cape
+green_mantle       drawn/cape_mantle       pivot=16,12 collar=drawn/collar_mantle labels=cape
 
 [hand]
-sword              spum/Sword_1           pivot=3.5,14.4
-short_sword        weapons/New_Weapon_05  pivot=16.5,21
-long_sword         weapons/New_Weapon_06  pivot=15.5,24
-fire_sword         weapons/New_Weapon_20  pivot=16.5,24
-dark_sword         weapons/New_Weapon_01  pivot=16.5,24
-scimitar           weapons/New_Weapon_17  pivot=16.5,24.5
-dagger             weapons/New_Weapon_19  pivot=16.5,20
-cleaver            weapons/New_Weapon_11  pivot=7.5,12
-axe                spum/Axe_1             pivot=8,15
-battle_axe         weapons/New_Weapon_04  pivot=17.5,21
-double_axe         weapons/New_Weapon_08  pivot=16.5,21
-star_mace          weapons/New_Weapon_07  pivot=16.5,22
-spear              weapons/New_Weapon_09  pivot=15.5,20
-halberd            weapons/New_weapon_02  pivot=17.5,37
-trident            weapons/New_Weapon_16  pivot=16.5,20
-pitchfork          weapons/New_Weapon_14  pivot=16.5,19
-lance              weapons/New_Weapon_13  pivot=15.5,28
-staff              spum/Ward_1            pivot=3.5,16.5 magic
-ruby_wand          weapons/New_Weapon_03  pivot=16.5,21 magic
-scepter            weapons/New_Weapon_18  pivot=15.5,20 magic
-bow                weapons/Bow_1          pivot=7,8 bow
-wooden_bow         weapons/New_Weapon_12  pivot=13.5,16.5 bow
-silver_bow         weapons/New_Weapon_10  pivot=12.5,16.5 bow
-elf_bow            weapons/New_Weapon_15  pivot=13.5,16.5 bow
-shield             spum/Shield_1          pivot=4.5,5 shield
-round_shield       weapons/New_Shield_01  pivot=16,16 shield
-wooden_shield      weapons/New_Shield_02  pivot=15.5,16 shield
-blue_shield        weapons/New_Shield_03  pivot=16,16 shield
-gold_shield        weapons/New_Shield_04  pivot=16,16 shield
+sword              spum/Sword_1           pivot=3.5,14.4 labels=weapon,blade
+short_sword        weapons/New_Weapon_05  pivot=16.5,21 labels=weapon,blade
+long_sword         weapons/New_Weapon_06  pivot=15.5,24 labels=weapon,blade
+fire_sword         weapons/New_Weapon_20  pivot=16.5,24 labels=weapon,blade
+dark_sword         weapons/New_Weapon_01  pivot=16.5,24 labels=weapon,blade
+scimitar           weapons/New_Weapon_17  pivot=16.5,24.5 labels=weapon,blade
+dagger             weapons/New_Weapon_19  pivot=16.5,20 labels=weapon,blade
+cleaver            weapons/New_Weapon_11  pivot=7.5,12 labels=weapon,blade
+axe                spum/Axe_1             pivot=8,15 labels=weapon,axe
+battle_axe         weapons/New_Weapon_04  pivot=17.5,21 labels=weapon,axe
+double_axe         weapons/New_Weapon_08  pivot=16.5,21 labels=weapon,axe
+star_mace          weapons/New_Weapon_07  pivot=16.5,22 labels=weapon,mace
+spear              weapons/New_Weapon_09  pivot=15.5,20 labels=weapon,spear
+halberd            weapons/New_weapon_02  pivot=17.5,37 labels=weapon,spear
+trident            weapons/New_Weapon_16  pivot=16.5,20 labels=weapon,spear
+pitchfork          weapons/New_Weapon_14  pivot=16.5,19 labels=weapon,spear
+lance              weapons/New_Weapon_13  pivot=15.5,28 labels=weapon,spear
+staff              spum/Ward_1            pivot=3.5,16.5 magic labels=magic
+ruby_wand          weapons/New_Weapon_03  pivot=16.5,21 magic labels=magic
+scepter            weapons/New_Weapon_18  pivot=15.5,20 magic labels=magic
+bow                weapons/Bow_1          pivot=7,8 bow labels=weapon,bow
+wooden_bow         weapons/New_Weapon_12  pivot=13.5,16.5 bow labels=weapon,bow
+silver_bow         weapons/New_Weapon_10  pivot=12.5,16.5 bow labels=weapon,bow
+elf_bow            weapons/New_Weapon_15  pivot=13.5,16.5 bow labels=weapon,bow
+shield             spum/Shield_1          pivot=4.5,5 shield labels=shield
+round_shield       weapons/New_Shield_01  pivot=16,16 shield labels=shield
+wooden_shield      weapons/New_Shield_02  pivot=15.5,16 shield labels=shield
+blue_shield        weapons/New_Shield_03  pivot=16,16 shield labels=shield
+gold_shield        weapons/New_Shield_04  pivot=16,16 shield labels=shield
 
 [mount]
 brown_horse        horses/Horse1
@@ -266,8 +268,8 @@ red_horse          horses/RedHorse
 black_horse        horses/BlackHorse
 
 [body]
-skeleton           body/Skeleton_1
-zombie             body/Zombie_1
-goblin             body/Goblin_1
-orc                body/Orc_1
-gnoll              body/Gnoll_1
+skeleton           body/Skeleton_1 labels=creature
+zombie             body/Zombie_1 labels=creature
+goblin             body/Goblin_1 labels=creature
+orc                body/Orc_1 labels=creature
+gnoll              body/Gnoll_1 labels=creature

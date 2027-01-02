@@ -1,5 +1,6 @@
 // Characters (r36_character.h): what they wear, their files, their sprites and the editor, without a window.
 #include <gtest/gtest.h>
+#include <algorithm>
 
 #include <cmath>
 #include <cstdio>
@@ -129,6 +130,17 @@ TEST(Character, AGameBringsItsOwnParts) {
     R36Equip(&old, "fire_sword");
     ASSERT_TRUE(R36LoadParts((at + "/parts.txt").c_str()));
     EXPECT_TRUE(R36LoadParts((at + "/parts.txt").c_str()));   // again: nothing happens
+    EXPECT_TRUE(R36PartHasLabel("my_quiver", "weapon"));   // labels=weapon,quiver, as the studio's
+    EXPECT_TRUE(R36PartHasLabel("my_quiver", "back"));
+    EXPECT_STREQ(R36PartLabels("my_fire_sword"), "weapon blade");
+    std::ofstream(at + "/parts.es.txt") << "# names\nmy_quiver = Mi carcaj\n";   // the game's own names, by language
+    char shown[64];
+    R36SetLanguage("es");
+    R36InternalNameText("part", "my_quiver", shown, sizeof shown);
+    EXPECT_STREQ(shown, "Mi carcaj");
+    R36InternalNameText("part", "my_horn", shown, sizeof shown);
+    EXPECT_STREQ(shown, "My horn");   // no name given: its own, made readable
+    R36SetLanguage("en");
     EXPECT_EQ(R36PartCount(R36_SLOT_HAND), 2 * before);
     EXPECT_NE(R36InternalCharacterAtlasVersion(), version);
     EXPECT_STREQ(R36PartName(R36_SLOT_HAND, before), "my_sword");   // after the studio's
@@ -189,7 +201,7 @@ TEST(Character, AGameBringsItsOwnParts) {
     for (const CharQuad &q : Quads(c)) see += GetImageColor(atlas, (int)q.uv[0].x, (int)q.uv[0].y).a == 90;
     EXPECT_EQ(see, 2);
     UnloadImage(atlas);
-    for (const char *f : {"/art", "/parts.txt", "/bad.txt", "/glass.png"}) unlink((at + f).c_str());
+    for (const char *f : {"/art", "/parts.txt", "/parts.es.txt", "/bad.txt", "/glass.png"}) unlink((at + f).c_str());
     EXPECT_EQ(rmdir(dir), 0);
 }
 
@@ -524,6 +536,118 @@ TEST(CharacterEditor, UpAndBGoBackToTheMenuAndXClears) {
     EXPECT_EQ(R36Equipped(&c, R36_SLOT_PANTS), nullptr);
     EXPECT_STREQ(R36Equipped(&c, R36_SLOT_HAIR), R36PartName(R36_SLOT_HAIR, 0));
     EXPECT_STREQ(R36Equipped(&c, R36_SLOT_SHIRT), R36PartName(R36_SLOT_SHIRT, 0));
+}
+
+TEST(Character, PartsHaveLabels) {
+    EXPECT_TRUE(R36PartHasLabel("quiver", "weapon"));
+    EXPECT_TRUE(R36PartHasLabel("quiver", "back"));        // its slot's name is one too
+    EXPECT_FALSE(R36PartHasLabel("red_cape", "weapon"));
+    EXPECT_TRUE(R36PartHasLabel("round_shield", "shield"));
+    EXPECT_FALSE(R36PartHasLabel("round_shield", "weapon"));
+    EXPECT_TRUE(R36PartHasLabel("knight_helmet", "armor"));
+    EXPECT_TRUE(R36PartHasLabel("tiara", "hat"));
+    EXPECT_STREQ(R36PartLabels("sword"), "weapon blade");
+    EXPECT_STREQ(R36PartLabels("hair_1"), "");
+    EXPECT_STREQ(R36PartLabels("no_such_part"), "");
+    EXPECT_FALSE(R36PartHasLabel("no_such_part", "weapon"));
+    EXPECT_FALSE(R36PartHasLabel("sword", "weap"));        // whole words
+}
+
+TEST(CharacterEditor, AGameHidesPartsByLabel) {
+    R36Character c = Hero();
+    Editor e;
+    R36CharacterEditorOpenWith(&c, {.hide = "weapon"});
+    e.Press(R36_LEFT, 5);    // name, horse, other hand, hand, back
+    e.Press(R36_DOWN);
+    e.Press(R36_RIGHT, 5);   // red, purple, brown and hero capes, then the horn: the quiver is not there
+    e.Press(R36_A);
+    e.Press(R36_B);
+    e.Press(R36_RIGHT);      // the hand: no swords, so the first thing is the staff
+    e.Press(R36_DOWN);
+    e.Press(R36_RIGHT);
+    e.Press(R36_A);
+    e.Press(R36_START);
+    EXPECT_STREQ(R36Equipped(&c, R36_SLOT_BACK), "horn");
+    EXPECT_STREQ(R36Equipped(&c, R36_SLOT_HAND), "staff");
+}
+
+TEST(CharacterEditor, AGameShowsOnlySomeLabels) {
+    R36Character c = Hero();
+    Editor e;
+    R36CharacterEditorOpenWith(&c, {.show = "cape"});   // one page, with the capes alone
+    R36Character before = c;
+    e.Press(R36_RIGHT, 3);   // there is no other page to go to
+    e.Press(R36_DOWN);
+    e.Press(R36_RIGHT, 5);   // four capes, then the long red one: no quiver, no horn
+    e.Press(R36_A);
+    e.Press(R36_START);
+    EXPECT_STREQ(R36Equipped(&c, R36_SLOT_BACK), "long_red_cape");
+    for (int s = 0; s < R36_SLOT_COUNT; s++) {
+        if (s == R36_SLOT_BACK) continue;
+        EXPECT_EQ(c.parts[s], before.parts[s]) << R36SlotName((R36CharacterSlot)s);
+    }
+    R36CharacterEditorOpenWith(&c, {.show = "no_such_label"});   // nothing to offer: everything, not an empty screen
+    e.Press(R36_SELECT);
+    EXPECT_EQ(R36CharacterEditorResult(), R36_EDITOR_CANCELLED);
+}
+
+TEST(CharacterEditor, WhatThePlayerDoesNotHaveIsOnlyTriedOn) {
+    R36Character c = Hero();
+    R36Equip(&c, "purple_cape");
+    Editor e;
+    R36CharacterEditorOpenWith(&c, {.owned = "red_cape tiara"});
+    e.Press(R36_LEFT, 5);    // back
+    e.Press(R36_DOWN);
+    e.Press(R36_RIGHT, 3);   // the brown cape: not the player's
+    e.Press(R36_A);
+    e.Press(R36_START);
+    EXPECT_STREQ(R36Equipped(&c, R36_SLOT_BACK), "purple_cape");   // back to what it wore, which is its own
+    R36CharacterEditorOpenWith(&c, {.owned = "red_cape tiara"});
+    e.Press(R36_LEFT, 5);
+    e.Press(R36_DOWN);
+    e.Press(R36_LEFT);       // from the purple one it wears to the red one, which it has
+    e.Press(R36_A);
+    e.Press(R36_START);
+    EXPECT_STREQ(R36Equipped(&c, R36_SLOT_BACK), "red_cape");
+    R36CharacterEditorOpenWith(&c, {.owned = "red_cape tiara"});   // the purple one is not its own any more
+    e.Press(R36_LEFT, 5);
+    e.Press(R36_DOWN);
+    e.Press(R36_RIGHT);
+    e.Press(R36_A);
+    e.Press(R36_START);
+    EXPECT_STREQ(R36Equipped(&c, R36_SLOT_BACK), "red_cape");
+}
+
+TEST(CharacterEditor, ItsTextsComeInTheLanguageSet) {
+    char text[64];
+    EXPECT_STREQ(R36Language(), "en");
+    EXPECT_STREQ(R36InternalText("Hair"), "Hair");
+    R36SetLanguage("es");
+    EXPECT_STREQ(R36InternalText("Hair"), "Pelo");
+    EXPECT_STREQ(R36InternalText("Save the changes?"), "¿Guardar los cambios?");
+    EXPECT_STREQ(R36InternalText("A text nobody translated"), "A text nobody translated");
+    R36InternalNameText("part", "fire_sword", text, sizeof text);
+    EXPECT_STREQ(text, "Espada de fuego");
+    R36InternalNameText("part", "hair_12", text, sizeof text);
+    EXPECT_STREQ(text, "Pelo 12");
+    R36InternalNameText("part", "hair_long", text, sizeof text);
+    EXPECT_STREQ(text, "Pelo largo");
+    for (int s = 0; s < R36_SLOT_COUNT; s++)   // every part of the studio has a name
+        for (int i = 0; i < R36PartCount((R36CharacterSlot)s); i++) {
+            std::string name = R36PartName((R36CharacterSlot)s, i), plain = name;
+            if (name.rfind("my_", 0) == 0 || name.rfind("glass_", 0) == 0) continue;   // (another test's)
+            if (name == "tiara" || name == "gnoll") continue;                           // (the same word)
+            std::replace(plain.begin(), plain.end(), '_', ' ');
+            plain[0] = (char)toupper(plain[0]);
+            R36InternalNameText("part", name.c_str(), text, sizeof text);
+            EXPECT_NE(plain, text) << name;
+        }
+    R36SetLanguage("xx");   // one the studio does not have: English
+    EXPECT_STREQ(R36InternalText("Hair"), "Hair");
+    R36SetLanguage(nullptr);
+    EXPECT_STREQ(R36Language(), "en");
+    R36InternalNameText("part", "fire_sword", text, sizeof text);
+    EXPECT_STREQ(text, "Fire sword");
 }
 
 TEST(CharacterEditor, LockedPagesAreSkippedAndEveryCellIsSafe) {

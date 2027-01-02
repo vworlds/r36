@@ -14,7 +14,7 @@
 #include <string.h>
 
 typedef struct Piece { short x, y; unsigned char w, h; float px, py; unsigned char spot; } Piece;
-typedef struct Part { const char *name; unsigned char slot, kind; short first, count; } Part;
+typedef struct Part { const char *name; unsigned char slot, kind; short first, count; const char *labels; } Part;   // labels: "weapon bow"
 #include "character_data.h"
 
 static const Color SKIN = {255, 238, 197, 255}, HAIR = {120, 72, 44, 255}, EYES = {70, 44, 30, 255};
@@ -78,6 +78,28 @@ const char *R36PartName(R36CharacterSlot slot, int index) {
 }
 
 const char *R36SlotName(R36CharacterSlot slot) { return slot >= 0 && slot < R36_SLOT_COUNT ? SLOT_NAMES[slot] : NULL; }
+
+// Is the word one of the list's ("weapon bow": spaces between)?
+bool R36InternalHasWord(const char *list, const char *word) {
+    size_t n = word ? strlen(word) : 0;
+    for (const char *p = list; n > 0 && p && *p;) {
+        p += strspn(p, " ,");
+        size_t len = strcspn(p, " ,");
+        if (len == n && strncmp(p, word, n) == 0) return true;
+        p += len;
+    }
+    return false;
+}
+
+const char *R36PartLabels(const char *part) {
+    int i = FindPart(part);
+    return i >= 0 && PartAt(i)->labels ? PartAt(i)->labels : "";
+}
+
+bool R36PartHasLabel(const char *part, const char *label) {
+    int i = FindPart(part);
+    return i >= 0 && label && (strcmp(SLOT_NAMES[PartAt(i)->slot], label) == 0 || R36InternalHasWord(PartAt(i)->labels, label));
+}
 
 bool R36EquipIn(R36Character *c, R36CharacterSlot slot, const char *part) {
     int i = FindPart(part);
@@ -244,7 +266,7 @@ static bool ReadPicture(const char *folder, const char *name, bool grey, Sheet *
 
 typedef struct PartLine {
     int slot, kind;
-    char name[64], picture[128], behind[128], skirt[128], collar[128];
+    char name[64], picture[128], behind[128], skirt[128], collar[128], labels[128];
     float atX, atY, pivotX, pivotY;
     bool pivot;
 } PartLine;
@@ -268,6 +290,10 @@ static const char *ReadLine(char *words, PartLine *l) {
         else if (strncmp(w, "behind=", 7) == 0 && (l->slot == R36_SLOT_HAIR || l->slot == R36_SLOT_HELMET)) strcpy(l->behind, value + 1);
         else if (strncmp(w, "skirt=", 6) == 0 && l->slot == R36_SLOT_PANTS) strcpy(l->skirt, value + 1);
         else if (strncmp(w, "collar=", 7) == 0 && l->slot == R36_SLOT_BACK) strcpy(l->collar, value + 1);
+        else if (strncmp(w, "labels=", 7) == 0) {
+            strcpy(l->labels, value + 1);
+            for (char *p = l->labels; *p; p++) if (*p == ',') *p = ' ';
+        }
         else return TextFormat("'%s' is not an option of [%s]", w, SLOT_NAMES[l->slot]);
     }
     return n < 2 ? "it needs a name and a picture" : FindPart(l->name) >= 0 ? "there is a part with that name already" : NULL;
@@ -307,13 +333,17 @@ static bool AddOwnPart(const char *folder, const PartLine *l) {
     }
     char *name = malloc(strlen(l->name) + 1);   // (kept: R36PartName gives it out)
     own = realloc(own, sizeof *own * (size_t)(ownCount + 1));
-    own[ownCount++] = (Part){strcpy(name, l->name), (unsigned char)l->slot, (unsigned char)l->kind, (short)(CHAR_PIECES + first), (short)(ownPieceCount - first)};
+    char *labels = malloc(strlen(l->labels) + 1);
+    own[ownCount++] = (Part){strcpy(name, l->name), (unsigned char)l->slot, (unsigned char)l->kind, (short)(CHAR_PIECES + first), (short)(ownPieceCount - first),
+                             strcpy(labels, l->labels)};
     return true;
 }
 
+static char **loaded;   // the parts files of the game
+static int loadedCount;
+const char *R36InternalPartsFile(int i) { return i >= 0 && i < loadedCount ? loaded[i] : NULL; }
+
 bool R36LoadParts(const char *path) {
-    static char **loaded;
-    static int loadedCount;
     for (int i = 0; path && i < loadedCount; i++)
         if (strcmp(loaded[i], path) == 0) return true;   // once is enough
     char *text = R36InternalLoadText(path);

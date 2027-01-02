@@ -36,7 +36,7 @@ shirts. Skirts are with the pants, crowns, hairbands and veils with the helmets,
 **Creatures that wear things:** `"body": "skeleton"` (or `zombie goblin orc gnoll`) instead of a person, with the same
 clothes, weapons and moves. They have eyes and colours of their own: leave out `eyes`, `hair` and the `skin` colour (another
 skin shifts their colours, for a blue goblin). In code: `R36Equip(&c, "goblin")`. `R36RandomCharacter` only makes people, and
-`R36_EDITOR_NO_BODY` keeps creatures out of the editor when the player opens it in the game.
+hiding the label `body` keeps creatures out of the editor when the player opens it in the game.
 
 ## Put it in the game
 
@@ -181,7 +181,7 @@ The file (`"type": "r36-skeleton"`), in art pixels with y down and angles in deg
 One call opens it over the game, like the on-screen keyboard. It takes the buttons until the player is done:
 
 ```c
-if (R36ButtonPressed(R36_Y)) R36CharacterEditorOpen(hero->character, R36_EDITOR_NO_WEAPONS);   // weapons must be found
+if (R36ButtonPressed(R36_Y)) R36CharacterEditorOpenWith(hero->character, (R36EditorOptions){.hide = "weapon"});
 if (R36CharacterEditorResult() == R36_EDITOR_DONE) {
     char *json = R36CharacterToJson(hero->character);
     R36SaveFile("hero.json", json, (int)strlen(json));   // in the game's saves/ folder, like every save
@@ -224,8 +224,32 @@ R36Equip(hero->character, "fathers_sword");
   (a staff) says how it is held and attacks. Clothes are cut into sleeves and legs, so copy the layout of one of the studio's.
   All the options are explained at the top of `sdk/characters/parts.txt`.
 - The names are for ever: saved characters use them. They can't be the names of the studio's parts.
-- `r36 characters` shows them after the studio's, and so does the editor inside the game (`R36_EDITOR_NO_WEAPONS` hides weapons
-  that must be found). `R36RandomCharacter` never picks them.
+- `labels=a,b` says what kind of thing it is, so the game can hide it or offer it alone in the editor (below).
+- `r36 characters` shows them after the studio's, and so does the editor inside the game. `R36RandomCharacter` never picks them.
+- Their names in another language go in a file beside it, `parts.es.txt`: lines like `fathers_sword = Espada de papá`.
+
+## What the editor offers: labels, locks and language
+
+Every part has **labels** that say what kind of thing it is, and may have several: `weapon blade axe mace spear bow magic
+shield quiver cape horn armor hat creature`, and its slot's name (`hair`, `shirt`, `back`...). The pages have labels too: their
+slot's name, `skin` and `name`. `R36PartHasLabel("quiver", "weapon")` asks; a game's own parts get theirs with `labels=`.
+
+```c
+R36SetLanguage("es");                                      // once, in init: the editor in Spanish
+R36CharacterEditorOpenWith(&hero, (R36EditorOptions){
+    .hide = "weapon armor body mount",                     // none of these, wherever they are (the quivers among the capes too)
+    .owned = owned});                                      // "red_cape tiara hair_3 ...": the parts the player has
+```
+
+- `hide`: labels the game does not offer. `show`: only these (`"hair shirt pants skin name"`). A page with nothing left is
+  not there. What the character already wears stays on, also when it is hidden.
+- `owned`: the part names the player has, with spaces between (build the text from the game's save). The others show a
+  **lock**: the player can try them on, and they come off when the player finishes. What the character wears when the
+  editor opens counts as the player's. Without `owned`, nothing is locked. Buying is the game's own screen.
+- `R36SetLanguage` changes the editor's texts and the names of the studio's parts. The languages are files in
+  `sdk/locales/` (Spanish so far: `es`); a new one is a copy of `es.txt`, a line in `sdk/cmake/r36.cmake` and one in
+  `sdk/src/locale.c`.
+- The older flags (`R36_EDITOR_NO_WEAPONS`...) still work and are going away: each hides its pages.
 
 ## Adding parts to the studio
 

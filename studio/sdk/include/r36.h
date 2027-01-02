@@ -319,6 +319,12 @@ void *R36LoadFile(const char *name, int *size);      // NULL: not there. A 0 fol
 bool R36DeleteFile(const char *name);                // true: it is gone (also when it was not there)
 
 // ---------------------------------------------------------------------------------------------------------------
+// Language: the studio's own screens (the character editor) in the player's language. The game's own texts are the
+// game's. "en" at the start; "es" is Spanish. A code the studio does not have shows English.
+void R36SetLanguage(const char *code);
+const char *R36Language(void);
+
+// ---------------------------------------------------------------------------------------------------------------
 // Online: fetching a file from a server, or sending it data and keeping its answer (a level made for this player).
 //
 // A game goes only to the addresses its game.toml lists, and the author agrees to each one:

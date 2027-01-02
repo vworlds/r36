@@ -65,13 +65,17 @@ static struct {
     int dragging;                // the slider the mouse holds, or -1
     Color mine[MY_COLORS];
     int mineCount;
+    // What the game offers (R36EditorOptions): labels to show and to hide, and the parts the player has
+    char show[256], hide[256];
+    char *owned;                 // NULL: everything
+    bool shown[PAGES];           // the pages with something to choose
+    short list[512];             // the page's parts on offer: indices for R36PartName(Page(), i)
+    int listCount;
 } E;
 
-static void Pretty(const char *name, char *out, size_t size) {   // "fire_sword" -> "Fire sword"
-    snprintf(out, size, "%s", name);
-    for (char *p = out; *p; p++) if (*p == '_') *p = ' ';
-    if (out[0] >= 'a' && out[0] <= 'z') out[0] = (char)(out[0] - 32);
-}
+#define T(text) R36InternalText(text)
+static const char *const PAGE_LABELS[2] = {"skin", "name"};
+
 
 static int Listed(int move) {   // its place in MOVES, or -1
     for (int i = 0; i < MOVE_COUNT; i++)
@@ -90,23 +94,66 @@ static void NextMove(void) {   // MOVES in order, then the others (the studio's 
     E.move = next < 0 ? 0 : next;   // (0 is "idle")
     E.moveTime = 0;
     if (Listed(E.move) >= 0) snprintf(E.moveLabel, sizeof E.moveLabel, "%s", MOVES[Listed(E.move)].label);
-    else Pretty(R36AnimationName(E.move), E.moveLabel, sizeof E.moveLabel);
+    else R36InternalNameText("move", R36AnimationName(E.move), E.moveLabel, sizeof E.moveLabel);
 }
 
 static int Page(void) { return ORDER[E.page]; }
 
-static bool PageShown(int page) {
-    if ((E.flags & R36_EDITOR_NO_WEAPONS) && (page == R36_SLOT_HAND || page == R36_SLOT_OTHER_HAND)) return false;
-    if ((E.flags & R36_EDITOR_NO_ARMOR) && (page == R36_SLOT_ARMOR || page == R36_SLOT_HELMET)) return false;
-    if ((E.flags & R36_EDITOR_NO_MOUNT) && page == R36_SLOT_MOUNT) return false;
-    if ((E.flags & R36_EDITOR_NO_NAME) && page == PAGE_NAME) return false;
-    if ((E.flags & R36_EDITOR_NO_BODY) && page == R36_SLOT_BODY) return false;
+static const char *PageLabel(int page) { return page < R36_SLOT_COUNT ? R36SlotName(page) : PAGE_LABELS[page - PAGE_SKIN]; }
+
+// Does the game offer something with these labels on this page? (The page's own label counts as one of them.)
+static bool Pass(const char *labels, int page) {
+    const char *own = PageLabel(page);
+    char word[64];
+    for (int pass = 0; pass < 2; pass++) {   // 0: the hidden ones, 1: the shown ones
+        const char *list = pass == 0 ? E.hide : E.show;
+        bool found = false;
+        for (const char *p = list; *p && !found;) {
+            p += strspn(p, " ,");
+            size_t n = strcspn(p, " ,");
+            snprintf(word, sizeof word, "%.*s", (int)n, p);
+            found = n > 0 && (strcmp(word, own) == 0 || R36InternalHasWord(labels, word));
+            p += n;
+        }
+        if (pass == 0 && found) return false;
+        if (pass == 1 && E.show[0] && !found) return false;
+    }
     return true;
+}
+
+static bool Offered(int page, const char *part) { return Pass(R36PartLabels(part), page); }
+
+// A part the player does not have yet: it can be tried on, and comes off at the end. What it wore at the start is its own.
+static bool Locked(int slot, const char *part) {
+    if (!E.owned || !part || R36InternalHasWord(E.owned, part)) return false;
+    const char *had = R36Equipped(&E.start, slot);
+    return !had || strcmp(had, part) != 0;
+}
+
+static bool PageShown(int page) { return E.shown[page]; }
+
+static void FindPages(void) {   // once, when it opens
+    for (int page = 0; page < PAGES; page++) {
+        E.shown[page] = page >= R36_SLOT_COUNT && Pass("", page);
+        for (int i = 0; page < R36_SLOT_COUNT && !E.shown[page] && i < R36PartCount(page); i++)
+            E.shown[page] = Offered(page, R36PartName(page, i));
+    }
+}
+
+static void ListParts(void) {   // of the page, after every change of page
+    E.listCount = 0;
+    if (Page() >= R36_SLOT_COUNT) return;
+    for (int i = 0; i < R36PartCount(Page()) && E.listCount < (int)(sizeof E.list / sizeof E.list[0]); i++)
+        if (Offered(Page(), R36PartName(Page(), i))) E.list[E.listCount++] = (short)i;
+}
+
+static const char *CellPart(int cell) {   // the part in a cell of the page (cell 0 is "nothing")
+    return cell > 0 && cell <= E.listCount ? R36PartName(Page(), E.list[cell - 1]) : NULL;
 }
 
 // Cells: the skin's colours and "mix one"; "nothing" and then the slot's parts; on the name's page, "type it" and "surprise me".
 static int CellCount(void) {
-    return Page() == PAGE_SKIN ? R36_CHAR_COLORS + 1 : Page() == PAGE_NAME ? 2 : R36PartCount(Page()) + 1;
+    return Page() == PAGE_SKIN ? R36_CHAR_COLORS + 1 : Page() == PAGE_NAME ? 2 : E.listCount + 1;
 }
 
 static bool Same(Color a, Color b) { return a.r == b.r && a.g == b.g && a.b == b.b; }
@@ -146,14 +193,15 @@ static int WornCell(void) {   // the cell of what it wears (0: nothing), or -1 o
     if (Page() == PAGE_NAME) return -1;
     if (Page() == PAGE_SKIN) return ColorIndex();
     const char *worn = R36Equipped(&E.edited, Page());
-    for (int i = 0; worn && i < R36PartCount(Page()); i++)
-        if (strcmp(R36PartName(Page(), i), worn) == 0) return i + 1;
-    return 0;
+    for (int i = 1; worn && i <= E.listCount; i++)
+        if (strcmp(CellPart(i), worn) == 0) return i;
+    return worn ? -1 : 0;   // (-1: something the game does not offer here)
 }
 
 static void GoToPage(int by) {
     do E.page = (E.page + by + PAGES) % PAGES;
     while (!PageShown(Page()));
+    ListParts();
     E.firstRow = 0;
     E.cell = WornCell() > 0 ? WornCell() : 0;   // on what it wears
     E.color = ColorIndex();
@@ -335,7 +383,7 @@ static void PutOn(void) {   // what the cursor is on
         if (list) *current = list[E.color];
     } else if (Page() == PAGE_SKIN) E.edited.skin = R36_CHAR_SKINS[E.cell];
     else if (E.cell == 0) R36Unequip(&E.edited, Page());
-    else R36EquipIn(&E.edited, Page(), R36PartName(Page(), E.cell - 1));
+    else R36EquipIn(&E.edited, Page(), CellPart(E.cell));
     R36PlaySfx(R36_SFX_COIN);
 }
 
@@ -348,8 +396,10 @@ static void TakeOff(void) {   // the category's part (or back to the first skin)
 
 static void Surprise(void) {   // only what the player may change
     R36Character r = R36RandomCharacter();
-    for (int s = 0; s < R36_SLOT_COUNT; s++)
-        if (PageShown(s)) E.edited.parts[s] = r.parts[s];
+    for (int s = 0; s < R36_SLOT_COUNT; s++) {   // and only what the game offers and the player has
+        const char *part = R36Equipped(&r, s);
+        if (PageShown(s) && (!part || (Offered(s, part) && !Locked(s, part)))) E.edited.parts[s] = r.parts[s];
+    }
     E.edited.skin = r.skin;
     E.edited.hair = r.hair;
     E.edited.eyes = r.eyes;
@@ -391,6 +441,8 @@ static void Move(int dir) {
 
 static void Close(R36EditorState result) {
     if (E.asking) R36Quit();   // after the game has seen the result
+    for (int s = 0; result == R36_EDITOR_DONE && s < R36_SLOT_COUNT; s++)   // what it only tried on comes off
+        if (Locked(s, R36Equipped(&E.edited, s))) E.edited.parts[s] = E.start.parts[s];
     if (result == R36_EDITOR_DONE && E.target) *E.target = E.edited;
     E.open = false;
     E.result = result;
@@ -460,6 +512,7 @@ static void Mouse(void) {
     for (int p = 0; p < PAGES; p++)
         if (PageShown(ORDER[p]) && R36InternalMouseOver(TabRect(p))) {
             E.page = p;
+            ListParts();
             E.focus = ON_MENU;
             GoToPage(0);
             R36PlaySfxPitch(R36_SFX_BLIP, 1.2f);
@@ -584,7 +637,7 @@ static void DrawNothing(float x, float y, float size, Color c) {   // a cross
 
 static int WornPart(int slot) {   // the index of what it wears in the slot, or -1
     const char *worn = R36Equipped(&E.edited, slot);
-    for (int i = 0; worn && i < R36PartCount(slot); i++)
+    for (int i = 0; worn && i < R36PartCount(slot); i++)   // (all of them: it may wear one the game does not offer)
         if (strcmp(R36PartName(slot, i), worn) == 0) return R36InternalPartIndex(slot, i);
     return -1;
 }
@@ -616,9 +669,9 @@ static void DrawPreview(void) {
     R36Character shown = E.edited;
     if (Page() == R36_SLOT_HAIR) R36Unequip(&shown, R36_SLOT_HELMET);   // to see the hair being chosen
     R36DrawCharacter(&shown, R36AnimationName(E.move), E.moveTime, x, y, scale, E.turned);
-    const char *label = E.moveLabel;
+    const char *label = T(E.moveLabel);
     DrawText(label, (int)(x - MeasureText(label, 16) / 2.0f), 590, 16, DIM);
-    const char *hint = E.picking ? "{L1} turn" : "{Y} move  {L1} turn";
+    const char *hint = T(E.picking ? "{L1} turn" : "{Y} move  {L1} turn");
     R36DrawHint(hint, x - R36MeasureHint(hint, 16) / 2.0f, 636, 16, INK);
 }
 
@@ -629,10 +682,10 @@ static void DrawNamePage(void) {
         bool here = E.focus == ON_CELLS && i == E.cell;
         Frame(r, here);
         DrawHover(r);
-        DrawText(LABELS[i], (int)r.x + 32, (int)r.y + 35, 24, INK);
+        DrawText(T(LABELS[i]), (int)r.x + 32, (int)r.y + 35, R36FitText(T(LABELS[i]), 24, (int)r.width - 110), INK);
         if (here) R36DrawHint("{A}", r.x + r.width - 60, r.y + 39, 16, INK);
     }
-    DrawText("A surprise changes all the clothes.", GRID_X + 4, GRID_Y + 226, 16, DIM);
+    DrawText(T("A surprise changes all the clothes."), GRID_X + 4, GRID_Y + 226, 16, DIM);
 }
 
 static void DrawPlus(Rectangle r, Color c) {   // the + that mixes a colour; it shows the one in use when it is not in the list
@@ -642,6 +695,18 @@ static void DrawPlus(Rectangle r, Color c) {   // the + that mixes a colour; it 
     Color ink = own && c.r * 3 + c.g * 6 + c.b > 1400 ? BG : INK;
     DrawRectangleRec((Rectangle){x - 10, y - 2, 20, 4}, ink);
     DrawRectangleRec((Rectangle){x - 2, y - 10, 4, 20}, ink);
+}
+
+static void DrawLock(float x, float y) {   // a small padlock, centred on x, y
+    DrawRing((Vector2){x, y - 3}, 4, 7, 180, 360, 12, INK);
+    DrawRectangleRounded((Rectangle){x - 9, y - 3, 18, 14}, 0.3f, 4, GOLD);
+    DrawRectangleRec((Rectangle){x - 1.5f, y + 1, 3, 6}, BG);
+}
+
+static bool TryingOn(void) {   // it wears something the player does not have
+    for (int s = 0; s < R36_SLOT_COUNT; s++)
+        if (Locked(s, R36Equipped(&E.edited, s))) return true;
+    return false;
 }
 
 static void DrawParts(void) {
@@ -654,7 +719,12 @@ static void DrawParts(void) {
         if (Page() == PAGE_SKIN && i == R36_CHAR_COLORS) DrawPlus((Rectangle){cx - 28, cy - 28, 56, 56}, E.edited.skin);
         else if (Page() == PAGE_SKIN) DrawCircleV((Vector2){cx, cy}, 28, R36_CHAR_SKINS[i]);
         else if (i == 0) DrawNothing(cx, cy, 14, DIM);
-        else R36InternalDrawPart(R36InternalPartIndex(Page(), i - 1), cx, cy, Page() == R36_SLOT_EYES ? 5 : 4, 72, &E.edited, WHITE);
+        else {
+            bool locked = Locked(Page(), CellPart(i));
+            R36InternalDrawPart(R36InternalPartIndex(Page(), E.list[i - 1]), cx, cy, Page() == R36_SLOT_EYES ? 5 : 4, 72, &E.edited,
+                                locked ? Fade(WHITE, 0.45f) : WHITE);
+            if (locked) DrawLock(r.x + r.width - 20, r.y + 20);
+        }
         if (i == WornCell()) DrawWorn(r);
     }
     int rows = (n + COLS - 1) / COLS;
@@ -664,10 +734,17 @@ static void DrawParts(void) {
         DrawRectangleRounded((Rectangle){GRID_X + COLS * STEP - 2, GRID_Y + h * E.firstRow / rows, 8, h * ROWS / rows}, 1, 4, DIM);
     }
     if (Page() != PAGE_SKIN) {   // the name of the part under the cursor, or of the one it wears
-        char text[64] = "Nothing";
+        char text[96];
         int cell = MouseCell() >= 0 ? MouseCell() : E.focus == ON_CELLS ? E.cell : WornCell();
-        if (cell > 0) Pretty(R36PartName(Page(), cell - 1), text, sizeof text);
-        DrawText(text, GRID_X + 4, GRID_Y + ROWS * STEP + 12, 16, INK);
+        const char *part = cell < 0 ? R36Equipped(&E.edited, Page()) : CellPart(cell);
+        if (part) R36InternalNameText("part", part, text, sizeof text);
+        else snprintf(text, sizeof text, "%s", T("Nothing"));
+        if (Locked(Page(), part)) snprintf(text + strlen(text), sizeof text - strlen(text), " (%s)", T("locked"));
+        DrawText(text, GRID_X + 4, GRID_Y + ROWS * STEP + 12, R36FitText(text, 16, 560), INK);
+        if (TryingOn()) {
+            const char *note = T("Locked things come off at the end.");
+            DrawText(note, GRID_X + 4, GRID_Y + ROWS * STEP + 38, R36FitText(note, 16, 580), GOLD);
+        }
     }
 }
 
@@ -689,7 +766,7 @@ static void DrawPicker(void) {
     static const char *const LABELS[3] = {"Colour", "Strength", "Brightness"};
     DrawRectangleRounded(PICKER, 0.04f, 6, PANEL);
     DrawRectangleRoundedLinesEx(PICKER, 0.04f, 6, 3, CELL_BG);
-    DrawText("My colours", GRID_X + 4, GRID_Y + 10, 16, INK);
+    DrawText(T("My colours"), GRID_X + 4, GRID_Y + 10, 16, INK);
     for (int i = 0; i < MY_COLORS; i++) {
         Rectangle r = MineRect(i);
         if (i >= E.mineCount) {
@@ -709,7 +786,7 @@ static void DrawPicker(void) {
     }
     for (int i = 0; i < 3; i++) {
         Rectangle r = SliderRect(i);
-        DrawText(LABELS[i], GRID_X + 4, (int)r.y + 6, 16, E.pickRow == PICK_SLIDERS + i ? GOLD : INK);
+        DrawText(T(LABELS[i]), GRID_X + 4, (int)r.y + 6, 16, E.pickRow == PICK_SLIDERS + i ? GOLD : INK);
         Vector3 c = E.hsv;
         int bands = i == 0 ? 6 : 1;
         for (int k = 0; k < bands; k++) {   // what each place of the slider gives
@@ -725,7 +802,7 @@ static void DrawPicker(void) {
     Color now = *Picked();
     DrawRectangleRounded((Rectangle){GRID_X + 4, GRID_Y + 340, 160, 72}, 0.2f, 6, now);
     DrawText(TextFormat("#%02x%02x%02x", now.r, now.g, now.b), GRID_X + 184, GRID_Y + 348, 16, INK);
-    R36DrawHint("{Y} keep in my colours", GRID_X + 184, GRID_Y + 388, 16, INK);
+    R36DrawHint(T("{Y} keep in my colours"), GRID_X + 184, GRID_Y + 388, 16, INK);
 }
 
 static void DrawEditor(void) {
@@ -733,7 +810,7 @@ static void DrawEditor(void) {
     R36InternalMousePage();
     DrawRectangle(0, 0, R36_SCREEN_WIDTH, R36_SCREEN_HEIGHT, BG);
     DrawPreview();
-    const char *title = TITLES[Page()];
+    const char *title = T(TITLES[Page()]);
     float middle = GRID_X + (6 * STEP - 8) / 2.0f;
     DrawText(title, (int)(middle - MeasureText(title, 32) / 2.0f), 52, 32, INK);
     DrawTabs();
@@ -749,32 +826,54 @@ static void DrawEditor(void) {
                      : E.focus == ON_MENU ? "{DPAD} choose  {A} open  {X} clear  {START} done  {SELECT} cancel"
                      : Page() == PAGE_NAME ? "{DPAD} move  {A} choose  {B} back  {START} done"
                      : Page() == PAGE_SKIN || E.focus == ON_COLORS ? "{DPAD} move  {A} use  {B} back  {X} clear  {START} done"
-                                                                : "{DPAD} move  {A} wear  {B} back  {X} clear  {START} done";
-    R36DrawHint(hint, 32, R36_SCREEN_HEIGHT - 40, 16, INK);
+                     : Locked(Page(), CellPart(E.cell)) ? "{DPAD} move  {A} try on  {B} back  {X} clear  {START} done"
+                                                        : "{DPAD} move  {A} wear  {B} back  {X} clear  {START} done";
+    hint = T(hint);
+    R36DrawHint(hint, 32, R36_SCREEN_HEIGHT - 40, R36MeasureHint(hint, 16) > 960 ? 12 : 16, INK);
     if (!E.asking) return;
     R36InternalMousePage();
     DrawRectangle(0, 0, R36_SCREEN_WIDTH, R36_SCREEN_HEIGHT, Fade(BLACK, 0.6f));
     DrawRectangleRounded((Rectangle){192, 284, 640, 200}, 0.08f, 6, PANEL);
-    const char *ask = "Save the changes?", *answers = "{A} save  {Y} don't save  {B} go back";
+    const char *ask = T("Save the changes?"), *answers = T("{A} save  {Y} don't save  {B} go back");
     DrawText(ask, 512 - MeasureText(ask, 24) / 2, 332, 24, INK);
     R36DrawHint(answers, 512 - R36MeasureHint(answers, 16) / 2.0f, 416, 16, INK);
 }
 
 // --------------------------------------------------------------------------------------------------------------- API
 
-void R36CharacterEditorOpen(R36Character *c, int flags) {
+void R36CharacterEditorOpenWith(R36Character *c, R36EditorOptions options) {
+    free(E.owned);
     memset(&E, 0, sizeof E);
     E.open = true;
     E.target = c;
     E.edited = c ? *c : R36NewCharacter();
     E.start = E.edited;
-    E.flags = flags;
+    snprintf(E.show, sizeof E.show, "%s", options.show ? options.show : "");
+    snprintf(E.hide, sizeof E.hide, "%s", options.hide ? options.hide : "");
+    if (options.owned) E.owned = strcpy(malloc(strlen(options.owned) + 1), options.owned);
+    FindPages();
+    bool any = false;
+    for (int p = 0; p < PAGES; p++) any = any || E.shown[p];
+    if (!any) {
+        R36Log("editor: the game offers nothing (show \"%s\", hide \"%s\"): everything is shown", E.show, E.hide);
+        E.show[0] = E.hide[0] = 0;
+        FindPages();
+    }
     snprintf(E.moveLabel, sizeof E.moveLabel, "%s", MOVES[0].label);
     E.heldDir = 4;   // a direction held since before does not move until it is let go
     E.page = PAGES - 1;
     GoToPage(1);
     R36InternalSetOverlay(R36InternalCharacterEditorUpdate, DrawEditor);
     R36InternalOnCloseWindow(MayClose);
+}
+
+// The flags of before labels: each hides its pages.
+void R36CharacterEditorOpen(R36Character *c, int flags) {
+    char hide[96];
+    snprintf(hide, sizeof hide, "%s%s%s%s%s", (flags & R36_EDITOR_NO_WEAPONS) ? "hand other_hand " : "",
+             (flags & R36_EDITOR_NO_ARMOR) ? "armor helmet " : "", (flags & R36_EDITOR_NO_MOUNT) ? "mount " : "",
+             (flags & R36_EDITOR_NO_NAME) ? "name " : "", (flags & R36_EDITOR_NO_BODY) ? "body " : "");
+    R36CharacterEditorOpenWith(c, (R36EditorOptions){.hide = hide});
 }
 
 R36EditorState R36CharacterEditorResult(void) {

@@ -36,6 +36,11 @@ Image R36InternalCharacterAtlas(void);
 int R36InternalCharacterAtlasVersion(void);   // another one: the atlas has grown (R36LoadParts), make its texture again
 
 int R36InternalPartIndex(R36CharacterSlot slot, int index);
+bool R36InternalHasWord(const char *list, const char *word);   // is the word in "a b c"?
+const char *R36InternalPartsFile(int i);   // the i-th file R36LoadParts read, or NULL
+// locale.c: the studio's own texts in the language set (R36SetLanguage)
+const char *R36InternalText(const char *english);   // itself when the language has none
+void R36InternalNameText(const char *kind, const char *id, char *out, size_t size);   // ("part", "fire_sword") -> its name; else "Fire sword"
 void R36InternalDrawPart(int part, float x, float y, float scale, float maxSize, const R36Character *c, Color tint);
 // (maxSize 0: any size; c: takes its hair and eye colours, or NULL)
 

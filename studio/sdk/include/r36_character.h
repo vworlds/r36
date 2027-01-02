@@ -55,6 +55,11 @@ const char *R36Equipped(const R36Character *c, R36CharacterSlot slot);       // 
 int R36PartCount(R36CharacterSlot slot);
 const char *R36PartName(R36CharacterSlot slot, int index);
 const char *R36SlotName(R36CharacterSlot slot);   // "hair", "hand"... as in the JSON files
+// Labels say what kind of thing a part is, so that a game offers only some: weapon, blade, axe, mace, spear, bow, magic,
+// shield, quiver, cape, horn, armor (also on war helmets), hat, creature; and every part has its slot's name as a label
+// ("hair", "shirt"...). A part may have several. The game's own parts get theirs in their parts.txt (labels=a,b).
+bool R36PartHasLabel(const char *part, const char *label);
+const char *R36PartLabels(const char *part);      // "weapon bow" (without the slot's name), or ""
 // Draws a part by itself (a sword on the floor, a shop, an inventory), centred on x, y.
 void R36DrawPart(const char *part, float x, float y, float scale, Color tint);
 
@@ -139,16 +144,33 @@ typedef enum R36EditorState {
     R36_EDITOR_CANCELLED,   // the character is as it was
 } R36EditorState;
 
-// What the player may not change: weapons and armour they have to find first, for example.
+// What the game offers, by label (R36PartHasLabel; a page's labels are its slot's name, "skin" and "name"), and what
+// the player has. Texts with spaces between, copied when it opens. All NULL: everything.
+//
+//     R36CharacterEditorOpenWith(&hero, (R36EditorOptions){.hide = "weapon armor body mount", .owned = ownedParts});
+//
+// hide "weapon" leaves out swords, bows and quivers wherever they are; "hand other_hand" the two pages of the hands.
+// A part the player does not have shows a lock: it can be tried on, and comes off when the player finishes. What the
+// character wears when it opens is the player's. The editor's texts are in the language of R36SetLanguage; the names of
+// the game's own parts come from a file next to its parts.txt (parts.es.txt: lines "<name> = <text>").
+typedef struct R36EditorOptions {
+    const char *show;    // labels: only parts and pages with one of them ("hair shirt pants skin name")
+    const char *hide;    // labels: no part or page with one of them
+    const char *owned;   // part names: the others are locked ("red_cape tiara ..."). NULL: the player has everything
+} R36EditorOptions;
+
+void R36CharacterEditorOpenWith(R36Character *c, R36EditorOptions options);   // c: the start and the result; keep it alive
+
+// Going away (use the labels above): each flag hides its pages.
 enum {
-    R36_EDITOR_NO_WEAPONS = 1,   // both hands
-    R36_EDITOR_NO_ARMOR = 2,     // armour and helmets
-    R36_EDITOR_NO_MOUNT = 4,
-    R36_EDITOR_NO_NAME = 8,
-    R36_EDITOR_NO_BODY = 16,     // always a person: no skeletons, goblins...
+    R36_EDITOR_NO_WEAPONS = 1,   // hide "hand other_hand"
+    R36_EDITOR_NO_ARMOR = 2,     // hide "armor helmet"
+    R36_EDITOR_NO_MOUNT = 4,     // hide "mount"
+    R36_EDITOR_NO_NAME = 8,      // hide "name"
+    R36_EDITOR_NO_BODY = 16,     // hide "body"
 };
 
-void R36CharacterEditorOpen(R36Character *c, int flags);   // c: the start and the result; keep it alive meanwhile
+void R36CharacterEditorOpen(R36Character *c, int flags);
 R36EditorState R36CharacterEditorResult(void);
 bool R36CharacterEditorIsOpen(void);
 

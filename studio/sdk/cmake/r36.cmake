@@ -63,6 +63,7 @@ endfunction()
 _r36_embed("fonts/PressStart2P-Regular.ttf" r36_font.h R36_FONT_TTF "SIL OFL 1.1, sdk/fonts/OFL.txt")
 _r36_embed("characters/parts.png" r36_character_png.h R36_CHARACTER_PNG "sdk/characters/CREDITS.md")   # linked only when used
 _r36_embed("characters/animations.json" r36_animations_json.h R36_ANIMATIONS_JSON "sdk/characters/CREDITS.md")
+_r36_embed("locales/es.txt" r36_locale_es.h R36_LOCALE_ES "Spanish")   # a new language: its file, a line here and one in src/locale.c
 
 # The addresses the game may go to (R36Download, R36Upload): `online = ["https://host/path/", ...]` in game.toml,
 # built into the game so that nothing on the console can change it.
@@ -93,7 +94,7 @@ add_library(r36 STATIC
   "${R36_SDK_DIR}/src/assets2d.c" "${R36_SDK_DIR}/src/objects2d.c" "${R36_SDK_DIR}/src/camera2d.c"
   "${R36_SDK_DIR}/src/physics2d.c" "${R36_SDK_DIR}/src/tween2d.c" "${R36_SDK_DIR}/src/text2d.c" "${R36_SDK_DIR}/src/scenery2d.c"
   "${R36_SDK_DIR}/src/render2d.c" "${R36_SDK_DIR}/src/arcade.c" "${R36_SDK_DIR}/src/tilemap.c"
-  "${R36_SDK_DIR}/src/actor.c" "${R36_SDK_DIR}/src/skeleton.c" "${R36_SDK_DIR}/src/animations.c" "${R36_SDK_DIR}/src/character.c" "${R36_SDK_DIR}/src/character_editor.c"
+  "${R36_SDK_DIR}/src/actor.c" "${R36_SDK_DIR}/src/skeleton.c" "${R36_SDK_DIR}/src/animations.c" "${R36_SDK_DIR}/src/character.c" "${R36_SDK_DIR}/src/character_editor.c" "${R36_SDK_DIR}/src/locale.c"
   "${R36_SDK_DIR}/third_party/cjson/cJSON.c")
 target_include_directories(r36 PUBLIC "${R36_SDK_DIR}/include")
 target_include_directories(r36 PRIVATE "${CMAKE_BINARY_DIR}/r36_generated")
