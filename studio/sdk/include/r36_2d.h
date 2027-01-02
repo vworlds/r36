@@ -276,6 +276,10 @@ typedef struct R36MapObject {   // from an object layer: where the player starts
 // `props` point into the map: they die with it too, so copy the values you need (R36PropInt...) while it lives.
 // Tests load maps too (no window needed); there, everything the 2D layer holds is freed after each test by itself.
 R36Tilemap *R36LoadTilemap(const char *path);
+// A map that is not a file of the game (made while playing, or saved earlier: R36LoadFile gives its text): Tiled's
+// JSON, as in a .tmj. Its tilesets' files and pictures are looked for from inFolder ("assets/levels": a tileset
+// "../tiles/cave.tsj" is then assets/tiles/cave.tsj), as if the map were a file there.
+R36Tilemap *R36LoadTilemapText(const char *json, const char *inFolder);
 void R36UnloadTilemap(R36Tilemap *map);         // frees it now, with its tile layers (a tool or test that loads many
                                                 // maps; a game seldom needs it: the next scene frees them)
 R36TileLayer *R36AddTileLayer(R36Tilemap *map, const char *layerName);

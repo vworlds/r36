@@ -363,6 +363,36 @@ TEST_F(Layer2D, AMapCanBeUnloaded) {
     R36UnloadTilemap(second);
 }
 
+// A map that is not a file (downloaded, made while playing): its text, and the folder its tilesets are looked for from.
+TEST_F(Layer2D, AMapIsLoadedFromText) {
+    std::string dir = testing::TempDir() + "r36-maptext/";
+    MakeDirectory(dir.c_str());
+    Image img = GenImageColor(16, 8, WHITE);
+    ASSERT_TRUE(ExportImage(img, (dir + "tiles.png").c_str()));
+    UnloadImage(img);
+    ASSERT_TRUE(SaveFileText((dir + "tiles.tsj").c_str(), const_cast<char *>(R"({"name": "t", "image": "tiles.png", "tilewidth": 8,
+        "tileheight": 8, "tilecount": 2, "columns": 2, "tiles": [{"id": 1, "properties": [{"name": "collides", "type": "bool", "value": true}]}]})")));
+    const char *text = R"({"type": "map", "orientation": "orthogonal", "width": 2, "height": 1, "tilewidth": 8, "tileheight": 8,
+        "tilesets": [{"firstgid": 1, "source": "tiles.tsj"}],
+        "layers": [{"type": "tilelayer", "name": "ground", "data": [1, 2]},
+                   {"type": "objectgroup", "name": "things", "objects": [{"id": 1, "name": "door", "x": 3, "y": 4}]}]})";
+    for (std::string folder : {dir, dir.substr(0, dir.size() - 1)}) {   // with and without the last /
+        R36Tilemap *map = R36LoadTilemapText(text, folder.c_str());
+        ASSERT_NE(map, nullptr);
+        EXPECT_EQ(map->width, 2);
+        R36TileLayer *ground = R36AddTileLayer(map, "ground");
+        ASSERT_NE(ground, nullptr);
+        EXPECT_EQ(R36GetTile(ground, 1, 0), 2);
+        EXPECT_FALSE(R36TileSolid(ground, 0, 0));
+        EXPECT_TRUE(R36TileSolid(ground, 1, 0));   // the tileset's file was found
+        R36MapObject door;
+        EXPECT_TRUE(R36FindMapObject(map, "door", &door));
+        R36UnloadTilemap(map);
+    }
+    EXPECT_EQ(R36LoadTilemapText("{ not a map", dir.c_str()), nullptr);
+    EXPECT_EQ(R36LoadTilemapText(nullptr, dir.c_str()), nullptr);
+}
+
 // The sheets made for a map's tile objects go with the map. Each restart (a death) used to leave one more per tileset,
 // until the console had no memory left.
 TEST_F(Layer2D, RestartingASceneDoesNotPileUpTilesetSheets) {

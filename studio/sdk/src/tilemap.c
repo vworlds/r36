@@ -323,16 +323,34 @@ static void ReadLayers(TilemapImpl *m, const cJSON *layers, float ox, float oy) 
     }
 }
 
+static R36Tilemap *FromJson(cJSON *j, const char *folder, const char *path);
+
 R36Tilemap *R36LoadTilemap(const char *path) {
     cJSON *j = LoadJson(path);
     if (!j) {
         R36Log("2d: cannot load the map %s (save it from Tiled as JSON: .tmj)", path);
         return NULL;
     }
-    if (strcmp(Str(j, "orientation", "orthogonal"), "orthogonal") != 0)
-        R36Log("2d: %s: only orthogonal maps are supported", path);
     char folder[512];
     Folder(path, folder, sizeof folder);
+    return FromJson(j, folder, path);
+}
+
+R36Tilemap *R36LoadTilemapText(const char *text, const char *inFolder) {
+    cJSON *j = text ? cJSON_Parse(text) : NULL;
+    if (!j) {
+        R36Log("2d: R36LoadTilemapText: the text is not a map (Tiled's JSON, as in a .tmj file)");
+        return NULL;
+    }
+    char folder[512] = "";
+    size_t n = inFolder ? strlen(inFolder) : 0;
+    if (n > 0 && n < sizeof folder - 1) snprintf(folder, sizeof folder, inFolder[n - 1] == '/' ? "%s" : "%s/", inFolder);
+    return FromJson(j, folder, "(text)");
+}
+
+static R36Tilemap *FromJson(cJSON *j, const char *folder, const char *path) {
+    if (strcmp(Str(j, "orientation", "orthogonal"), "orthogonal") != 0)
+        R36Log("2d: %s: only orthogonal maps are supported", path);
     TilemapImpl *m = calloc(1, sizeof *m);
     m->pub.width = (int)Num(j, "width", 0);
     m->pub.height = (int)Num(j, "height", 0);

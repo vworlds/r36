@@ -679,6 +679,8 @@ static bool SavePath(const char *name, const char *ext, char *out, size_t size) 
     return true;
 }
 
+bool R36InternalSavePath(const char *name, char *out, size_t size) { return SavePath(name, NULL, out, size); }
+
 bool R36SaveFile(const char *name, const void *data, int size) {
     char path[128];
     if (!SavePath(name, NULL, path, sizeof path)) return false;

@@ -82,6 +82,9 @@ void R36InternalOnClose(void (*close)(void));   // called once, before the windo
 float R36InternalInView(const Vector2 *corners, float viewW, float viewH);   // how much of a quad's box shows, 0..1
 float R36InternalBatchDepth(void);   // the depth of raylib's next 2D shape
 bool R36InternalSaveText(const char *path, const char *text);
+bool R36InternalSavePath(const char *name, char *out, size_t size);   // "saves/<name>" for a name a game gave, or false
+// online.c: may a game go to this address? list: game.toml's `online`, NULL at its end. local: http://localhost too
+bool R36InternalOnlineAllowed(const char *url, const char *const *list, bool local);
 char *R36InternalLoadText(const char *path);
 
 

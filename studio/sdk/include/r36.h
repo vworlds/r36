@@ -319,6 +319,37 @@ void *R36LoadFile(const char *name, int *size);      // NULL: not there. A 0 fol
 bool R36DeleteFile(const char *name);                // true: it is gone (also when it was not there)
 
 // ---------------------------------------------------------------------------------------------------------------
+// Online: fetching a file from a server, or sending it data and keeping its answer (a level made for this player).
+//
+// A game goes only to the addresses its game.toml lists, and the author agrees to each one:
+//
+//     online = ["https://levels.example.com/mygame/"]    # every address that starts like this
+//
+// Always https:// (http://localhost or http://127.0.0.1 also work on the laptop and in the browser, for a server you
+// are making). The file lands in saves/, read with R36LoadFile or R36LoadJson. One at a time, and it never makes the
+// game wait: start it, then ask R36Online() every frame while a "loading" screen shows.
+//
+//     R36Upload("https://levels.example.com/mygame/next", text, (int)strlen(text), "level.json");
+//     ...
+//     if (R36Online() == R36_ONLINE_DONE) { cJSON *level = R36LoadJson("level"); ... R36OnlineCancel(); }
+//     if (R36Online() == R36_ONLINE_FAILED) ...          // play on without it: the console is often offline
+//
+// Send only what the game needs (its own state). Never a name, a place, a photo or anything else about the player,
+// and no passwords or keys: anyone with the game can read them. An answer is at most 8 MB, an upload 1 MB, and it
+// gives up after 2 minutes. What comes back is a stranger's file: check every value in it before using it.
+// In a browser the server must also allow the game's page (CORS headers).
+
+typedef enum R36OnlineState { R36_ONLINE_IDLE, R36_ONLINE_BUSY, R36_ONLINE_DONE, R36_ONLINE_FAILED } R36OnlineState;
+
+bool R36Download(const char *url, const char *saveAs);   // GET. false: not started (not in the list, a bad name, busy)
+// POST: sends the data (as JSON when it starts with { or [) and saves the answer as saves/<answerAs>
+bool R36Upload(const char *url, const void *data, int size, const char *answerAs);
+R36OnlineState R36Online(void);      // DONE: the file is in saves/. It stays DONE or FAILED until the next one starts
+const char *R36OnlineError(void);    // after FAILED: "not allowed", "no network", "refused" (the server said no),
+                                     // "too big", "too slow", "not safe", "no curl", "bad name" or "failed"
+void R36OnlineCancel(void);          // stops the one going, if any, and returns to IDLE
+
+// ---------------------------------------------------------------------------------------------------------------
 // Debugging
 
 // Print a line to the game's log (the console keeps it in /tmp/r36/<game>.log). printf-style.

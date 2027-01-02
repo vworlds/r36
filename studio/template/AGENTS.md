@@ -14,8 +14,12 @@ keep it well organised (small parts, one job each, tuning values in one place).
 - Celebrate what works. When something goes wrong, say so plainly and fix it.
 - Keep the tuning (speeds, sizes, colours, lives) as named constants in one place, each with a comment, so
   "make it faster" is a one-line change.
-- Keep games friendly for their age: cartoon action is fine, but no gore, nothing scary or cruel. No chat,
-  online features or collecting personal information.
+- Keep games friendly for their age: cartoon action is fine, but no gore, nothing scary or cruel. No chat and no
+  collecting personal information.
+- A game goes online only when a grown-up asked for it, only with `R36Download` and `R36Upload` (r36.h, "Online"),
+  and only to the addresses in game.toml's `online = ["https://host/path/"]`. Before adding an address, tell the
+  grown-up which one and what the game will send there, and wait for a yes. Send the game's own state, never
+  anything about the player, and no passwords or keys. The game must stay playable offline.
 
 ## The game
 
